@@ -63,31 +63,89 @@ int Modifiers() {
     return ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? 1 : 0) |
            ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? 2 : 0) | ((GetAsyncKeyState(VK_MENU) & 0x8000) ? 4 : 0);
 }
+bool IsExtendedKey(int key, UINT vsc) {
+    if ((vsc >> 8) == 0xE0 || (vsc >> 8) == 0xE1)
+        return true;
+    switch (key) {
+    case VK_INSERT:
+    case VK_DELETE:
+    case VK_HOME:
+    case VK_END:
+    case VK_PRIOR:
+    case VK_NEXT:
+    case VK_LEFT:
+    case VK_RIGHT:
+    case VK_UP:
+    case VK_DOWN:
+    case VK_DIVIDE:
+    case VK_NUMLOCK:
+    case VK_RCONTROL:
+    case VK_RMENU:
+    case VK_LWIN:
+    case VK_RWIN:
+        return true;
+    default:
+        return false;
+    }
+}
 INPUT Key(int key, bool up = false) {
     INPUT input{};
     input.type = INPUT_KEYBOARD;
     input.ki.wVk = (WORD)key;
-    input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    const UINT vsc = MapVirtualKeyW((UINT)key, MAPVK_VK_TO_VSC_EX);
+    input.ki.wScan = (WORD)(vsc & 0xFF);
+    DWORD flags = up ? KEYEVENTF_KEYUP : 0;
+    if (IsExtendedKey(key, vsc))
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    input.ki.dwFlags = flags;
     input.ki.dwExtraInfo = 0x52535143;
     return input;
 }
-bool Tap(int key) {
-    INPUT input[] = {Key(key), Key(key, true)};
-    return SendInput(2, input, sizeof(INPUT)) == 2;
+bool SendKeyEvent(int key, bool up) {
+    INPUT input = Key(key, up);
+    return SendInput(1, &input, sizeof(INPUT)) == 1;
 }
-std::vector<INPUT> TextInput(const std::string &text) {
+void AppendUnicodeChar(std::vector<INPUT> &inputs, wchar_t c) {
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wScan = c;
+    input.ki.dwFlags = KEYEVENTF_UNICODE;
+    input.ki.dwExtraInfo = 0x52535143;
+    inputs.push_back(input);
+    input.ki.dwFlags |= KEYEVENTF_KEYUP;
+    inputs.push_back(input);
+}
+std::vector<INPUT> TextInputSlice(const std::wstring &slice, HKL layout, bool useVirtualKeys) {
     std::vector<INPUT> inputs;
-    for (wchar_t c : Wide(text)) {
-        INPUT input{};
-        input.type = INPUT_KEYBOARD;
-        input.ki.wScan = c;
-        input.ki.dwFlags = KEYEVENTF_UNICODE;
-        input.ki.dwExtraInfo = 0x52535143;
-        inputs.push_back(input);
-        input.ki.dwFlags |= KEYEVENTF_KEYUP;
-        inputs.push_back(input);
+    const bool capsLock = useVirtualKeys && ((GetKeyState(VK_CAPITAL) & 1) != 0);
+    const bool physicalShift = useVirtualKeys && ((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0);
+    for (wchar_t c : slice) {
+        if (useVirtualKeys && !physicalShift && c >= 32 && c < 127) {
+            const SHORT mapped = VkKeyScanExW(c, layout);
+            if (mapped != -1) {
+                const int vk = LOBYTE(mapped);
+                const int shiftState = HIBYTE(mapped);
+                // Only use VK+scancode when no Ctrl/Alt/AltGr chord is required.
+                if (vk > 0 && (shiftState & ~1) == 0) {
+                    bool needShift = (shiftState & 1) != 0;
+                    if ((c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z'))
+                        needShift = needShift ^ capsLock;
+                    if (needShift)
+                        inputs.push_back(Key(VK_LSHIFT, false));
+                    inputs.push_back(Key(vk, false));
+                    inputs.push_back(Key(vk, true));
+                    if (needShift)
+                        inputs.push_back(Key(VK_LSHIFT, true));
+                    continue;
+                }
+            }
+        }
+        AppendUnicodeChar(inputs, c);
     }
     return inputs;
+}
+std::vector<INPUT> TextInput(const std::string &text) {
+    return TextInputSlice(Wide(text), GetKeyboardLayout(0), false);
 }
 } // namespace
 bool Valid(const Config &c, std::string &error) {
@@ -199,9 +257,12 @@ std::pair<bool, std::string> Save(const Config &c) {
 std::string KeyName(int key) {
     if (!key)
         return "Set key";
-    UINT scan = MapVirtualKeyW(key, MAPVK_VK_TO_VSC);
+    UINT vsc = MapVirtualKeyW((UINT)key, MAPVK_VK_TO_VSC_EX);
+    LONG lparam = static_cast<LONG>((vsc & 0xFF) << 16);
+    if (IsExtendedKey(key, vsc))
+        lparam |= (1 << 24);
     wchar_t text[80]{};
-    GetKeyNameTextW(scan << 16, text, 80);
+    GetKeyNameTextW(lparam, text, 80);
     int n = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
     std::string result(n > 0 ? n : 1, 0);
     WideCharToMultiByte(CP_UTF8, 0, text, -1, result.data(), (int)result.size(), nullptr, nullptr);
@@ -254,9 +315,13 @@ struct Runtime::Impl {
     std::array<bool, 256> down{}, swallowed{};
     ControllerShortcuts controllerShortcuts;
     bool typing = false;
+    Clock::time_point typingAt{};
     HWND previousWindow = nullptr, target = nullptr;
     int stage = 0;
+    int heldKey = 0;
     Message pending;
+    std::wstring pendingWide;
+    size_t textCursor = 0;
     Config sendConfig;
     Clock::time_point due{}, waitUntil{}, lastSend{};
     Impl() {
@@ -268,17 +333,35 @@ struct Runtime::Impl {
         if (thread.joinable())
             thread.join();
     }
-    void Queue(const Message &m, const Config &c, HWND window) {
+    void ReleaseHeldKey() {
+        if (heldKey) {
+            SendKeyEvent(heldKey, true);
+            heldKey = 0;
+        }
+    }
+    void Cancel() {
+        ReleaseHeldKey();
+        stage = 0;
+        pendingWide.clear();
+        textCursor = 0;
+    }
+    void Queue(const Message &m, const Config &c, HWND window, bool fromController = false) {
         auto now = Clock::now();
-        if (stage || typing || m.text.find_first_not_of(" ") == std::string::npos ||
-            now - lastSend < std::chrono::milliseconds(250))
+        if (typing && now - typingAt > std::chrono::seconds(12))
+            typing = false;
+        if (stage || (!fromController && typing) || m.text.find_first_not_of(" ") == std::string::npos ||
+            now - lastSend < std::chrono::milliseconds(c.cooldown > 0 ? c.cooldown : 250))
             return;
         pending = m;
+        pendingWide = Wide(m.text);
+        if (pendingWide.empty())
+            return;
+        textCursor = 0;
         sendConfig = c;
         target = window;
         stage = 1;
         due = now;
-        waitUntil = now + std::chrono::milliseconds(800);
+        waitUntil = now + std::chrono::milliseconds(1500);
         lastSend = now;
     }
     static LRESULT CALLBACK Hook(int code, WPARAM message, LPARAM value) {
@@ -309,17 +392,42 @@ struct Runtime::Impl {
         if (!window || !c.enabled)
             return CallNextHookEx(nullptr, code, message, value);
         if (!up && !repeated && !self->stage) {
-            if (vk == VK_RETURN || vk == VK_ESCAPE)
+            const auto now = Clock::now();
+            if (self->typing && now - self->typingAt > std::chrono::seconds(12))
                 self->typing = false;
-            else if (vk == (unsigned)c.globalKey || vk == (unsigned)c.teamKey || vk == 'U')
+            if (vk == VK_RETURN || vk == VK_ESCAPE) {
+                self->typing = false;
+            } else if (vk == (unsigned)c.globalKey || vk == (unsigned)c.teamKey || vk == 'U') {
                 self->typing = true;
-            else if (!self->typing) {
-                for (const auto &m : c.messages)
-                    if (m.enabled && m.key == (int)vk && m.modifiers == Modifiers()) {
-                        self->Queue(m, c, window);
-                        self->swallowed[vk] = true;
-                        return 1;
+                self->typingAt = now;
+            } else if (!self->typing) {
+                const int mods = Modifiers();
+                const Message *matched = nullptr;
+                for (const auto &m : c.messages) {
+                    if (m.enabled && m.key == (int)vk && m.modifiers == mods) {
+                        matched = &m;
+                        break;
                     }
+                }
+                // Allow KBM players holding Shift (Powerslide/Air Roll) to trigger
+                // unmodified quick chats when no Shift+key bind exists for that key.
+                if (!matched && mods == 2) {
+                    for (const auto &m : c.messages) {
+                        if (m.enabled && m.key == (int)vk && m.modifiers == 0) {
+                            matched = &m;
+                            break;
+                        }
+                    }
+                }
+                if (matched) {
+                    self->Queue(*matched, c, window, false);
+                    self->swallowed[vk] = true;
+                    return 1;
+                }
+            } else if (vk != VK_SHIFT && vk != VK_LSHIFT && vk != VK_RSHIFT &&
+                       vk != VK_CONTROL && vk != VK_LCONTROL && vk != VK_RCONTROL &&
+                       vk != VK_MENU && vk != VK_LMENU && vk != VK_RMENU) {
+                self->typingAt = now;
             }
         }
         return CallNextHookEx(nullptr, code, message, value);
@@ -329,40 +437,80 @@ struct Runtime::Impl {
         if (!stage)
             return;
         if (!c.enabled || window != target) {
-            stage = 0;
+            Cancel();
             return;
         }
         if (now < due)
             return;
+        const int openKey = pending.channel ? sendConfig.teamKey : sendConfig.globalKey;
         if (stage == 1) {
-            if (Modifiers()) {
+            // Only wait for modifiers that interfere with opening chat (Ctrl/Alt, or Shift if bound).
+            const int mods = Modifiers();
+            const int blocking = (mods & (1 | 4)) | ((pending.modifiers & 2) ? (mods & 2) : 0);
+            if (blocking) {
                 if (now > waitUntil)
-                    stage = 0;
+                    Cancel();
                 return;
             }
-            if (!Tap(pending.channel ? sendConfig.teamKey : sendConfig.globalKey)) {
+            if (!SendKeyEvent(openKey, false)) {
                 Fail();
                 return;
             }
+            heldKey = openKey;
             stage = 2;
-            due = now + std::chrono::milliseconds(60);
+            due = now + std::chrono::milliseconds(24);
         } else if (stage == 2) {
-            auto inputs = TextInput(pending.text);
+            if (!SendKeyEvent(openKey, true)) {
+                heldKey = 0;
+                Fail();
+                return;
+            }
+            heldKey = 0;
+            stage = 3;
+            const int waitMs = std::max(85, sendConfig.openDelay);
+            due = now + std::chrono::milliseconds(waitMs);
+        } else if (stage == 3) {
+            constexpr size_t kChunkChars = 8;
+            const size_t remaining = pendingWide.size() - textCursor;
+            const size_t take = std::min(kChunkChars, remaining);
+            const std::wstring slice = pendingWide.substr(textCursor, take);
+            DWORD tid = target ? GetWindowThreadProcessId(target, nullptr) : 0;
+            HKL layout = tid ? GetKeyboardLayout(tid) : GetKeyboardLayout(0);
+            auto inputs = TextInputSlice(slice, layout, true);
             if (inputs.empty() ||
                 SendInput((UINT)inputs.size(), inputs.data(), sizeof(INPUT)) != inputs.size()) {
                 Fail();
                 return;
             }
-            stage = 3;
-            due = now + std::chrono::milliseconds(16);
-        } else {
-            if (!Tap(VK_RETURN))
+            textCursor += take;
+            if (textCursor < pendingWide.size()) {
+                due = now + std::chrono::milliseconds(8);
+            } else {
+                stage = 4;
+                due = now + std::chrono::milliseconds(30);
+            }
+        } else if (stage == 4) {
+            if (!SendKeyEvent(VK_RETURN, false)) {
                 Fail();
+                return;
+            }
+            heldKey = VK_RETURN;
+            stage = 5;
+            due = now + std::chrono::milliseconds(24);
+        } else {
+            if (!SendKeyEvent(VK_RETURN, true)) {
+                heldKey = 0;
+                Fail();
+                return;
+            }
+            heldKey = 0;
             stage = 0;
+            pendingWide.clear();
+            textCursor = 0;
         }
     }
     void Fail() {
-        stage = 0;
+        Cancel();
         rs::ui::LogWarning("Quick Chats", "Chat input could not be sent. Run RocketSwap and Rocket League "
                                           "with the same administrator setting.");
     }
@@ -391,10 +539,11 @@ struct Runtime::Impl {
             for (const auto index : controllerShortcuts.Update(c, window != nullptr, [&] {
                     return ControllerButtonsForBindings(ControllerBindings(c));
                 }))
-                Queue(c.messages[index], c, window);
+                Queue(c.messages[index], c, window, true);
             Tick(c, window);
-            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 8, QS_ALLINPUT);
         }
+        Cancel();
         if (hook)
             UnhookWindowsHookEx(hook);
         active = nullptr;

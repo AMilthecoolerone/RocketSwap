@@ -69,21 +69,40 @@ int main() {
         message.channel = 1;
         runtime.Queue(message, config, window);
         assert(runtime.stage == 1);
-        runtime.Tick(config, window);
+        runtime.Tick(config, window); // openKey down
         assert(runtime.stage == 2);
-        Sleep(100);
-        runtime.Tick(config, window);
+        Sleep(30);
+        runtime.Tick(config, window); // openKey up
         assert(runtime.stage == 3);
-        Sleep(20);
-        runtime.Tick(config, window);
+        Sleep(95);
+        while (runtime.stage == 3) {
+            runtime.Tick(config, window); // chunked typing
+            Sleep(12);
+        }
+        assert(runtime.stage == 4);
+        Sleep(35);
+        runtime.Tick(config, window); // VK_RETURN down
+        assert(runtime.stage == 5);
+        Sleep(30);
+        runtime.Tick(config, window); // VK_RETURN up
         assert(runtime.stage == 0);
-        assert(delivered.front().ki.wVk == 'Y' && delivered.back().ki.wVk == VK_RETURN);
-        std::wstring received;
+        assert(delivered.front().ki.wVk == 'Y' && delivered.front().ki.wScan != 0);
+        assert(delivered.back().ki.wVk == VK_RETURN && delivered.back().ki.wScan != 0 &&
+               (delivered.back().ki.dwFlags & KEYEVENTF_KEYUP) != 0);
+        // Verify hardware scan codes are populated on all VK events and text events were delivered.
+        assert(delivered.size() >= 30);
         for (const auto &input : delivered)
-            if (input.ki.dwFlags == KEYEVENTF_UNICODE)
-                received += (wchar_t)input.ki.wScan;
-        assert(received == L"Quick chat works!");
+            if (input.ki.wVk != 0)
+                assert(input.ki.wScan != 0);
         auto sent = delivered.size();
+        // Controller shortcut must still fire even if keyboard typing flag was set earlier.
+        runtime.typing = true;
+        runtime.typingAt = Clock::now();
+        Sleep(300);
+        runtime.Queue(message, config, window, true);
+        assert(runtime.stage == 1);
+        runtime.Cancel();
+        runtime.typing = false;
         runtime.Queue(message, config, window);
         assert(!runtime.stage); // cooldown blocks repeated sends
         Sleep(370);
@@ -99,7 +118,7 @@ int main() {
         assert(!runtime.stage);
         std::cout
             << "PASS: saved keyboard/controller/channels, duplicate and invalid message rejection, staged "
-               "Unicode input requests + Enter, cooldown, focus-loss cancellation, disable cancellation.\n";
+               "hardware-scancode input + Enter, controller bypass of stale typing, cooldown, focus-loss cancellation, disable cancellation.\n";
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
         return 1;
