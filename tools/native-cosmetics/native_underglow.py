@@ -10,7 +10,7 @@ import uuid
 import native_avatar as avatar
 from prepared_cache import PreparedCache
 from appearance_cache import LegacyAppearance, body_cache, prepare_body_job
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from underglow_brightness import normalize_brightness
 from wheel_camber import normalize_camber, supported_bodies, selected_bodies
 
@@ -18,7 +18,6 @@ BODY_STOCK = supported_bodies()
 
 STOCK={
     'TAGame.upk':'ceda0affb4986cfa6600d35276f6663cbedfc4d18212474b45e3a335d0e44972',
-    'GFx_GarageMenu_SF.upk':'bac838c520986b538978f46c724f123faf3d874965c022cdbbcfcc80dba377d1',
 }
 # Later verified stock TAGame revisions (same set as probe_underglow_tab.SUPPORTED_HASHES).
 UPDATED_TAGAME = frozenset({'6294bbe9ed83f7590e68dfde6a2b4ce7a3dd4268966ef89a0c4f69ac639bccb9',
@@ -60,17 +59,69 @@ def file_skip_sentence(label, name):
             'No game files were changed and other features are unaffected. Verify game files in your launcher, then retry.')
 
 
+def _ensure_dynamic_lights():
+    """UE3 skips all PointLightComponents when DynamicLights=False in TASystemSettings.ini.
+
+    Flip only DynamicLights=True under [SystemSettings] when underglow is enabled,
+    leaving DynamicShadows, Bloom, DetailMode, and all other FPS settings untouched.
+    """
+    candidates = []
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0 and buf.value:
+            candidates.append(Path(buf.value))
+    except Exception:
+        pass
+    candidates.append(Path.home() / 'Documents')
+    candidates.append(Path.home() / 'OneDrive' / 'Documents')
+    seen = set()
+    for docs in candidates:
+        ini = docs / 'My Games' / 'Rocket League' / 'TAGame' / 'Config' / 'TASystemSettings.ini'
+        key = str(ini).lower()
+        if key in seen or not ini.is_file():
+            continue
+        seen.add(key)
+        try:
+            raw = ini.read_text(encoding='utf-8', errors='ignore')
+            lines = raw.splitlines(keepends=True)
+            in_ss = False
+            changed = False
+            for idx, line in enumerate(lines):
+                stripped = line.strip()
+                if stripped.startswith('['):
+                    in_ss = (stripped.lower() == '[systemsettings]')
+                    continue
+                if in_ss and stripped.lower() == 'dynamiclights=false':
+                    eol = '\r\n' if line.endswith('\r\n') else ('\n' if line.endswith('\n') else '')
+                    lines[idx] = 'DynamicLights=True' + eol
+                    changed = True
+            if changed:
+                ini.write_text(''.join(lines), encoding='utf-8')
+        except Exception:
+            pass
+
+
 def prepare(args):
     began=time.monotonic()
     avatar.STOCK.update(STOCK)
     avatar.STOCK.update(BODY_STOCK)
+    import lobby_menu
+    avatar.STOCK['MENU_Main_p.upk']=lobby_menu.STOCK
+    avatar.VERIFIED_STOCK.setdefault('MENU_Main_p.upk',set()).update(lobby_menu.SUPPORTED)
     avatar.closed()
     state=args.state
     if (state/'session.json').exists():avatar.restore_coordinated(state)
     config=json.loads(args.config.read_text(encoding='utf-8')) if args.config.exists() else {}
-    enabled = bool(config.get('enabled',False))
-    camber = normalize_camber(config.get('camberDegrees', 0.0)) if config.get('camberEnabled',True) else 0.0
-    if not enabled and camber == 0:return 'Underglow and wheel camber are disabled.'
+    enabled = False
+    live_lobby = bool(getattr(args, 'live_lobby', False))
+    camber = normalize_camber(config.get('camberDegrees', 0.0)) if config.get('camberEnabled',True) and not live_lobby else 0.0
+    # Live edits still need the neutral rotation-enabled body templates loaded
+    # before native animation setup. Keep their cache independent of the slider.
+    body_camber = 1.0 if live_lobby else camber
+    from live_appearance import wire as appearance_wire
+    appearance_config=appearance_wire(state.parent) if live_lobby else ''
+    if not enabled and camber == 0 and not live_lobby:return 'Underglow and wheel camber are disabled.'
     brightness = normalize_brightness(config.get('brightness', 100.0))
     cooked=args.game/'TAGame/CookedPCConsole'
     # Underglow and camber both patch TAGame.upk at verified positions. A copy
@@ -85,40 +136,43 @@ def prepare(args):
         return ('Underglow and wheel camber were not prepared.'+
                 compatibility_notice([(file_skip_sentence(label,'TAGame.upk'),features,[('TAGame.upk',revision)])]))
     parts = []
-    if enabled:
-        garage=avatar.digest(cooked/'GFx_GarageMenu_SF.upk')
-        if garage!=STOCK['GFx_GarageMenu_SF.upk']:
-            enabled=False
-            parts.append((file_skip_sentence('Underglow was','GFx_GarageMenu_SF.upk'),['underglow'],
-                          [('GFx_GarageMenu_SF.upk',garage)]))
     supported = dict(STOCK) if enabled else {}
+    if live_lobby:
+        import lobby_menu
+        menu_path=cooked/'MENU_Main_p.upk'
+        menu_revision=avatar.digest(menu_path)
+        if menu_revision not in lobby_menu.SUPPORTED and not lobby_menu.is_supported_file(menu_path, args.keys):
+            raise ValueError('Update RocketSwap for this lobby menu version.')
+        supported['TAGame.upk']=revision
+        supported['MENU_Main_p.upk']=menu_revision
     skipped = []
-    if camber:
+    io_workers = min(8, os.cpu_count() or 1)
+    if body_camber:
         # Camber edits each car package at known positions, so only exact
         # verified versions are patched. A car the game updated since is
         # skipped (and reported) instead of blocking every appearance feature.
-        for name,expected in selected_bodies(config,cooked,BODY_STOCK).items():
-            observed=avatar.digest(cooked/name)
-            if observed==expected:supported[name]=expected
-            else:skipped.append((name,observed))
+        body_targets = selected_bodies({'camberAllCars':True} if live_lobby else config,cooked,BODY_STOCK)
+        def _check_body(item):
+            name, expected = item
+            return name, expected, avatar.digest(cooked / name)
+        with ThreadPoolExecutor(max_workers=io_workers) as pool:
+            for name, expected, observed in pool.map(_check_body, body_targets.items()):
+                if observed == expected: supported[name] = expected
+                else: skipped.append((name, observed))
         if any(name in BODY_STOCK for name in supported):
             supported['TAGame.upk']=STOCK['TAGame.upk']
         elif skipped:
             camber=0.0
-        else:
+        elif not live_lobby:
             raise ValueError('No supported car animation packages were found for wheel camber.')
     if skipped:parts.append((car_skip_sentence(skipped),['wheel_camber'],skipped))
     notice=compatibility_notice(parts)
-    if not enabled and camber == 0:return 'Underglow and wheel camber were not prepared.'+notice
+    if not enabled and camber == 0 and not live_lobby:return 'Underglow and wheel camber were not prepared.'+notice
     if 'TAGame.upk' in supported: supported['TAGame.upk'] = revision
-    for name,expected in supported.items():
-        if avatar.digest(cooked/name)!=expected:
-            raise ValueError('A game file changed while underglow and wheel camber were being prepared. '
-                             'Retry the launch: '+name)
     os.environ['ROCKETSWAP_GAME_ROOT']=str(args.game)
     import underglow_package
     state.mkdir(parents=True,exist_ok=True)
-    records={'cooked':str(cooked.resolve()),'files':{},'token':uuid.uuid4().hex, 'brightness':brightness, 'camberDegrees':camber}
+    records={'cooked':str(cooked.resolve()),'files':{},'token':uuid.uuid4().hex, 'brightness':brightness, 'camberDegrees':camber, 'liveLobby':1 if live_lobby else 0}
     with tempfile.TemporaryDirectory(prefix='prepare-',dir=state) as folder:
         work=Path(folder)
         module=Path(__file__).with_name('NativeUnderGlowStock.abc')
@@ -131,32 +185,102 @@ def prepare(args):
             keys=keys_hash,module=module_hash,brightness=brightness,
             camber=camber,enabled=enabled,appearanceRevision=4),legacy_sources)
         report={'files':{}}
+        isolated_aliases={}
+        ephemeral_links=[]
+        if live_lobby:
+            # Clean any leftover rs_lobby_*.upk hardlinks from an interrupted run.
+            for stale in cooked.glob('rs_lobby_*.upk'):
+                try: stale.unlink(missing_ok=True)
+                except OSError: pass
+            # If Match Map Override is enabled, isolate the 13 standard Soccar lobby arenas
+            # behind zero-space NTFS hardlinks (rs_lobby_<arena>.upk) pointing to the untouched
+            # stock .upk files BEFORE Match Map Override replaces the real *_P.upk files.
+            mm_cfg_path = state.parent / 'Profiles' / 'match-map.json'
+            mm_enabled = False
+            if mm_cfg_path.is_file():
+                try: mm_enabled = bool(json.loads(mm_cfg_path.read_text(encoding='utf-8')).get('enabled', False))
+                except (OSError, ValueError): mm_enabled = False
+            if mm_enabled:
+                import shutil as _shutil
+                import rl_upk_editor as _editor
+                _prov = _editor.DecryptionProvider(str(args.keys))
+                _default_key = _editor.DEFAULT_KEY
+                _alias_cache = state / 'lobby-alias-cache'
+                for lvl in lobby_menu.ISOLATED_LOBBY_MAPS:
+                    src_upk = cooked / (lvl + '.upk')
+                    if not src_upk.is_file(): continue
+                    alias_name = 'rs_lobby_' + lvl
+                    dst_upk = cooked / (alias_name + '.upk')
+                    _summary, _, _enc, _src_key = _editor.find_valid_key(src_upk, _prov)
+                    if _src_key == _default_key:
+                        try:
+                            os.link(src_upk, dst_upk)
+                        except OSError:
+                            _shutil.copy2(src_upk, dst_upk)
+                    else:
+                        # Per-package keyed maps (e.g. CHN_Stadium_P, Music_P, Stadium_Race_Day_P)
+                        # must be re-encrypted with DEFAULT_KEY because Rocket League looks up
+                        # per-package AES keys by filename and falls back to DEFAULT_KEY for
+                        # unknown filenames like rs_lobby_*.
+                        _alias_cache.mkdir(parents=True, exist_ok=True)
+                        _cached = _alias_cache / (avatar.digest(src_upk) + '.upk')
+                        if not _cached.is_file():
+                            _plain_hdr = _editor.DecryptionProvider.decrypt_ecb(_src_key, _enc)
+                            _reenc_hdr = _editor.DecryptionProvider.encrypt_ecb(_default_key, _plain_hdr)
+                            _raw = bytearray(src_upk.read_bytes())
+                            _raw[_summary.name_offset:_summary.name_offset + len(_reenc_hdr)] = _reenc_hdr
+                            avatar.atomic(_cached, bytes(_raw))
+                        try:
+                            os.link(_cached, dst_upk)
+                        except OSError:
+                            _shutil.copy2(_cached, dst_upk)
+                    isolated_aliases[lvl] = alias_name
+                    ephemeral_links.append(dst_upk.name)
+            menu_cache = PreparedCache(state / 'lobby-menu-cache', dict(
+                source=menu_revision, keys=keys_hash,
+                isolatedAliases=isolated_aliases, lobbyMenuRevision=1))
+            menu_hashes = menu_cache.load_hashes(work, ['MENU_Main_p.upk'])
+            if menu_hashes:
+                report['files']['MENU_Main_p.upk'] = {'applied': menu_hashes['MENU_Main_p.upk']}
+            else:
+                menu_record=lobby_menu.build(cooked/'MENU_Main_p.upk',work/'MENU_Main_p.upk',args.keys,work,isolated_aliases=isolated_aliases or None)
+                report['files']['MENU_Main_p.upk']=menu_record
+                menu_cache.save(work, ['MENU_Main_p.upk'])
+        if ephemeral_links:
+            records['ephemeral']=ephemeral_links
         cached_files=0;rebuilt_bodies=0;migrated_files=0
         preparation_started=time.monotonic()
-        if enabled or camber:
+        if enabled or camber or live_lobby:
             glow_sources={name:expected for name,expected in supported.items() if name in STOCK}
             glow_cache=PreparedCache(state/'underglow-cache',dict(sources=glow_sources,
-                keys=keys_hash,module=module_hash,brightness=brightness,camber=camber,enabled=enabled,appearanceRevision=5))
-            glow_cached=glow_cache.load(work,glow_sources)
-            if not camber and not glow_cached and legacy.load(work,glow_sources):
-                glow_cached=True;migrated_files+=len(glow_sources)
+                keys=keys_hash,module=module_hash,brightness=brightness,camber=camber,enabled=enabled,appearanceRevision=46,liveLobby=live_lobby,appearanceConfig=appearance_config,coreHash=avatar.digest(cooked/'Core.upk') if live_lobby else '',engineHash=avatar.digest(cooked/'Engine.upk') if live_lobby else ''))
+            glow_hashes=glow_cache.load_hashes(work,glow_sources)
+            if not live_lobby and not camber and not glow_hashes and legacy.load(work,glow_sources):
+                migrated_files+=len(glow_sources)
                 glow_cache.save(work,glow_sources)
-            if glow_cached:
+                glow_hashes={name:avatar.digest(work/name) for name in glow_sources}
+            if glow_hashes:
                 cached_files+=len(glow_sources)
-                report['files'].update({name:{'applied':avatar.digest(work/name)} for name in glow_sources})
+                report['files'].update({name:{'applied':glow_hashes[name]} for name in glow_sources})
             else:
-                report=underglow_package.build(cooked/'TAGame.upk',work,args.keys,module,quiet=True,brightness=brightness,camber=camber,enabled=enabled)
+                glow_report=underglow_package.build(cooked/'TAGame.upk',work,args.keys,module,quiet=True,brightness=brightness,camber=camber,enabled=enabled,live_lobby=live_lobby,appearance_config=appearance_config)
+                report['files'].update(glow_report['files'])
                 glow_cache.save(work,glow_sources)
         jobs=[]
-        for name,expected in supported.items():
-            if name not in BODY_STOCK:continue
-            cache=body_cache(state,name,expected,keys_hash,camber)
-            hit=cache.load(work,[name])
-            if hit:
-                cached_files+=1
-                report['files'][name]={'applied':avatar.digest(work/name)}
-            else:
-                jobs.append((str(state),str(cooked),str(work),str(args.keys),name,expected,keys_hash,camber))
+        body_items=[(name,expected) for name,expected in supported.items() if name in BODY_STOCK]
+        if body_items:
+            def _load_body(item):
+                name, expected = item
+                cache = body_cache(state, name, expected, keys_hash, body_camber)
+                hashes = cache.load_hashes(work, [name])
+                return name, expected, hashes
+            with ThreadPoolExecutor(max_workers=io_workers) as pool:
+                for name, expected, hashes in pool.map(_load_body, body_items):
+                    if hashes:
+                        cached_files += 1
+                        report['files'][name] = {'applied': hashes[name]}
+                    else:
+                        jobs.append((str(state),str(cooked),str(work),str(args.keys),name,expected,keys_hash,body_camber))
         workers=min(4,os.cpu_count() or 1,len(jobs))
         if len(jobs)==1:
             name,record=prepare_body_job(jobs[0]);report['files'][name]=record
@@ -167,11 +291,19 @@ def prepare(args):
                     name,record=future.result();report['files'][name]=record
         rebuilt_bodies=len(jobs)
         build_seconds=round(time.monotonic()-preparation_started,3)
-        for name,record in sorted(report['files'].items()):
-            expected=supported[name];backup=state/'backups'/(expected+'.upk')
-            if not backup.exists():avatar.atomic(backup,(cooked/name).read_bytes())
-            if avatar.digest(backup)!=expected:raise ValueError('The underglow backup failed verification')
-            records['files'][name]={'before':expected,'original':expected,'applied':record['applied']}
+        (state / 'backups').mkdir(parents=True, exist_ok=True)
+        def _ensure_backup(item):
+            name, record = item
+            expected = supported[name]
+            backup = state / 'backups' / (expected + '.upk')
+            if not backup.exists():
+                avatar.atomic(backup, (cooked / name).read_bytes())
+            if avatar.digest(backup) != expected:
+                raise ValueError('The underglow backup failed verification')
+            return name, {'before': expected, 'original': expected, 'applied': record['applied']}
+        with ThreadPoolExecutor(max_workers=io_workers) as pool:
+            for name, rec in pool.map(_ensure_backup, sorted(report['files'].items())):
+                records['files'][name] = rec
         ready=state/('ready-'+uuid.uuid4().hex)
         command=([sys.executable] if getattr(sys,'frozen',False) else
                  [sys.executable,str(Path(avatar.__file__).resolve())])
@@ -188,11 +320,18 @@ def prepare(args):
         records['watcher']=process.pid
         avatar.atomic(state/'session.json',json.dumps(records).encode())
         try:
-            for name,record in records['files'].items():
-                avatar.closed()
-                if avatar.digest(cooked/name)!=record['before']:raise ValueError('A game file changed during preparation')
-                avatar.atomic(cooked/name,(work/name).read_bytes())
-                if avatar.digest(cooked/name)!=record['applied']:raise ValueError('Installed underglow failed verification')
+            avatar.closed()
+            def _install_one(item):
+                name, record = item
+                target_path = cooked / name
+                if avatar.digest(target_path) != record['before']:
+                    raise ValueError('A game file changed during preparation')
+                avatar.atomic(target_path, (work / name).read_bytes(), sync=False)
+                if avatar.digest(target_path) != record['applied']:
+                    raise ValueError('Installed underglow failed verification')
+            with ThreadPoolExecutor(max_workers=io_workers) as pool:
+                for _ in pool.map(_install_one, records['files'].items()):
+                    pass
         except Exception:
             avatar.restore_coordinated(state)
             raise

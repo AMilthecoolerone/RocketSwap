@@ -227,7 +227,10 @@ target_link_libraries(RocketSwap PRIVATE xinput9_1_0)
 target_link_libraries(RocketSwap PRIVATE winmm)
 target_link_libraries(RocketSwap PRIVATE mfplat mfreadwrite mfuuid)
 
+# The live game bridge is the local channel the in-game menus poll for lobby,
+# appearance, Instant Suite, invite and name changes.
 target_compile_definitions(RocketSwap PRIVATE
+    ROCKETSWAP_LIVE_GAME_BRIDGE=1
     UNICODE
     _UNICODE
     NOMINMAX
@@ -381,13 +384,17 @@ add_executable(RocketSwapGameInstallContracts EXCLUDE_FROM_ALL tools/game-instal
 add_executable(RocketSwapEpicInstallContracts EXCLUDE_FROM_ALL tools/epic-install-test.cpp)
 target_include_directories(RocketSwapEpicInstallContracts PRIVATE src third_party/json/single_include)
 set_target_properties(RocketSwapEpicInstallContracts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-add_executable(RocketSwapInstantSuiteContracts EXCLUDE_FROM_ALL tools/instant-suite-settings-test.cpp src/backend/NativeAvatar.cpp)
+add_executable(RocketSwapInstantSuiteContracts EXCLUDE_FROM_ALL tools/instant-suite-settings-test.cpp src/backend/NativeAvatar.cpp
+    src/app/PrivateBuildArchive.cpp)
 target_include_directories(RocketSwapInstantSuiteContracts PRIVATE src third_party/json/single_include)
-target_compile_definitions(RocketSwapInstantSuiteContracts PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_definitions(RocketSwapInstantSuiteContracts PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN ROCKETSWAP_LIVE_GAME_BRIDGE=0)
+target_link_libraries(RocketSwapInstantSuiteContracts PRIVATE miniz bcrypt)
 set_target_properties(RocketSwapInstantSuiteContracts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-add_executable(RocketSwapUnderglowSettingsContracts EXCLUDE_FROM_ALL tools/underglow-settings-test.cpp src/backend/NativeAvatar.cpp)
+add_executable(RocketSwapUnderglowSettingsContracts EXCLUDE_FROM_ALL tools/underglow-settings-test.cpp src/backend/NativeAvatar.cpp
+    src/app/PrivateBuildArchive.cpp)
 target_include_directories(RocketSwapUnderglowSettingsContracts PRIVATE src third_party/json/single_include)
-target_compile_definitions(RocketSwapUnderglowSettingsContracts PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_definitions(RocketSwapUnderglowSettingsContracts PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN ROCKETSWAP_LIVE_GAME_BRIDGE=0)
+target_link_libraries(RocketSwapUnderglowSettingsContracts PRIVATE miniz bcrypt)
 set_target_properties(RocketSwapUnderglowSettingsContracts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_include_directories(RocketSwapGameInstallContracts PRIVATE src)
 set_target_properties(RocketSwapGameInstallContracts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

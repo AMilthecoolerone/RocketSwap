@@ -135,23 +135,35 @@ int APIENTRY wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR commandLin
     // Live preset codes remain available when Rocket League is already open.
     // Individual file-changing features retain their own closed-game guards.
     const HANDLE singleInstance = CreateMutexW(
-        nullptr, TRUE, L"Local\\RocketSwapRS.Application.SingleInstance");
+        nullptr, FALSE, L"Local\\RocketSwapRS.Application.SingleInstance");
     if (singleInstance == nullptr) return 1;
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        // The first process can still be creating its window, so briefly wait
-        // for the registered shell class before giving up.
-        HWND existing = nullptr;
-        for (int attempt = 0; attempt < 30 && existing == nullptr; ++attempt) {
-            existing = FindWindowW(L"RocketSwapShell", nullptr);
-            if (existing == nullptr) Sleep(100);
+    bool ownsMutex = false;
+    const DWORD initialWait = WaitForSingleObject(singleInstance, 0);
+    if (initialWait == WAIT_OBJECT_0 || initialWait == WAIT_ABANDONED) {
+        ownsMutex = true;
+    } else {
+        // Another instance currently owns the mutex. It may either be open
+        // (activate its window) or finishing background shutdown (wait for it
+        // to release the mutex so our launch proceeds instead of silently
+        // doing nothing).
+        for (int attempt = 0; attempt < 150; ++attempt) {
+            if (HWND existing = FindWindowW(L"RocketSwapShell", nullptr); existing != nullptr) {
+                if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
+                ShowWindow(existing, SW_SHOW);
+                SetForegroundWindow(existing);
+                CloseHandle(singleInstance);
+                return 0;
+            }
+            const DWORD wait = WaitForSingleObject(singleInstance, 100);
+            if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) {
+                ownsMutex = true;
+                break;
+            }
         }
-        if (existing != nullptr) {
-            if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
-            ShowWindow(existing, SW_SHOW);
-            SetForegroundWindow(existing);
+        if (!ownsMutex) {
+            CloseHandle(singleInstance);
+            return 0;
         }
-        CloseHandle(singleInstance);
-        return 0;
     }
     // A second app invocation must only activate the existing window. It used
     // to disable that instance's live name proxy before checking this mutex.

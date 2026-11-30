@@ -131,6 +131,28 @@ namespace Rocket_Swap
             return true;
         }
 
+        internal static void UpdateLiveIdentity(string? accountId, string? requestedSpoofName)
+        {
+            if (string.IsNullOrWhiteSpace(accountId) || string.IsNullOrWhiteSpace(requestedSpoofName))
+            {
+                Volatile.Write(ref spoofName, null);
+                DiagnosticLog("[LIVE] Cleared live spoofed display name.");
+                return;
+            }
+            if (!NameSpoofingInput.TryNormalize(
+                accountId,
+                requestedSpoofName,
+                out string normalizedAccountId,
+                out string normalizedSpoofName,
+                out _))
+            {
+                return;
+            }
+            Volatile.Write(ref epicAccountId, normalizedAccountId);
+            Volatile.Write(ref spoofName, normalizedSpoofName);
+            DiagnosticLog("[LIVE] Updated live spoofed display name.");
+        }
+
         internal static void Disarm()
         {
             Exception cleanupFailure = null;

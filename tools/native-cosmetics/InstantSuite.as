@@ -9,6 +9,7 @@ package rocketswap.instant {
         private static var config:Object;
         private static var armed:Boolean = false;
         private static var handled:Boolean = false;
+        private static var ggSent:Boolean = false;
         private static var pending:Object = null;
         private static var lastState:String = "";
         private static var nextRefresh:int = 0;
@@ -24,13 +25,15 @@ package rocketswap.instant {
             try {
                 if (timer != null) return;
                 var parts:Array = wire.split("|");
-                if (parts.length != 7 || parts[0] != "1") return;
-                config = {enabled:true, queue:parts[1]=="1", action:parts[2], delay:Number(parts[3]),
-                          map:parts[4], casual:parts[5]=="1", privateMatches:parts[6]=="1"};
+                if (parts.length < 7) return;
+                var autoGG:Boolean = parts.length >= 8 && parts[7] == "1";
+                if (parts[0] != "1" && !autoGG) return;
+                config = {enabled:parts[0]=="1", queue:parts[1]=="1", action:parts[2], delay:Number(parts[3]),
+                          map:parts[4], casual:parts[5]=="1", privateMatches:parts[6]=="1", autoGG:autoGG};
                 timer = new Timer(200);
                 timer.addEventListener(TimerEvent.TIMER,tick);
                 timer.start();
-                log("started-v5");
+                log("started-v6");
             } catch(error:Error) {log("start-failed: "+error.message);}
         }
         private static function api(name:String):Object {
@@ -93,27 +96,58 @@ package rocketswap.instant {
             try {
                 var hooks:Object=getDefinitionByName("projectx.proxy::UIShellHooks");
                 if(String(hooks["SHELL_CallUnrealFunction"]("GFxShell_TA","Shell",0,"GetResponseString"))!="RocketSwap.DeveloperTitles.v2")return;
-                liveRequired=true;
                 var shell:Object=api("Shell");
+                // Passively read the shared bridge poll response (piggybacked on
+                // DeveloperTitle's :watch stream) without issuing a competing
+                // :send:RSINSTANT request that would clobber live appearance updates.
                 shell["CopyToClipboard"]("RocketSwap.DeveloperTitles.v2:poll");
                 var reply:String=String(shell["PasteFromClipboard"]());
-                if(reply.indexOf("RSINS1\n")==0 && reply!=lastReply) {
-                    lastReply=reply;freshAt=now;
-                    var parts:Array=reply.substr(7).split("\n")[0].split("|");
-                    if(parts.length==7) {
+                var line:String="";
+                if(reply.indexOf("RSINS1\t")==0) {
+                    line=reply.substr(7).split("\n")[0];
+                } else if(reply.indexOf("RSINS1\n")==0) {
+                    line=reply.substr(7).split("\n")[0];
+                }
+                if(line.length>0 && line!=lastReply) {
+                    lastReply=line;freshAt=now;
+                    var parts:Array=line.split("|");
+                    if(parts.length>=7) {
                         config.enabled=parts[0]=="1";config.queue=parts[1]=="1";
                         config.action=parts[2];config.delay=Number(parts[3]);
                         config.casual=parts[5]=="1";config.privateMatches=parts[6]=="1";
+                        config.autoGG=parts.length>=8 && parts[7]=="1";
                     }
                 }
-                shell["CopyToClipboard"]("RocketSwap.DeveloperTitles.v2:send:RSINSTANT");
             } catch(ignored:Error) {}
+        }
+        private static function sendGG():void {
+            try {
+                var chat:Object = api("Chat");
+                if (chat != null && chat["SendChatMessage"] != null) {
+                    chat["SendChatMessage"]("gg", false);
+                    log("auto-gg-sent-api");
+                    return;
+                }
+            } catch (ignored:Error) {}
+            try {
+                var hooks:Object = getDefinitionByName("projectx.proxy::UIShellHooks");
+                hooks["SHELL_CallUnrealFunction"]("GFxData_Chat_TA", "Chat", 0, "SendChatMessage", "gg", false);
+                log("auto-gg-sent-hook");
+                return;
+            } catch (ignored2:Error) {}
+            try {
+                var hooks2:Object = getDefinitionByName("projectx.proxy::UIShellHooks");
+                hooks2["SHELL_CallUnrealFunction"]("GFxData_Chat_TA", "Chat", 0, "SendGlobalChatMessage", "gg", false);
+                log("auto-gg-sent-global");
+            } catch (error:Error) {
+                log("auto-gg-failed: " + error.message);
+            }
         }
         private static function tick(tickEvent:TimerEvent):void {
             try {
                 refresh();
                 if(liveRequired && (freshAt<0 || getTimer()-freshAt>1500))return;
-                if(!config.enabled) {armed=false;pending=null;handled=true;return;}
+                if(!config.enabled && !config.autoGG) {armed=false;pending=null;handled=true;ggSent=false;return;}
                 var event:Object=api("GameEvent");
                 var local:Object=api("LocalPlayer");
                 var state:String=String(event.GameState).toUpperCase();
@@ -122,9 +156,9 @@ package rocketswap.instant {
                     " primary="+String(local.bPrimaryPlayer)+" leader="+String(local.bPartyLeader)+
                     " penalty="+String(event.bHasLeaveMatchPenalty);
                 if(observed!=lastState) {lastState=observed;log(observed);}
-                if (!eligible(event,local) || event.bServerTraveling) {
+                if (event.bServerTraveling) {
                     activeServer="";activePlaylist=-1;nextPlaylistRead=0;
-                    armed=false;handled=false;pending=null;return;
+                    armed=false;handled=false;ggSent=false;pending=null;return;
                 }
                 if ((state=="ACTIVE" || state=="COUNTDOWN") && !event.bFullMatchWinnerDecided) {
                     if(activeServer!=String(event.ServerName)) {
@@ -135,10 +169,15 @@ package rocketswap.instant {
                         var found:int=resolvePlaylist(event);
                         if(found>0)activePlaylist=found;
                     }
-                    armed=true;handled=false;pending=null;return;
+                    armed=true;handled=false;ggSent=false;pending=null;return;
                 }
                 var finished:Boolean=Boolean(event.bFullMatchWinnerDecided) || state=="FINISHED" || state=="POSTGAME";
                 if (!finished) return;
+                if (config.autoGG && armed && !ggSent && Boolean(local.bPrimaryPlayer)) {
+                    ggSent=true;
+                    sendGG();
+                }
+                if (!config.enabled || !eligible(event,local)) return;
                 if (!armed || handled) return;
                 var now:int=getTimer();
                 if (pending==null) {

@@ -2,6 +2,7 @@
 #include "backend/ArenaColors.h"
 #include "backend/Appearance.h"
 #include "backend/LobbyBackgrounds.h"
+#include "backend/MatchMap.h"
 #include "backend/NativeUnderglow.h"
 #include "backend/InstantSuite.h"
 #include "ui/pages/ProfilePicturePanel.h"
@@ -12,11 +13,13 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <future>
 #include <filesystem>
 #include <thread>
 #include <vector>
 
+#include <nlohmann/json.hpp>
 #include <windows.h>
 
 #include "app/GameFpsOverlay.h"
@@ -27,7 +30,6 @@
 #include "ui/components/PageHeader.h"
 #include "ui/components/Panel.h"
 #include "ui/components/Slider.h"
-#include "ui/components/Tabs.h"
 #include "ui/components/Toggle.h"
 #include "ui/components/Toast.h"
 #include "ui/core/Draw.h"
@@ -82,52 +84,101 @@ void MiscellaneousPage::StartArenaColors(PageContext& context, bool restore) {
 }
 
 void MiscellaneousPage::Draw(const ImRect& content, PageContext& context) {
-    if (menuTask_.valid() && menuTask_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        const auto result = menuTask_.get();
-        if (result.first && menuTaskMode_ != 0 && context.services.titles) {
-            auto config = context.services.titles->MainMenuBackground();
-            config.extra = menuTaskMode_ == 1;
-            if (!config.extra && !backend::SupportedLobbyBackground(config.id)) config.enabled = false;
-            if (!context.services.titles->SetMainMenuBackground(config))
-                PushToast(ToastTone::Error, "Lobby arena", "The arena file changed, but settings could not be saved. Retry.");
-        }
-        PushToast(result.first ? ToastTone::Success : ToastTone::Error, "Lobby arena", result.second.c_str());
-    }
     const theme::Metrics& m = theme::M();
     ImRect area = PageContentRect(content, m.pageWideMaxWidth);
     const float width = area.GetWidth();
     PageHeader(TakeTop(area, PageHeaderHeight(app::PageDescription(app::PageId::Miscellaneous), width)),
                "Miscellaneous", app::PageDescription(app::PageId::Miscellaneous));
 
-    const std::vector<TabItem> tabs = {{"Arena Colors", -1}, {"Car Colors", -1}, {"Ping Spoof", -1}, {"Profile Pictures", -1}, {"Performance", -1}, {"Underglow", -1}, {"Lobby", -1}, {"Camera", -1}, {"Custom Sounds", -1}, {"Quick Chat", -1}, {"Wheel Camber", -1}, {"Instant Suite", -1}, {"Custom Cars", -1}, {"Wheel Trim", -1}, {"Headlights", -1}};
-    if (selectedTab_ >= static_cast<int>(tabs.size())) selectedTab_ = 0;
-    // Keep every category reachable at narrow window widths.
-    for (size_t first = 0; first < tabs.size();) {
-        std::vector<TabItem> row;
-        size_t next = first;
-        while (next < tabs.size()) {
-            auto candidate = row;
-            candidate.push_back(tabs[next]);
-            if (!row.empty() && TabsWidth(candidate) > area.GetWidth()) break;
-            row = std::move(candidate);
-            ++next;
-        }
-        int selected = selectedTab_ >= static_cast<int>(first) && selectedTab_ < static_cast<int>(next)
-            ? selectedTab_ - static_cast<int>(first) : -1;
-        ImGui::PushID(static_cast<int>(first));
-        if (Tabs("##miscCategories", TakeTop(area, TabsHeight()), row, selected))
-            selectedTab_ = static_cast<int>(first) + selected;
-        ImGui::PopID();
-        first = next;
-    }
-    SkipTop(area, m.xl);
+    struct Tool {
+        const char* label;
+        const char* description;
+    };
+    // Keep these indices paired with the feature handlers below.
+    static constexpr std::array tools{
+        Tool{"Arena Colors", "Set the colors for the blue and orange teams."},
+        Tool{"Car Colors", "Customize your garage color palette."},
+        Tool{"Ping Spoof", "Configure ping display and view diagnostics."},
+        Tool{"Profile Pictures", "Set your local profile picture."},
+        Tool{"Performance", "Configure the FPS and frame-time display."},
+        Tool{"Underglow", "Configure underglow and brightness."},
+        Tool{"Lobby", "Choose an arena for the main menu."},
+        Tool{"Camera", "Adjust extended camera ranges."},
+        Tool{"Custom Sounds", "Manage replacement sound effects."},
+        Tool{"Quick Chat", "Set up custom quick chat messages."},
+        Tool{"Wheel Camber", "Adjust how your wheels are angled."},
+        Tool{"Instant Suite", "Choose what happens after a match."},
+        Tool{"Custom Cars", "Manage custom car models."},
+        Tool{"Wheel Trim", "Customize wheel trim colors."},
+        Tool{"Headlights", "Customize your local headlight color."},
+        Tool{"Match Map", "Always play matches on your chosen arena."},
+        Tool{"Reset Indicator", "Customize the color of your flip reset indicator."},
+        Tool{"Demo Smoke", "Hide demolition smoke clouds for clearer visibility."},
+        Tool{"Invite by ID", "Send a live in-game party invite to anyone by their Epic ID."},
+        Tool{"Auto GG", "Automatically send 'gg' in chat when a match ends."},
+        Tool{"Car Trim", "Customize your car trim/outline color or enable rainbow mode."},
+        Tool{"Boost Colors", "Customize your boost color or enable rainbow mode."},
+    };
+    // Flat display order without section headers (index 5 / Underglow removed).
+    static constexpr std::array order{
+        0, 1, 20, 21, 3, 10, 12, 13, 14, 16,
+        2, 4, 6, 15, 17, 18, 19, 7, 8, 9, 11
+    };
+    if (selectedTab_ == 5) selectedTab_ = 0;
     area.Max.y = content.Max.y - m.pagePadY;
+    if (area.GetWidth() >= 880.0f * theme::Active().scale()) {
+        const ImRect navigation = TakeLeft(area, 172.0f * theme::Active().scale());
+        area.Min.x += m.xl;
+        ImGui::SetCursorScreenPos(navigation.Min);
+        if (BeginScrollArea("##miscNavigation", navigation.GetSize())) {
+            auto* dl = ImGui::GetWindowDrawList();
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            ImRect list(origin.x, origin.y, origin.x + navigation.GetWidth() - m.sm, origin.y + 1.e5f);
+            for (const int index : order) {
+                ImGui::PushID(index);
+                const ImRect row = TakeTop(list, m.navItemHeight);
+                const auto hit = Interactive("##miscTool", row);
+                ImGui::PopID();
+                if (hit.pressed) selectedTab_ = index;
+                if (!hit.visible) continue;
+                const auto& c = theme::C();
+                const bool active = selectedTab_ == index;
+                draw::Rect(dl, row, active ? c.navSelected : theme::WithAlpha(c.navHover, hit.hover), m.radiusSm);
+                draw::FocusRing(dl, row, m.radiusSm, hit.focus);
+                draw::TextIn(dl, type::Role::Label, Inset(row, m.md, 0.0f),
+                             active ? c.accent : c.textSecondary, tools[index].label);
+            }
+            ReserveTo(list.Min.y);
+        }
+        EndScrollArea();
+    } else {
+        static const auto labels = [] {
+            std::vector<std::string> result;
+            for (const int idx : order) result.emplace_back(tools[idx].label);
+            return result;
+        }();
+        int pickIdx = 0;
+        for (int i = 0; i < static_cast<int>(order.size()); ++i) {
+            if (order[i] == selectedTab_) { pickIdx = i; break; }
+        }
+        if (Dropdown("##miscToolPicker", TakeTop(area, DropdownHeight()), labels, pickIdx)) {
+            selectedTab_ = order[pickIdx];
+        }
+        SkipTop(area, m.lg);
+    }
+
+    const auto& active = tools[selectedTab_];
+    ImRect heading = PageContentRect(area);
+    heading.Min.y = area.Min.y;
+    const float headerHeight = SectionHeadingHeight(active.label, active.description, heading.GetWidth());
+    heading.Max.y = heading.Min.y + headerHeight;
+    SectionHeading(heading, active.label, active.description);
+    SkipTop(area, headerHeight);
     if (selectedTab_ == 0) DrawArenaThemes(area, context);
     else if (selectedTab_ == 1) carColors_.DrawEmbedded(area, context);
     else if (selectedTab_ == 2) pingDiagnostics_.Draw(area, context);
     else if (selectedTab_ == 3) DrawProfilePictures(area, context);
     else if (selectedTab_ == 4) DrawPerformance(area, context);
-    else if (selectedTab_ == 5) DrawUnderglow(area, context);
     else if (selectedTab_ == 6) DrawLobby(area, context);
     else if (selectedTab_ == 7) DrawExtendedCamera(area, context);
     else if (selectedTab_ == 8) customSounds_.Draw(area, context);
@@ -137,38 +188,276 @@ void MiscellaneousPage::Draw(const ImRect& content, PageContext& context) {
     else if (selectedTab_ == 12) customCars_.Draw(area, context);
     else if (selectedTab_ == 13) wheelTrim_.Draw(area, context);
     else if (selectedTab_ == 14) DrawAppearance(area,context);
+    else if (selectedTab_ == 15) DrawMatchMap(area, context);
+    else if (selectedTab_ == 16) DrawResetIndicator(area, context);
+    else if (selectedTab_ == 17) DrawDemoSmoke(area, context);
+    else if (selectedTab_ == 18) DrawInviteById(area, context);
+    else if (selectedTab_ == 19) DrawAutoGG(area, context);
+    else if (selectedTab_ == 20) DrawCarTrim(area, context);
+    else if (selectedTab_ == 21) DrawBoostColors(area, context);
 
 }
 
-void MiscellaneousPage::DrawAppearance(const ImRect& content,PageContext&){
-    const auto& m=theme::M();const auto& c=theme::C();const float scale=theme::Active().scale();
+void MiscellaneousPage::DrawAppearance(const ImRect& content, PageContext&) {
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    const float scale = theme::Active().scale();
     ImGui::SetCursorScreenPos(content.Min);
-    if(!BeginScrollArea("##appearance",content.GetSize())){EndScrollArea();return;}
-    auto area=PageColumn(content.GetWidth(),760.f*scale);auto panel=TakeTop(area,390.f*scale);Surface(panel);
-    auto body=Inset(panel,m.xl,m.lg);auto* dl=ImGui::GetWindowDrawList();auto settings=backend::LoadAppearance();
-    bool& enabled=settings.headlightsEnabled;
-    std::string& hex=settings.headlightsColor;
-    auto save=[&]{std::string error;if(!backend::SaveAppearance(settings,error))PushToast(ToastTone::Error,"Appearance",error.c_str());};
-    auto header=TakeTop(body,40.f*scale);
-    draw::TextIn(dl,type::Role::SectionTitle,header,c.textPrimary,"Headlight color");
-    if(Toggle("##appearanceEnabled",RightCenter(header,ToggleSize()),enabled))save();
-    draw::TextIn(dl,type::Role::Caption,TakeTop(body,24.f*scale),c.textSecondary,
-        "Local car only. Color support depends on the car body.");
-    unsigned int rgb=0;std::sscanf(hex.c_str(),"%x",&rgb);
-    float color[3]{((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f};
-    if(ColorWheel("##appearanceColor",TakeTop(body,258.f*scale),color)){
-        char value[8];std::snprintf(value,sizeof(value),"%02X%02X%02X",int(color[0]*255+.5f),int(color[1]*255+.5f),int(color[2]*255+.5f));hex=value;save();
+    if (!BeginScrollArea("##appearance", content.GetSize())) { EndScrollArea(); return; }
+    ImRect area = MiscToolColumn(content.GetWidth());
+    auto* dl = ImGui::GetWindowDrawList();
+    auto settings = backend::LoadAppearance();
+    bool& enabled = settings.headlightsEnabled;
+    std::string& hex = settings.headlightsColor;
+    auto save = [&] {
+        std::string error;
+        if (!backend::SaveAppearance(settings, error))
+            PushToast(ToastTone::Error, "Headlights", error.c_str());
+    };
+
+    float color[3]{1.0f, 1.0f, 1.0f};
+    ParseArenaHex(hex, color);
+    if (headlightHex_.empty()) {
+        headlightHex_ = ArenaHexFromColor(color);
+        if (!headlightHex_.empty() && headlightHex_.front() == '#') headlightHex_.erase(0, 1);
     }
-    draw::TextIn(dl,type::Role::Caption,TakeTop(body,28.f*scale),c.textSecondary,"Applies on your next launch through RocketSwap.");
-    ReserveSpace(ImVec2(panel.GetWidth(),panel.GetHeight()+m.lg));EndScrollArea();
+
+    const float headerH = std::round(44.f * scale);
+    const float pickerH = std::round(138.f * scale);
+    const float swatchH = std::round(24.f * scale);
+    const float hexRowH = SearchFieldHeight();
+    const float panelH = m.lg * 2.f + headerH + m.md + pickerH + m.md + swatchH + m.md + hexRowH;
+
+    const ImRect panel = TakeTop(area, panelH);
+    Surface(panel);
+    ImRect body = Inset(panel, m.xl, m.lg);
+
+    ImRect header = TakeTop(body, headerH);
+    ButtonOptions resetBtn;
+    resetBtn.size = ButtonSize::Small;
+    resetBtn.variant = ButtonVariant::Secondary;
+    resetBtn.disabled = (hex == "FFFFFF" || hex == "#FFFFFF");
+    const ImRect resetBox = RightCenter(header, ImVec2(ButtonWidth("Restore white", resetBtn), ButtonHeight(ButtonSize::Small)));
+    if (Button("##resetHeadlights", resetBox, "Restore white", resetBtn)) {
+        hex = "FFFFFF";
+        headlightHex_ = "FFFFFF";
+        save();
+    }
+    header.Max.x = resetBox.Min.x - m.lg;
+
+    const ImRect toggleBox = LeftCenter(header, ToggleSize());
+    if (Toggle("##appearanceEnabled", toggleBox, enabled)) save();
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(toggleBox.Max.x + m.sm, header.Min.y, header.Max.x, header.Max.y),
+                 c.textPrimary, "Enable");
+
+    SkipTop(body, m.sm);
+    RowDivider(body, 0.f);
+    SkipTop(body, m.sm);
+
+    if (ColorWheel("##appearanceColor", TakeTop(body, pickerH), color)) {
+        std::string next = ArenaHexFromColor(color);
+        if (!next.empty() && next.front() == '#') next.erase(0, 1);
+        hex = next;
+        headlightHex_ = next;
+        save();
+    }
+    SkipTop(body, m.md);
+    static constexpr unsigned int kHeadlightSwatches[] = {
+        0xFFFFFF, 0xFFF4D6, 0x7DD3FC, 0x00E5FF, 0x3B82F6,
+        0x8B5CF6, 0xEC4899, 0xEF4444, 0xF59E0B, 0x22C55E,
+    };
+    if (ColorSwatches("##headlightSwatches", TakeTop(body, swatchH), color, kHeadlightSwatches, 10)) {
+        std::string next = ArenaHexFromColor(color);
+        if (!next.empty() && next.front() == '#') next.erase(0, 1);
+        hex = next;
+        headlightHex_ = next;
+        save();
+    }
+    SkipTop(body, m.md);
+    ImRect hexRow = TakeTop(body, hexRowH);
+    const float chipSz = std::round(24.f * scale);
+    const ImRect chipBox = LeftCenter(hexRow, ImVec2(chipSz, chipSz));
+    draw::Rect(dl, chipBox,
+               ImGui::ColorConvertFloat4ToU32(ImVec4(color[0], color[1], color[2], 1.f)),
+               std::round(5.f * scale));
+    draw::RectOutline(dl, chipBox, c.borderStrong, std::round(5.f * scale));
+    const float hexLabelW = std::round(38.f * scale);
+    draw::TextIn(dl, type::Role::Caption,
+                 ImRect(chipBox.Max.x + m.md, hexRow.Min.y, chipBox.Max.x + m.md + hexLabelW, hexRow.Max.y),
+                 c.textSecondary, "HEX");
+    TextFieldOptions hexOpt;
+    hexOpt.placeholder = "RRGGBB";
+    hexOpt.maxLength = 6;
+    const float fieldX = chipBox.Max.x + m.md + hexLabelW;
+    const ImRect fieldBox(fieldX, hexRow.Min.y, std::min(fieldX + 148.f * scale, hexRow.Max.x), hexRow.Max.y);
+    if (TextField("##headlightHex", fieldBox, headlightHex_, hexOpt)) {
+        float parsed[3]{};
+        if (ParseArenaHex(headlightHex_, parsed)) {
+            std::string next = ArenaHexFromColor(parsed);
+            if (!next.empty() && next.front() == '#') next.erase(0, 1);
+            hex = next;
+            save();
+        }
+    }
+
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
+}
+
+void MiscellaneousPage::DrawResetIndicator(const ImRect& content, PageContext&) {
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    const float scale = theme::Active().scale();
+    ImGui::SetCursorScreenPos(content.Min);
+    if (!BeginScrollArea("##resetIndicator", content.GetSize())) { EndScrollArea(); return; }
+    ImRect area = MiscToolColumn(content.GetWidth());
+    auto* dl = ImGui::GetWindowDrawList();
+    auto settings = backend::LoadAppearance();
+    bool& enabled = settings.flipResetEnabled;
+    std::string& hex = settings.flipResetColor;
+    auto save = [&] {
+        std::string error;
+        if (!backend::SaveAppearance(settings, error))
+            PushToast(ToastTone::Error, "Reset Indicator", error.c_str());
+    };
+
+    float color[3]{0.78f, 0.79f, 1.0f};
+    ParseArenaHex(hex, color);
+    if (flipResetHex_.empty()) {
+        flipResetHex_ = ArenaHexFromColor(color);
+        if (!flipResetHex_.empty() && flipResetHex_.front() == '#') flipResetHex_.erase(0, 1);
+    }
+
+    const float headerH = std::round(44.f * scale);
+    const float pickerH = std::round(138.f * scale);
+    const float swatchH = std::round(24.f * scale);
+    const float hexRowH = SearchFieldHeight();
+    const float panelH = m.lg * 2.f + headerH + m.md + pickerH + m.md + swatchH + m.md + hexRowH;
+
+    const ImRect panel = TakeTop(area, panelH);
+    Surface(panel);
+    ImRect body = Inset(panel, m.xl, m.lg);
+
+    ImRect header = TakeTop(body, headerH);
+    ButtonOptions resetBtn;
+    resetBtn.size = ButtonSize::Small;
+    resetBtn.variant = ButtonVariant::Secondary;
+    resetBtn.disabled = (hex == "C7CAFF" || hex == "#C7CAFF");
+    const ImRect resetBox = RightCenter(header, ImVec2(ButtonWidth("Restore stock", resetBtn), ButtonHeight(ButtonSize::Small)));
+    if (Button("##resetFlipResetColor", resetBox, "Restore stock", resetBtn)) {
+        hex = "C7CAFF";
+        flipResetHex_ = "C7CAFF";
+        save();
+    }
+    header.Max.x = resetBox.Min.x - m.lg;
+
+    const ImRect toggleBox = LeftCenter(header, ToggleSize());
+    if (Toggle("##flipResetEnabled", toggleBox, enabled)) save();
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(toggleBox.Max.x + m.sm, header.Min.y, header.Max.x, header.Max.y),
+                 c.textPrimary, "Enable");
+
+    SkipTop(body, m.sm);
+    RowDivider(body, 0.f);
+    SkipTop(body, m.sm);
+
+    if (ColorWheel("##flipResetColor", TakeTop(body, pickerH), color)) {
+        std::string next = ArenaHexFromColor(color);
+        if (!next.empty() && next.front() == '#') next.erase(0, 1);
+        hex = next;
+        flipResetHex_ = next;
+        save();
+    }
+    SkipTop(body, m.md);
+    static constexpr unsigned int kResetSwatches[] = {
+        0xC7CAFF, 0x00E5FF, 0x3B82F6, 0xA855F7, 0xEC4899,
+        0xEF4444, 0xF97316, 0xFACC15, 0x22C55E, 0xFFFFFF,
+    };
+    if (ColorSwatches("##flipResetSwatches", TakeTop(body, swatchH), color, kResetSwatches, 10)) {
+        std::string next = ArenaHexFromColor(color);
+        if (!next.empty() && next.front() == '#') next.erase(0, 1);
+        hex = next;
+        flipResetHex_ = next;
+        save();
+    }
+    SkipTop(body, m.md);
+    ImRect hexRow = TakeTop(body, hexRowH);
+    const float chipSz = std::round(24.f * scale);
+    const ImRect chipBox = LeftCenter(hexRow, ImVec2(chipSz, chipSz));
+    draw::Rect(dl, chipBox,
+               ImGui::ColorConvertFloat4ToU32(ImVec4(color[0], color[1], color[2], 1.f)),
+               std::round(5.f * scale));
+    draw::RectOutline(dl, chipBox, c.borderStrong, std::round(5.f * scale));
+    const float hexLabelW = std::round(38.f * scale);
+    draw::TextIn(dl, type::Role::Caption,
+                 ImRect(chipBox.Max.x + m.md, hexRow.Min.y, chipBox.Max.x + m.md + hexLabelW, hexRow.Max.y),
+                 c.textSecondary, "HEX");
+    TextFieldOptions hexOpt;
+    hexOpt.placeholder = "RRGGBB";
+    hexOpt.maxLength = 6;
+    const float fieldX = chipBox.Max.x + m.md + hexLabelW;
+    const ImRect fieldBox(fieldX, hexRow.Min.y, std::min(fieldX + 148.f * scale, hexRow.Max.x), hexRow.Max.y);
+    if (TextField("##flipResetHex", fieldBox, flipResetHex_, hexOpt)) {
+        float parsed[3]{};
+        if (ParseArenaHex(flipResetHex_, parsed)) {
+            std::string next = ArenaHexFromColor(parsed);
+            if (!next.empty() && next.front() == '#') next.erase(0, 1);
+            hex = next;
+            save();
+        }
+    }
+
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
+}
+
+void MiscellaneousPage::DrawDemoSmoke(const ImRect& content, PageContext&) {
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    ImGui::SetCursorScreenPos(content.Min);
+    if (!BeginScrollArea("##demoSmoke", content.GetSize())) { EndScrollArea(); return; }
+    ImRect area = MiscToolColumn(content.GetWidth());
+    auto* dl = ImGui::GetWindowDrawList();
+    auto settings = backend::LoadAppearance();
+    auto save = [&] {
+        std::string error;
+        if (!backend::SaveAppearance(settings, error))
+            PushToast(ToastTone::Error, "Demo Smoke", error.c_str());
+    };
+
+    const char* smokeHelp = "Removes the opaque smoke clouds from car demolitions while keeping sparks and debris.";
+    const char* boomHelp = "Also removes the floating \"BOOM!\" sprite so demolitions never block your view of the ball.";
+    const float toggleW = ToggleSize().x;
+    const auto rowH = [&](const char* help) {
+        return ListRowHeight(help, area.GetWidth() - m.xl * 2.0f - toggleW - m.x3l);
+    };
+    const float panelH = rowH(smokeHelp) + rowH(boomHelp) + m.md * 2.f;
+    const ImRect panel = TakeTop(area, panelH);
+    Surface(panel);
+    ImRect body = Inset(panel, 0.0f, m.md);
+
+    const ImRect r1 = TakeTop(body, rowH(smokeHelp));
+    if (Toggle("##hideDemoSmoke", ListRow(r1, "Hide demolition smoke", smokeHelp, toggleW, false, ToggleSize().y),
+               settings.hideDemoSmoke)) {
+        save();
+    }
+    const ImRect r2 = TakeTop(body, rowH(boomHelp));
+    RowDivider(r2, m.xl);
+    if (Toggle("##hideDemoBoom", ListRow(r2, "Hide \"BOOM!\" text", boomHelp, toggleW, false, ToggleSize().y),
+               settings.hideDemoBoomText)) {
+        save();
+    }
+
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
 }
 
 void MiscellaneousPage::DrawInstantSuite(const ImRect& content, PageContext&) {
     const auto& m = theme::M();
-    const float scale = theme::Active().scale();
     ImGui::SetCursorScreenPos(content.Min);
     if (!BeginScrollArea("##instantSuite", content.GetSize())) { EndScrollArea(); return; }
-    ImRect area = PageColumn(content.GetWidth(), 900.f * scale);
+    ImRect area = MiscToolColumn(content.GetWidth());
     auto config = backend::LoadInstantSuite();
     auto save = [&] {
         std::string error;
@@ -180,219 +469,368 @@ void MiscellaneousPage::DrawInstantSuite(const ImRect& content, PageContext&) {
     const char* delayHelp = "Seconds to wait after the match.";
     const char* casualHelp = "Also run after casual games.";
     const char* privateHelp = "Freeplay or main menu only; no auto-queue.";
-    auto toggleHeight = [&](const char* help) {
-        return ListRowHeight(help, area.GetWidth() - m.xl * 2.f - ToggleSize().x - m.lg) + m.sm * 2.f;
+    const float controlWidth = std::min(m.x6l * 4.0f, area.GetWidth() * 0.45f);
+    const auto rowHeight = [&](const char* help, float control) {
+        return ListRowHeight(help, area.GetWidth() - m.xl * 2.0f - control - m.x3l);
     };
-    const float actionHeight = ListRowHeight(actionHelp, area.GetWidth() - m.xl * 2.f);
-    const float delayHeight = ListRowHeight(delayHelp, area.GetWidth() - m.xl * 2.f);
-    const float panelHeight = toggleHeight(enabledHelp) + toggleHeight(queueHelp) +
-        toggleHeight(casualHelp) + toggleHeight(privateHelp) +
-        actionHeight + DropdownHeight() + delayHeight + SliderHeight() +
-        m.sm * 2.f + m.lg * 4.f + m.md * 5.f;
-    const auto panel = TakeTop(area, panelHeight);
+    const float toggleWidth = ToggleSize().x;
+    const float panelHeight = rowHeight(enabledHelp, toggleWidth) + rowHeight(queueHelp, toggleWidth) +
+        rowHeight(actionHelp, controlWidth) + rowHeight(delayHelp, controlWidth) +
+        rowHeight(casualHelp, toggleWidth) + rowHeight(privateHelp, toggleWidth) + m.md * 2.0f;
+    const ImRect panel = TakeTop(area, panelHeight);
     Surface(panel);
-    auto body = panel;
-    auto toggleRow = [&](const char* id, const char* label, const char* help, bool& value, bool last = false) {
-        const float height = ListRowHeight(help, area.GetWidth() - m.xl * 2.f - ToggleSize().x - m.lg);
-        auto row = TakeTop(body, height + m.sm * 2.f);
-        if (Toggle(id, ListRow(Inset(row, m.xl, m.sm), label, help, ToggleSize().x), value)) save();
-        if (!last) SkipTop(body, m.md);
+    ImRect body = Inset(panel, 0.0f, m.md);
+    const auto rowControl = [&](const char* label, const char* help, float width, float height) {
+        const ImRect row = TakeTop(body, rowHeight(help, width));
+        if (row.Min.y > panel.Min.y + m.md)
+            RowDivider(row, m.xl);
+        return ListRow(row, label, help, width, false, height);
+    };
+    const auto toggleRow = [&](const char* id, const char* label, const char* help, bool& value) {
+        if (Toggle(id, rowControl(label, help, toggleWidth, ToggleSize().y), value)) save();
     };
     toggleRow("##instantEnabled", "Enable Instant Suite", enabledHelp, config.enabled);
     toggleRow("##instantQueue", "Automatically queue again", queueHelp, config.queue);
-    auto actionPanel = TakeTop(body, actionHeight + DropdownHeight() + m.sm + m.lg * 2.f);
-    auto actionBody = Inset(actionPanel, m.xl, m.lg);
-    ListRow(TakeTop(actionBody, actionHeight), "After the match", actionHelp, 0.f);
-    SkipTop(actionBody, m.sm);
+
     int action = config.action == "freeplay" ? 1 : config.action == "menu" ? 2 : 0;
-    if (Dropdown("##instantAction", TakeTop(actionBody, DropdownHeight()), {"Stay on results", "Enter Freeplay", "Return to main menu"}, action)) {
-        config.action = action == 1 ? "freeplay" : action == 2 ? "menu" : "stay"; save();
+    if (Dropdown("##instantAction", rowControl("After the match", actionHelp, controlWidth, DropdownHeight()),
+                 {"Stay on results", "Enter Freeplay", "Return to main menu"}, action)) {
+        config.action = action == 1 ? "freeplay" : action == 2 ? "menu" : "stay";
+        save();
     }
-    SkipTop(body, m.md);
-    auto delayPanel = TakeTop(body, delayHeight + SliderHeight() + m.sm + m.lg * 2.f);
-    auto delayBody = Inset(delayPanel, m.xl, m.lg);
-    ListRow(TakeTop(delayBody, delayHeight), "Delay", delayHelp, 0.f);
-    SkipTop(delayBody, m.sm);
-    SliderOptions delay; delay.min = 0.f; delay.max = 30.f; delay.step = 1.f;
-    delay.displayScale = 1.f; delay.format = "%.0f sec";
-    if (Slider("##instantDelay", TakeTop(delayBody, SliderHeight()), config.delay, delay)) save();
-    SkipTop(body, m.md);
+    SliderOptions delay;
+    delay.min = 0.f;
+    delay.max = 30.f;
+    delay.step = 1.f;
+    delay.displayScale = 1.f;
+    delay.format = "%.0f sec";
+    if (Slider("##instantDelay", rowControl("Delay", delayHelp, controlWidth, SliderHeight()), config.delay, delay))
+        save();
     toggleRow("##instantCasual", "Include casual matches", casualHelp, config.casual);
-    toggleRow("##instantPrivate", "Include private matches", privateHelp, config.privateMatches, true);
+    toggleRow("##instantPrivate", "Include private matches", privateHelp, config.privateMatches);
     ReserveTo(area.Min.y + PageBottomPadding()); EndScrollArea();
 }
 
 void MiscellaneousPage::DrawWheelCamber(const ImRect& content, PageContext& context) {
     const auto& m = theme::M();
+    const auto& c = theme::C();
     const float scale = theme::Active().scale();
     ImGui::SetCursorScreenPos(content.Min);
     if (!BeginScrollArea("##wheelCamber", content.GetSize())) { EndScrollArea(); return; }
-    ImRect area = PageColumn(content.GetWidth(), 900.f * scale);
+    ImRect area = MiscToolColumn(content.GetWidth());
     auto config = backend::LoadNativeUnderglow();
     if (camberBodies_.empty()) camberBodies_ = backend::WheelCamberBodies(std::filesystem::u8path(context.assetsDir));
-    const char* toggleHelp = "Save your angle and car selection while camber is off. Restart through RocketSwap after switching on or off.";
-    auto togglePanel = TakeTop(area, ListRowHeight(toggleHelp, area.GetWidth() - m.xl * 2.f - ToggleSize().x - m.lg) + m.lg * 2.f);
-    Surface(togglePanel);
-    if (Toggle("##camberEnabled", ListRow(Inset(togglePanel, m.xl, m.lg), "Enable wheel camber", toggleHelp, ToggleSize().x), config.camberEnabled)) {
+    auto save = [&](const char* okToast = nullptr) {
         std::string error;
         const bool saved = backend::SaveNativeUnderglow(config, error);
-        PushToast(saved ? ToastTone::Success : ToastTone::Error, "Wheel camber",
-            saved ? "Saved. Restart through RocketSwap to apply." : error.c_str());
-    }
-    SkipTop(area, m.lg);
-    const char* scopeHelp = "Selected car prepares only the body below for faster launches. Choose a different body here and relaunch when you change cars.";
-    const float scopeHeight = ListRowHeight(scopeHelp, area.GetWidth() - m.xl * 2.f);
-    auto scopePanel = TakeTop(area, scopeHeight + m.sm + DropdownHeight() * 2.f + m.md + m.lg * 2.f);
-    Surface(scopePanel);
-    auto scopeBody = Inset(scopePanel, m.xl, m.lg);
-    ListRow(TakeTop(scopeBody, scopeHeight), "Apply camber to", scopeHelp, 0.f);
-    SkipTop(scopeBody, m.sm);
-    int mode = config.camberAllCars ? 1 : 0;
-    if (Dropdown("##camberScope", TakeTop(scopeBody, DropdownHeight()),
-                 {"Selected car (fastest)", "All supported cars"}, mode)) {
-        config.camberAllCars = mode == 1;
-        std::string error;
-        if (!backend::SaveNativeUnderglow(config, error)) PushToast(ToastTone::Error, "Wheel camber", error.c_str());
-    }
-    SkipTop(scopeBody, m.md);
-    std::vector<std::string> carNames;
-    int selectedBody = -1;
-    for (size_t i = 0; i < camberBodies_.size(); ++i) {
-        carNames.push_back(camberBodies_[i].first);
-        if (camberBodies_[i].second == config.camberBody) selectedBody = static_cast<int>(i);
-    }
-    DropdownOptions carOptions;
-    carOptions.searchable = true;
-    carOptions.disabled = !config.camberEnabled || config.camberAllCars || carNames.empty();
-    carOptions.placeholder = carNames.empty() ? "Repair RocketSwap to load car choices" : "Choose your car";
-    if (Dropdown("##camberCar", TakeTop(scopeBody, DropdownHeight()), carNames, selectedBody, carOptions) &&
-        selectedBody >= 0 && selectedBody < static_cast<int>(camberBodies_.size())) {
-        config.camberBody = camberBodies_[selectedBody].second;
-        std::string error;
-        if (!backend::SaveNativeUnderglow(config, error)) PushToast(ToastTone::Error, "Wheel camber", error.c_str());
-    }
-    SkipTop(area, m.lg);
-    const char* help = "Tilt only your car's wheels inward. Other players keep straight wheels. Restart through RocketSwap to apply.";
-    const float height = ListRowHeight(help, area.GetWidth() - m.xl * 2.f);
-    auto panel = TakeTop(area, height + m.sm + SliderHeight() + m.lg * 2.f);
+        if (!saved) PushToast(ToastTone::Error, "Wheel camber", error.c_str());
+        else if (okToast) PushToast(ToastTone::Success, "Wheel camber", okToast);
+    };
+
+    const bool isStock = config.camberDegrees == 0.f && config.camberRearDegrees == 0.f &&
+        config.wheelSize == 100.f && config.wheelWidth == 100.f &&
+        config.wheelOffset == 0.f && config.wheelToe == 0.f;
+    const int sliderRows = config.camberLinkAxles ? 5 : 6;
+    const float headerH = std::round(44.f * scale);
+    const float rowH = std::round(42.f * scale);
+    const float panelH = m.lg * 2.f + headerH + m.sm + rowH * sliderRows;
+    const ImRect panel = TakeTop(area, panelH);
     Surface(panel);
-    auto body = Inset(panel, m.xl, m.lg);
-    ListRow(TakeTop(body, height), "Wheel camber", help, 0.f);
-    SkipTop(body, m.sm);
-    SliderOptions tilt;
-    tilt.min = 0.f; tilt.max = 45.f; tilt.step = 1.f;
-    tilt.displayScale = 1.f; tilt.format = "%.0f deg";
-    tilt.disabled = !config.camberEnabled;
-    if (Slider("##wheelCamberDegrees", TakeTop(body, SliderHeight()), config.camberDegrees, tilt)) {
-        std::string error;
-        if (!backend::SaveNativeUnderglow(config, error))
-            PushToast(ToastTone::Error, "Wheel camber", error.c_str());
-    }
-    SkipTop(area, m.lg);
-    ButtonOptions reset;
-    reset.disabled = config.camberDegrees == 0.f;
-    if (Button("##resetWheelCamber", TakeTop(area, m.controlMd), "Reset to straight wheels", reset)) {
+    ImRect body = Inset(panel, m.xl, m.lg);
+    auto* dl = ImGui::GetWindowDrawList();
+
+    // Compact header bar: Enable toggle, Link axles toggle, and Restore original button
+    ImRect header = TakeTop(body, headerH);
+    ButtonOptions resetAll;
+    resetAll.size = ButtonSize::Small;
+    resetAll.variant = ButtonVariant::Secondary;
+    resetAll.disabled = isStock;
+    const float resetAllW = ButtonWidth("Restore original", resetAll);
+    const ImRect resetAllBox = RightCenter(header, ImVec2(resetAllW, ButtonHeight(ButtonSize::Small)));
+    if (Button("##resetWheelCamber", resetAllBox, "Restore original", resetAll)) {
         config.camberDegrees = 0.f;
-        std::string error;
-        const bool saved = backend::SaveNativeUnderglow(config, error);
-        PushToast(saved ? ToastTone::Success : ToastTone::Error, "Wheel camber",
-            saved ? "Straight wheels saved. Restart through RocketSwap to apply." : error.c_str());
+        config.camberRearDegrees = 0.f;
+        config.wheelSize = 100.f;
+        config.wheelWidth = 100.f;
+        config.wheelOffset = 0.f;
+        config.wheelToe = 0.f;
+        save("Original wheels restored.");
     }
+    header.Max.x = resetAllBox.Min.x - m.lg;
+
+    const ImVec2 toggleSz = ToggleSize();
+    const ImRect enableToggle = LeftCenter(header, toggleSz);
+    if (Toggle("##camberEnabled", enableToggle, config.camberEnabled)) save();
+    const float enableLabelW = type::Measure(type::Role::BodyStrong, "Enable").x;
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(enableToggle.Max.x + m.sm, header.Min.y, enableToggle.Max.x + m.sm + enableLabelW + m.xs, header.Max.y),
+                 c.textPrimary, "Enable");
+
+    const float linkStart = enableToggle.Max.x + m.sm + enableLabelW + m.xl;
+    if (linkStart + toggleSz.x + 80.f * scale < header.Max.x) {
+        const ImRect linkToggle(linkStart, header.GetCenter().y - toggleSz.y * 0.5f,
+                                linkStart + toggleSz.x, header.GetCenter().y + toggleSz.y * 0.5f);
+        if (Toggle("##camberLinkAxles", linkToggle, config.camberLinkAxles)) {
+            if (config.camberLinkAxles) config.camberRearDegrees = config.camberDegrees;
+            save();
+        }
+        draw::TextIn(dl, type::Role::Secondary,
+                     ImRect(linkToggle.Max.x + m.sm, header.Min.y, header.Max.x, header.Max.y),
+                     c.textSecondary, "Link axles");
+    }
+
+    SkipTop(body, m.sm);
+
+    const float labelColW = std::round(124.f * scale);
+    ButtonOptions rowResetOpt;
+    rowResetOpt.size = ButtonSize::Small;
+    rowResetOpt.variant = ButtonVariant::Ghost;
+    const float rowResetW = std::max(std::round(66.f * scale), ButtonWidth("Restore", rowResetOpt));
+
+    auto sliderRow = [&](const char* id, const char* resetId, const char* label,
+                         float& value, float stockValue, float minV, float maxV,
+                         float step, const char* fmt) {
+        ImRect row = TakeTop(body, rowH);
+        RowDivider(row, 0.f);
+        draw::TextIn(dl, type::Role::BodyStrong,
+                     ImRect(row.Min.x, row.Min.y, row.Min.x + labelColW, row.Max.y),
+                     config.camberEnabled ? c.textPrimary : c.textDisabled, label);
+        ButtonOptions rOpt = rowResetOpt;
+        rOpt.disabled = !config.camberEnabled || std::abs(value - stockValue) < 0.001f;
+        const ImRect resetBox = RightCenter(row, ImVec2(rowResetW, ButtonHeight(ButtonSize::Small)));
+        if (Button(resetId, resetBox, "Restore", rOpt)) {
+            value = stockValue;
+            if (config.camberLinkAxles && &value == &config.camberDegrees)
+                config.camberRearDegrees = stockValue;
+            save();
+        }
+        ImRect sliderBox(row.Min.x + labelColW + m.md,
+                         row.GetCenter().y - SliderHeight() * 0.5f,
+                         resetBox.Min.x - m.md,
+                         row.GetCenter().y + SliderHeight() * 0.5f);
+        SliderOptions opts;
+        opts.min = minV; opts.max = maxV; opts.step = step;
+        opts.displayScale = 1.f; opts.format = fmt;
+        opts.disabled = !config.camberEnabled;
+        if (Slider(id, sliderBox, value, opts)) {
+            if (config.camberLinkAxles && &value == &config.camberDegrees)
+                config.camberRearDegrees = config.camberDegrees;
+            save();
+        }
+    };
+
+    sliderRow("##wheelCamberDegrees", "##resetFrontCamber",
+              config.camberLinkAxles ? "Wheel camber" : "Front camber",
+              config.camberDegrees, 0.f, -60.f, 60.f, 1.f, "%.0f deg");
+    if (!config.camberLinkAxles) {
+        sliderRow("##wheelRearCamberDegrees", "##resetRearCamber", "Rear camber",
+                  config.camberRearDegrees, 0.f, -60.f, 60.f, 1.f, "%.0f deg");
+    }
+    sliderRow("##wheelSize", "##resetWheelSize", "Wheel size",
+              config.wheelSize, 100.f, 20.f, 200.f, 1.f, "%.0f%%");
+    sliderRow("##wheelWidth", "##resetWheelWidth", "Wheel width",
+              config.wheelWidth, 100.f, 20.f, 250.f, 1.f, "%.0f%%");
+    sliderRow("##wheelOffset", "##resetWheelOffset", "Wheel offset",
+              config.wheelOffset, 0.f, -50.f, 50.f, 1.f, "%.0f");
+    sliderRow("##wheelToe", "##resetWheelToe", "Front toe",
+              config.wheelToe, 0.f, -45.f, 45.f, 1.f, "%.0f deg");
+
     ReserveTo(area.Min.y + PageBottomPadding()); EndScrollArea();
 }
 
-void MiscellaneousPage::DrawUnderglow(const ImRect& content, PageContext&) {
+void MiscellaneousPage::DrawMatchMap(const ImRect& content, PageContext& context) {
     const auto& m = theme::M();
+    const auto& c = theme::C();
     const float scale = theme::Active().scale();
     ImGui::SetCursorScreenPos(content.Min);
-    if (!BeginScrollArea("##nativeUnderglow", content.GetSize())) { EndScrollArea(); return; }
-    ImRect area = PageColumn(content.GetWidth(), 900.f * scale);
-    auto config = backend::LoadNativeUnderglow();
-    bool enabled = config.enabled;
-    const char* enableHelp = "Adds the Underglow tab to Customize Car on your next launch.";
-    const float innerWidth = area.GetWidth() - m.xl * 2.f;
-    auto control = TakeTop(area, ListRowHeight(enableHelp, innerWidth - ToggleSize().x - m.lg) + m.lg * 2.f);
-    Surface(control);
-    const auto toggle = ListRow(Inset(control, m.xl, m.lg), "Enable underglow",
-                                enableHelp, ToggleSize().x);
-    if (Toggle("##nativeUnderglowEnabled", toggle, enabled)) {
-        std::string error;
-        config.enabled = enabled;
-        const bool saved = backend::SaveNativeUnderglow(config, error);
-        PushToast(saved ? ToastTone::Success : ToastTone::Error, "Underglow",
-            saved ? "Saved. Restart through RocketSwap to apply." : error.c_str());
+    if (!BeginScrollArea("##matchMapOverride", content.GetSize())) { EndScrollArea(); return; }
+    ImRect area = MiscToolColumn(content.GetWidth());
+    auto* dl = ImGui::GetWindowDrawList();
+
+    const std::string gameRoot = context.services.game ? context.services.game->Status().installPath : std::string{};
+    if (matchMaps_.empty() || matchMapScannedRoot_ != gameRoot) {
+        matchMapScannedRoot_ = gameRoot;
+        matchMaps_ = backend::DiscoverMatchMaps(std::filesystem::u8path(gameRoot));
     }
+
+    auto config = backend::LoadMatchMap();
+    auto save = [&](const char* okToast = nullptr) {
+        std::string error;
+        if (!backend::SaveMatchMap(config, error))
+            PushToast(ToastTone::Error, "Match Map", error.c_str());
+        else if (okToast)
+            PushToast(ToastTone::Success, "Match Map", okToast);
+    };
+
+    // Status & controls card (matches Lobby card geometry)
+    const float headerH = m.lg * 2.f + std::round(34.f * scale);
+    const ImRect statusCard = TakeTop(area, headerH);
+    Surface(statusCard);
+    ImRect sBody = Inset(statusCard, m.xl, m.lg);
+
+    ImRect topRow = TakeTop(sBody, std::round(34.f * scale));
+    ButtonOptions restoreOpt;
+    restoreOpt.size = ButtonSize::Small;
+    restoreOpt.variant = ButtonVariant::Secondary;
+    restoreOpt.disabled = !config.enabled && !backend::MatchMapSessionActive();
+    const float restoreW = ButtonWidth("Restore original", restoreOpt);
+    const ImRect restoreBox = RightCenter(topRow, ImVec2(restoreW, ButtonHeight(ButtonSize::Small)));
+    if (Button("##restoreMatchMap", restoreBox, "Restore original", restoreOpt)) {
+        config.enabled = false;
+        save();
+        const bool running = context.services.game && context.services.game->Status().running;
+        if (!running && backend::MatchMapSessionActive()) {
+            const auto res = backend::RestoreMatchMap(std::filesystem::u8path(context.assetsDir),
+                                                      std::filesystem::u8path(gameRoot));
+            PushToast(res.first ? ToastTone::Success : ToastTone::Error, "Match Map",
+                      res.first ? "Original match maps restored." : res.second.c_str());
+        } else {
+            PushToast(ToastTone::Success, "Match Map",
+                      running ? "Match map override disabled. Original maps restore when Rocket League closes."
+                              : "Match map override disabled.");
+        }
+    }
+    topRow.Max.x = restoreBox.Min.x - m.lg;
+
+    const ImRect toggleBox = LeftCenter(topRow, ToggleSize());
+    if (Toggle("##matchMapEnabled", toggleBox, config.enabled)) {
+        save(config.enabled ? "Match map override enabled for your next RocketSwap launch."
+                            : "Match map override disabled.");
+    }
+    const std::string statusText = config.enabled
+        ? ("Active map: " + backend::MatchMapLabel(config.donor))
+        : "Game default (rotation)";
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(toggleBox.Max.x + m.md, topRow.Min.y, topRow.Max.x, topRow.Max.y),
+                 config.enabled ? c.textPrimary : c.textSecondary, statusText.c_str());
+
     SkipTop(area, m.md);
-    const char* brightnessHelp = "Applies in the garage and matches on your next launch. 100% is the original brightness; go up to 200% for a stronger glow.";
-    const float labelHeight = ListRowHeight(brightnessHelp, innerWidth - m.xl * 2.f);
-    auto brightnessPanel = TakeTop(area, labelHeight + m.sm + SliderHeight() + m.lg * 2.f);
-    Surface(brightnessPanel);
-    auto brightnessBody = Inset(brightnessPanel, m.xl, m.lg);
-    ListRow(TakeTop(brightnessBody, labelHeight), "Brightness", brightnessHelp, 0.f, !config.enabled);
-    SkipTop(brightnessBody, m.sm);
-    SliderOptions brightness;
-    brightness.min = 0.f; brightness.max = backend::MaxUnderglowBrightness; brightness.step = 1.f;
-    brightness.displayScale = 1.f; brightness.disabled = !config.enabled;
-    if (Slider("##nativeUnderglowBrightness", Inset(TakeTop(brightnessBody, SliderHeight()), m.xl, 0.f), config.brightness, brightness)) {
-        std::string error;
-        if (!backend::SaveNativeUnderglow(config, error))
-            PushToast(ToastTone::Error, "Underglow", error.c_str());
+    SearchFieldOptions searchOpt;
+    searchOpt.placeholder = "Search arenas...";
+    SearchField("##matchMapSearch", TakeTop(area, SearchFieldHeight()), matchMapSearch_, searchOpt);
+    SkipTop(area, m.md);
+
+    auto lowerStr = [](std::string v) {
+        for (auto& ch : v) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return v;
+    };
+    const std::string needle = lowerStr(matchMapSearch_);
+    std::vector<const backend::MatchMapOption*> filtered;
+    for (const auto& item : matchMaps_) {
+        if (!needle.empty() && lowerStr(item.label).find(needle) == std::string::npos &&
+            lowerStr(item.file).find(needle) == std::string::npos)
+            continue;
+        filtered.push_back(&item);
     }
+
+    const int columns = area.GetWidth() >= 520.f * scale ? 2 : 1;
+    const float cellW = (area.GetWidth() - m.sm * (columns - 1)) / columns;
+    const float cellH = std::round(44.f * scale);
+    for (int i = 0; i < static_cast<int>(filtered.size()); ++i) {
+        const auto& arena = *filtered[i];
+        const int col = i % columns;
+        const int row = i / columns;
+        const ImRect box(area.Min.x + (cellW + m.sm) * col,
+                         area.Min.y + (cellH + m.sm) * row,
+                         area.Min.x + (cellW + m.sm) * col + cellW,
+                         area.Min.y + (cellH + m.sm) * row + cellH);
+        const bool selected = config.enabled && lowerStr(config.donor) == lowerStr(arena.file);
+        ButtonOptions opt;
+        opt.size = ButtonSize::Small;
+        opt.variant = selected ? ButtonVariant::Primary : ButtonVariant::Secondary;
+        const std::string btnId = "##matchMap_" + arena.file;
+        if (Button(btnId.c_str(), box, arena.label.c_str(), opt)) {
+            config.enabled = true;
+            config.donor = arena.file;
+            const std::string msg = "Selected " + arena.label + ". Applies on your next RocketSwap launch.";
+            save(msg.c_str());
+        }
+    }
+    const int totalRows = (static_cast<int>(filtered.size()) + columns - 1) / columns;
+    SkipTop(area, totalRows * (cellH + m.sm));
     ReserveTo(area.Min.y + PageBottomPadding()); EndScrollArea();
 }
 
 void MiscellaneousPage::DrawLobby(const ImRect& content, PageContext& context) {
+    const float scale = theme::Active().scale();
     auto* svc = context.services.titles;
     if (!svc) return;
     const auto& m = theme::M(); const auto& c = theme::C();
-    const float scale = theme::Active().scale();
     ImGui::SetCursorScreenPos(content.Min);
     if (!BeginScrollArea("##lobbyArena", content.GetSize())) { EndScrollArea(); return; }
-    ImRect area = PageColumn(content.GetWidth(), 900.f * scale);
+    ImRect area = MiscToolColumn(content.GetWidth());
     auto* dl = ImGui::GetWindowDrawList();
     auto config = svc->MainMenuBackground();
-    auto heading = TakeTop(area, 56.f * scale);
-    draw::TextIn(dl, type::Role::SectionTitle, TakeTop(heading, type::LineHeight(type::Role::SectionTitle)), c.textPrimary, "Your lobby, your arena");
-    draw::TextIn(dl, type::Role::Secondary, heading, c.textSecondary, "Choose the background behind your car. Restart through RocketSwap to see it.");
-    SkipTop(area, m.lg);
-    auto current = TakeTop(area, 80.f * scale); Surface(current);
-    auto row = Inset(current, m.xl, m.lg);
-    ButtonOptions reset; reset.size = ButtonSize::Small;
-    reset.disabled = menuTask_.valid() || (backend::ExtraLobbyReady() && context.services.game->Status().running);
-    const auto action = TakeRight(row, 155.f * scale); row.Max.x -= m.lg;
-    const char* label = "Game default";
-    for (const auto& arena : backend::LobbyBackgrounds) if (config.enabled && config.id == arena.id) label = arena.label;
-    draw::TextIn(dl, type::Role::Caption, TakeTop(row, type::LineHeight(type::Role::Caption)), c.textTertiary, "CURRENT BACKGROUND");
-    draw::TextIn(dl, type::Role::BodyStrong, row, c.textPrimary, label);
+
+    // Compact status card matching Match Map pixel-for-pixel
+    const float statusH = m.lg * 2.f + std::round(34.f * scale);
+    const ImRect current = TakeTop(area, statusH);
+    Surface(current);
+    ImRect sBody = Inset(current, m.xl, m.lg);
+    ImRect topRow = TakeTop(sBody, std::round(34.f * scale));
+    ButtonOptions reset;
+    reset.size = ButtonSize::Small;
+    reset.variant = ButtonVariant::Secondary;
+    reset.disabled = !config.enabled;
+    const ImRect action = RightCenter(topRow, ImVec2(ButtonWidth("Use game default", reset), ButtonHeight(ButtonSize::Small)));
     if (Button("##restoreLobby", action, "Use game default", reset)) {
         config.enabled = false; config.extra = false;
         const bool saved = svc->SetMainMenuBackground(config);
-        if (saved && backend::ExtraLobbyReady()) {
-            menuTaskMode_ = 2;
-            menuTask_ = std::async(std::launch::async, [services = context.services, assets = std::filesystem::u8path(context.assetsDir)] {
-                return backend::ApplyExtraLobby(services, assets, true);
-            });
-        } else PushToast(saved ? ToastTone::Success : ToastTone::Error, "Lobby", saved ? "Game default selected. Restart through RocketSwap." : "Could not save the arena setting.");
+        PushToast(saved ? ToastTone::Success : ToastTone::Error, "Lobby",
+                  saved ? "Game default saved. Connected lobbies update within a few seconds." : svc->LastError().c_str());
     }
-    SkipTop(area, m.xl);
-    draw::TextIn(dl, type::Role::BodyStrong, TakeTop(area, type::LineHeight(type::Role::BodyStrong)), c.textPrimary, "Choose an arena");
+    topRow.Max.x = action.Min.x - m.lg;
+
+    const char* label = "Game default";
+    for (const auto& arena : backend::LobbyBackgrounds)
+        if (config.enabled && config.id == arena.id) label = arena.label;
+    const std::string statusLine = std::string("Selected arena: ") + label;
+    draw::TextIn(dl, type::Role::BodyStrong, topRow, config.enabled ? c.textPrimary : c.textSecondary, statusLine.c_str());
+
     SkipTop(area, m.md);
-    const int columns = area.GetWidth() >= 540.f * scale ? 2 : 1;
-    const float cell = (area.GetWidth() - m.md * (columns - 1)) / columns;
-    for (int i = 0; i < static_cast<int>(backend::LobbyBackgrounds.size()); ++i) {
-        const auto& arena = backend::LobbyBackgrounds[i];
-        const auto box = ImRect(area.Min.x + (cell + m.md) * (i % columns), area.Min.y + (62.f * scale + m.md) * (i / columns),
-            area.Min.x + (cell + m.md) * (i % columns) + cell, area.Min.y + (62.f * scale + m.md) * (i / columns) + 62.f * scale);
-        ButtonOptions option; option.disabled = menuTask_.valid();
+    SearchFieldOptions searchOpt;
+    searchOpt.placeholder = "Search lobby arenas...";
+    SearchField("##lobbySearch", TakeTop(area, SearchFieldHeight()), lobbySearch_, searchOpt);
+    SkipTop(area, m.md);
+
+    auto lowerStr = [](std::string v) {
+        for (auto& ch : v) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return v;
+    };
+    const std::string needle = lowerStr(lobbySearch_);
+    std::vector<const backend::LobbyBackground*> filtered;
+    for (const auto& arena : backend::LobbyBackgrounds) {
+        if (!needle.empty() && lowerStr(arena.label).find(needle) == std::string::npos &&
+            lowerStr(arena.id).find(needle) == std::string::npos)
+            continue;
+        filtered.push_back(&arena);
+    }
+
+    const int columns = area.GetWidth() >= 520.f * scale ? 2 : 1;
+    const float cellW = (area.GetWidth() - m.sm * (columns - 1)) / columns;
+    const float cellH = std::round(44.f * scale);
+    for (int i = 0; i < static_cast<int>(filtered.size()); ++i) {
+        const auto& arena = *filtered[i];
+        const int col = i % columns;
+        const int row = i / columns;
+        const ImRect box(area.Min.x + (cellW + m.sm) * col,
+                         area.Min.y + (cellH + m.sm) * row,
+                         area.Min.x + (cellW + m.sm) * col + cellW,
+                         area.Min.y + (cellH + m.sm) * row + cellH);
+        ButtonOptions option;
+        option.size = ButtonSize::Small;
         option.variant = config.enabled && config.id == arena.id ? ButtonVariant::Primary : ButtonVariant::Secondary;
         if (Button(arena.id, box, arena.label, option)) {
             config.enabled = true; config.extra = false; config.id = arena.id;
             const bool saved = svc->SetMainMenuBackground(config);
-            PushToast(saved ? ToastTone::Success : ToastTone::Error, "Lobby", saved ? "Arena selected. Restart through RocketSwap." : "Could not save the arena setting.");
+            PushToast(saved ? ToastTone::Success : ToastTone::Error, "Lobby",
+                      saved ? "Arena saved. Connected lobbies update within a few seconds." : svc->LastError().c_str());
         }
     }
-    SkipTop(area, ((static_cast<int>(backend::LobbyBackgrounds.size()) + columns - 1) / columns) * (62.f * scale + m.md));
-    ReserveTo(area.Min.y + PageBottomPadding()); EndScrollArea();
+    const int totalRows = (static_cast<int>(filtered.size()) + columns - 1) / columns;
+    SkipTop(area, totalRows * (cellH + m.sm));
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
 }
 
 
@@ -419,23 +857,28 @@ void MiscellaneousPage::DrawExtendedCamera(const ImRect& content, PageContext& c
     const float scale = theme::Active().scale();
     ImGui::SetCursorScreenPos(content.Min);
     if (!BeginScrollArea("##extendedCamera", content.GetSize())) { EndScrollArea(); return; }
-    ImRect area = PageColumn(content.GetWidth(), 860.f * scale);
+    ImRect area = MiscToolColumn(content.GetWidth());
     auto* dl = ImGui::GetWindowDrawList();
 
-    const char* help = "Restart through RocketSwap, then adjust your sliders in Rocket League Settings > Camera.";
-    auto control = TakeTop(area, ListRowHeight(help, area.GetWidth() - m.xl * 4.f - ToggleSize().x - m.x3l) + m.lg * 2.f);
-    Surface(control);
+    const float headerH = std::round(44.f * scale);
+    const float rowH = std::round(36.f * scale);
+    const float panelH = m.lg * 2.f + headerH + m.md + rowH * 7.f;
+    const ImRect panel = TakeTop(area, panelH);
+    Surface(panel);
+    ImRect body = Inset(panel, m.xl, m.lg);
+
+    ImRect header = TakeTop(body, headerH);
     bool enabled = config.enabled;
-    if (Toggle("##extendedCameraEnabled",
-               ListRow(Inset(control, m.xl, m.lg), "Extended camera ranges", help, ToggleSize().x), enabled)) {
-        config.enabled = enabled; svc->SetExtendedCamera(config);
+    const ImRect toggleBox = LeftCenter(header, ToggleSize());
+    if (Toggle("##extendedCameraEnabled", toggleBox, enabled)) {
+        config.enabled = enabled;
+        svc->SetExtendedCamera(config);
     }
-    SkipTop(area, m.xl);
-    auto rangesBox = TakeTop(area, m.xl * 2.f + type::LineHeight(type::Role::BodyStrong) + m.md + m.controlMd * 7.f);
-    Surface(rangesBox);
-    auto rangesBody = Inset(rangesBox, m.xl);
-    draw::TextIn(dl, type::Role::BodyStrong, TakeTop(rangesBody, type::LineHeight(type::Role::BodyStrong)), c.textPrimary, "Available ranges");
-    SkipTop(rangesBody, m.md);
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(toggleBox.Max.x + m.sm, header.Min.y, header.Max.x, header.Max.y),
+                 c.textPrimary, "Enable extended camera ranges");
+
+    SkipTop(body, m.sm);
     const std::array<std::pair<const char*, const char*>, 7> ranges{{
         {"Field of view", "60 - 624"}, {"Distance", "100 - 1000"},
         {"Height", "40 - 1000"}, {"Angle", "-180 to 360"},
@@ -443,8 +886,9 @@ void MiscellaneousPage::DrawExtendedCamera(const ImRect& content, PageContext& c
         {"Transition speed", "0.1 - 100"}
     }};
     for (const auto& range : ranges) {
-        const auto row = TakeTop(rangesBody, m.controlMd);
-        KeyValue(row, range.first, range.second, std::min(220.f * scale, rangesBody.GetWidth() * .55f));
+        const auto row = TakeTop(body, rowH);
+        RowDivider(row, 0.f);
+        KeyValue(row, range.first, range.second, std::min(220.f * scale, body.GetWidth() * 0.55f));
     }
     ReserveTo(area.Min.y + PageBottomPadding()); EndScrollArea();
 }
@@ -459,86 +903,133 @@ void MiscellaneousPage::DrawArenaThemes(const ImRect& content, PageContext& cont
     if (!backend::arenaColorsBusy.load()) arenaDisplayConfig_ = svc->ArenaTheme();
     auto config = arenaDisplayConfig_; const auto& m = theme::M(); const auto& c = theme::C();
     if (!arenaColorsLoaded_) { arenaBlueHex_ = config.blueColor; arenaOrangeHex_ = config.orangeColor; arenaColorsLoaded_ = true; }
-    ImGui::SetCursorScreenPos(content.Min); if (!BeginScrollArea("##arenaThemes", content.GetSize())) { EndScrollArea(); return; }
+    ImGui::SetCursorScreenPos(content.Min);
+    if (!BeginScrollArea("##arenaThemes", content.GetSize())) { EndScrollArea(); return; }
     const float scale = theme::Active().scale();
-    ImRect area = PageColumn(content.GetWidth(), 1200.0f * scale);
-    const bool twoColumns = area.GetWidth() >= 720.0f * scale;
-    const float pickerHeight = 390.0f * scale;
-    const float colorsHeight = twoColumns ? pickerHeight : pickerHeight * 2.0f + m.lg;
-    const float panelHeight = colorsHeight + 210.0f * scale;
-    ImRect panel = TakeTop(area, panelHeight); Surface(panel);
-    ImRect body = Inset(panel, m.x3l, m.xxl); ImDrawList* dl = ImGui::GetWindowDrawList();
-    draw::TextIn(dl, type::Role::SectionTitle, TakeTop(body, type::LineHeight(type::Role::SectionTitle)), c.textPrimary, "Arena team theme", draw::Align::Left);
-    SkipTop(body, m.xs); draw::TextIn(dl, type::Role::Secondary, TakeTop(body, type::LineHeight(type::Role::Secondary)), c.textSecondary, "Changes the local blue/orange palette used after login and inside arenas.", draw::Align::Left); SkipTop(body, m.xl);
+    ImRect area = MiscToolColumn(content.GetWidth());
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    const bool twoColumns = area.GetWidth() >= 540.0f * scale;
+    const float headerH = std::round(44.0f * scale);
+    const float teamHeaderH = std::round(24.0f * scale);
+    const float pickerH = std::round(126.0f * scale);
+    const float swatchH = std::round(22.0f * scale);
+    const float hexRowH = SearchFieldHeight();
+    const float teamBoxH = m.md * 2.0f + teamHeaderH + m.sm + pickerH + m.sm + swatchH + m.sm + hexRowH;
+    const float colorsHeight = twoColumns ? teamBoxH : teamBoxH * 2.0f + m.md;
+    const float panelHeight = m.lg * 2.0f + headerH + m.md + colorsHeight;
+
+    ImRect panel = TakeTop(area, panelHeight);
+    Surface(panel);
+    ImRect body = Inset(panel, m.xl, m.lg);
+
+    // Unified top action bar: title + live team chips on left, Restore stock + Apply colors on right
+    ImRect header = TakeTop(body, headerH);
+    ButtonOptions applyOpt; applyOpt.size = ButtonSize::Small; applyOpt.variant = ButtonVariant::Primary;
+    ButtonOptions restoreOpt; restoreOpt.size = ButtonSize::Small; restoreOpt.variant = ButtonVariant::Secondary;
+    const float applyW = ButtonWidth("Apply colors", applyOpt);
+    const float restoreW = ButtonWidth("Restore stock", restoreOpt);
+    const float btnH = ButtonHeight(ButtonSize::Small);
+    const ImRect applyBox = RightCenter(header, ImVec2(applyW, btnH));
+    const ImRect restoreBox(applyBox.Min.x - m.xs - restoreW, applyBox.Min.y,
+                            applyBox.Min.x - m.xs, applyBox.Max.y);
+    if (Button("##applyArenaColors", applyBox, "Apply colors", applyOpt))
+        StartArenaColors(context, false);
+    if (Button("##restoreArenaColors", restoreBox, "Restore stock", restoreOpt))
+        StartArenaColors(context, true);
+    header.Max.x = restoreBox.Min.x - m.lg;
+
+    float bPrev[3]{0.2f, 0.5f, 1.0f}, oPrev[3]{1.0f, 0.5f, 0.1f};
+    ParseArenaHex(arenaBlueHex_, bPrev);
+    ParseArenaHex(arenaOrangeHex_, oPrev);
+    const float dotSz = std::round(14.0f * scale);
+    const ImRect dotB = LeftCenter(header, ImVec2(dotSz, dotSz));
+    const ImRect dotO(dotB.Max.x + m.xs, dotB.Min.y, dotB.Max.x + m.xs + dotSz, dotB.Max.y);
+    draw::Rect(dl, dotB, ImGui::ColorConvertFloat4ToU32(ImVec4(bPrev[0], bPrev[1], bPrev[2], 1.f)), dotSz * 0.5f);
+    draw::RectOutline(dl, dotB, c.borderStrong, dotSz * 0.5f);
+    draw::Rect(dl, dotO, ImGui::ColorConvertFloat4ToU32(ImVec4(oPrev[0], oPrev[1], oPrev[2], 1.f)), dotSz * 0.5f);
+    draw::RectOutline(dl, dotO, c.borderStrong, dotSz * 0.5f);
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(dotO.Max.x + m.sm, header.Min.y, header.Max.x, header.Max.y),
+                 c.textPrimary, "Team palette");
+
+    SkipTop(body, m.sm);
+    RowDivider(body, 0.f);
+    SkipTop(body, m.sm);
+
+    static constexpr unsigned int kBlueSwatches[8] = {
+        0xFFFFFF, 0x00E5FF, 0x38BDF8, 0x2563EB, 0x6366F1, 0x8B5CF6, 0x22C55E, 0x1E293B
+    };
+    static constexpr unsigned int kOrangeSwatches[8] = {
+        0xFFFFFF, 0xFACC15, 0xF97316, 0xEF4444, 0xEC4899, 0xD946EF, 0xA855F7, 0x1E293B
+    };
+
     auto colorPicker = [&](const ImRect& bounds, const char* id, const char* label,
                            std::string& hex, bool blueTeam) {
-        Surface(bounds, SurfaceLevel::Raised, m.radiusMd);
-        ImRect picker = Inset(bounds, m.xl, m.lg);
-        float previewRgb[3]{1.0f, 1.0f, 1.0f}; ParseArenaHex(hex, previewRgb);
+        Surface(bounds, SurfaceLevel::Inset, m.radiusMd);
+        ImRect picker = Inset(bounds, m.md, m.md);
+        float value[3]{1.0f, 1.0f, 1.0f};
+        ParseArenaHex(hex, value);
+
+        ImRect tHead = TakeTop(picker, teamHeaderH);
+        const float chip = std::round(16.0f * scale);
+        const ImRect chipBox = RightCenter(tHead, ImVec2(chip, chip));
+        draw::Rect(dl, chipBox,
+                   ImGui::ColorConvertFloat4ToU32(ImVec4(value[0], value[1], value[2], 1.0f)),
+                   std::round(4.0f * scale));
+        draw::RectOutline(dl, chipBox, c.borderStrong, std::round(4.0f * scale));
         draw::TextIn(dl, type::Role::BodyStrong,
-                     TakeTop(picker, type::LineHeight(type::Role::BodyStrong)), c.textPrimary,
-                     label, draw::Align::Left);
-        const float chip = 18.0f * scale;
-        const ImRect chipBox(ImVec2(bounds.Max.x - m.xl - chip, bounds.Min.y + m.lg),
-                             ImVec2(bounds.Max.x - m.xl, bounds.Min.y + m.lg + chip));
-        draw::Rect(dl, chipBox, ImGui::ColorConvertFloat4ToU32(
-            ImVec4(previewRgb[0], previewRgb[1], previewRgb[2], 1.0f)), chip * 0.5f);
-        draw::RectOutline(dl, chipBox, c.borderStrong, chip * 0.5f);
-        SkipTop(picker, m.md);
-        float value[3]{previewRgb[0], previewRgb[1], previewRgb[2]};
+                     ImRect(tHead.Min.x, tHead.Min.y, chipBox.Min.x - m.sm, tHead.Max.y),
+                     c.textPrimary, label, draw::Align::Left);
+
+        SkipTop(picker, m.sm);
         bool apply = false;
-        // Full hue/saturation disc: there is deliberately no triangle inside.
-        if (ColorWheel(id, TakeTop(picker, 250.0f * scale), value)) {
-            hex = ArenaHexFromColor(value); apply = true;
+        if (ColorWheel(id, TakeTop(picker, pickerH), value)) {
+            hex = ArenaHexFromColor(value);
+            apply = true;
         }
-        SkipTop(picker, m.lg);
+        SkipTop(picker, m.sm);
+        if (ColorSwatches((std::string(id) + "Sw").c_str(), TakeTop(picker, swatchH), value,
+                          blueTeam ? kBlueSwatches : kOrangeSwatches, 8)) {
+            hex = ArenaHexFromColor(value);
+            apply = true;
+        }
+        SkipTop(picker, m.sm);
+
         TextFieldOptions hexOptions; hexOptions.placeholder = "RRGGBB"; hexOptions.maxLength = 6;
         std::string edited = hex; if (!edited.empty() && edited.front() == '#') edited.erase(0, 1);
-        ImRect hexRow = TakeTop(picker, SearchFieldHeight());
-        const float labelWidth = 52.0f * scale;
-        draw::TextIn(dl, type::Role::BodyStrong,
+        ImRect hexRow = TakeTop(picker, hexRowH);
+        const float labelWidth = std::round(36.0f * scale);
+        draw::TextIn(dl, type::Role::Caption,
                      ImRect(hexRow.Min, ImVec2(hexRow.Min.x + labelWidth, hexRow.Max.y)),
                      c.textSecondary, "HEX", draw::Align::Left);
         if (TextField((std::string(id) + "Hex").c_str(),
-                      ImRect(hexRow.Min.x + labelWidth, hexRow.Min.y,
-                             std::min(hexRow.Min.x + labelWidth + 180.0f * scale, hexRow.Max.x), hexRow.Max.y),
+                      ImRect(hexRow.Min.x + labelWidth, hexRow.Min.y, hexRow.Max.x, hexRow.Max.y),
                       edited, hexOptions)) {
             float parsed[3]{};
             if (ParseArenaHex("#" + edited, parsed)) { hex = ArenaHexFromColor(parsed); apply = true; }
-            else { hex = "#" + edited; }  // keep partial input visible while typing
+            else { hex = "#" + edited; }
         }
         if (apply) {
             if (blueTeam) config.blueColor = hex; else config.orangeColor = hex;
-            // Edits stay local until Apply, so closing a picker does not
-            // silently change the active proxy or ignore a save failure.
         }
     };
+
     ImRect colors = TakeTop(body, colorsHeight);
     ImRect left, right;
     if (twoColumns) {
-        const float half = (colors.GetWidth() - m.lg) * 0.5f;
+        const float half = (colors.GetWidth() - m.md) * 0.5f;
         left = ImRect(colors.Min, ImVec2(colors.Min.x + half, colors.Max.y));
-        right = ImRect(ImVec2(left.Max.x + m.lg, colors.Min.y), colors.Max);
+        right = ImRect(ImVec2(left.Max.x + m.md, colors.Min.y), colors.Max);
     } else {
-        left = ImRect(colors.Min, ImVec2(colors.Max.x, colors.Min.y + pickerHeight));
-        right = ImRect(ImVec2(colors.Min.x, left.Max.y + m.lg), colors.Max);
+        left = ImRect(colors.Min, ImVec2(colors.Max.x, colors.Min.y + teamBoxH));
+        right = ImRect(ImVec2(colors.Min.x, left.Max.y + m.md), colors.Max);
     }
     colorPicker(left, "##arenaBlueWheel", "Blue team", arenaBlueHex_, true);
     colorPicker(right, "##arenaOrangeWheel", "Orange team", arenaOrangeHex_, false);
-    SkipTop(body, m.md); draw::TextIn(dl, type::Role::Secondary, TakeTop(body, type::LineHeight(type::Role::Secondary)), c.textSecondary, backend::arenaColorsBusy.load() ? "Preparing arena colors and preserving your equipped items..." : "Close Rocket League, apply your colors, then launch again.", draw::Align::Left);
-    SkipTop(body, m.lg);
-    ButtonOptions apply; apply.variant = ButtonVariant::Primary;
-    ButtonOptions restore; restore.variant = ButtonVariant::Secondary;
-    const float applyWidth = ButtonWidth("Apply colors", apply);
-    const float restoreWidth = ButtonWidth("Restore stock", restore);
-    ImRect buttons = TakeTop(body, ButtonHeight(apply.size));
-    if (Button("##applyArenaColors", ImRect(buttons.Min.x, buttons.Min.y,
-            buttons.Min.x + applyWidth, buttons.Max.y), "Apply colors", apply))
-        StartArenaColors(context, false);
-    if (Button("##restoreArenaColors", ImRect(buttons.Min.x + applyWidth + m.md, buttons.Min.y,
-            buttons.Min.x + applyWidth + m.md + restoreWidth, buttons.Max.y),
-            "Restore stock", restore)) StartArenaColors(context, true);
-    ReserveTo(area.Min.y + PageBottomPadding()); EndScrollArea();
+
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
 }
 
 void MiscellaneousPage::DrawInputOverlay(const ImRect& content, PageContext& context) {
@@ -646,53 +1137,674 @@ void MiscellaneousPage::DrawPerformance(const ImRect& content, PageContext&) {
     const float scale = theme::Active().scale();
     ImGui::SetCursorScreenPos(content.Min);
     if (!BeginScrollArea("##performanceCounter", content.GetSize())) { EndScrollArea(); return; }
-    ImRect area = PageColumn(content.GetWidth(), std::round(720.0f * scale));
-    ImRect panel = TakeTop(area, std::round(432.0f * scale)); Surface(panel);
-    ImRect body = Inset(panel, m.x3l, m.xxl); ImDrawList* dl = ImGui::GetWindowDrawList();
-    draw::TextIn(dl, type::Role::SectionTitle,
-                 TakeTop(body, type::LineHeight(type::Role::SectionTitle)), c.textPrimary,
-                 "Performance counter", draw::Align::Left);
-    SkipTop(body, m.xs);
-    draw::TextIn(dl, type::Role::Secondary,
-                 TakeTop(body, type::LineHeight(type::Role::Secondary)), c.textSecondary,
-                 "A lightweight FPS and frame-time readout for Rocket League only.",
-                 draw::Align::Left);
-    SkipTop(body, m.xl);
+    ImRect area = MiscToolColumn(content.GetWidth());
+    ImDrawList* dl = ImGui::GetWindowDrawList();
 
+    const float headerH = std::round(44.0f * scale);
+    const float rowH = std::round(44.0f * scale);
+    const float panelH = m.lg * 2.0f + headerH + m.sm + rowH * 4.0f;
+    ImRect panel = TakeTop(area, panelH);
+    Surface(panel);
+    ImRect body = Inset(panel, m.xl, m.lg);
+
+    ImRect header = TakeTop(body, headerH);
     bool enabled = overlay.enabled();
-    ImRect row = TakeTop(body, std::round(52.0f * scale));
-    if (Toggle("##fpsCounterEnabled", ListRow(row, "Show in game",
-               "Automatically hides when RocketLeague.exe closes.", ToggleSize().x), enabled))
-        overlay.SetEnabled(enabled);
-    SkipTop(body, m.md);
+    const ImRect toggleBox = LeftCenter(header, ToggleSize());
+    if (Toggle("##fpsCounterEnabled", toggleBox, enabled)) overlay.SetEnabled(enabled);
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(toggleBox.Max.x + m.sm, header.Min.y, header.Max.x, header.Max.y),
+                 c.textPrimary, "Show in game");
+    SkipTop(body, m.sm);
 
     bool fps = overlay.showFps();
-    row = TakeTop(body, std::round(48.0f * scale));
-    if (Toggle("##showFps", ListRow(row, "Frames per second", nullptr, ToggleSize().x), fps))
-        overlay.SetShowFps(fps);
+    ImRect row = TakeTop(body, rowH);
+    RowDivider(row, 0.f);
+    draw::TextIn(dl, type::Role::BodyStrong, row, c.textPrimary, "Frames per second");
+    if (Toggle("##showFps", RightCenter(row, ToggleSize()), fps)) overlay.SetShowFps(fps);
+
     bool frameTime = overlay.showFrameTime();
-    row = TakeTop(body, std::round(48.0f * scale));
-    if (Toggle("##showFrameTime", ListRow(row, "Frame time (ms)", nullptr, ToggleSize().x), frameTime))
-        overlay.SetShowFrameTime(frameTime);
+    row = TakeTop(body, rowH);
+    RowDivider(row, 0.f);
+    draw::TextIn(dl, type::Role::BodyStrong, row, c.textPrimary, "Frame time (ms)");
+    if (Toggle("##showFrameTime", RightCenter(row, ToggleSize()), frameTime)) overlay.SetShowFrameTime(frameTime);
+
     float counterSize = overlay.size();
     SliderOptions sizeOptions;
     sizeOptions.min = 0.5f; sizeOptions.max = 3.0f; sizeOptions.step = 0.05f;
     sizeOptions.format = "%.0f%%"; sizeOptions.displayScale = 100.0f;
-    row = TakeTop(body, std::round(52.0f * scale));
-    if (Slider("##fpsCounterSize", ListRow(row, "Counter size",
-               "Resize the in-game FPS and frame-time readout.", std::round(240.0f * scale)),
-               counterSize, sizeOptions))
+    row = TakeTop(body, rowH);
+    RowDivider(row, 0.f);
+    const float ctrlW = std::min(240.0f * scale, row.GetWidth() * 0.5f);
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(row.Min.x, row.Min.y, row.Max.x - ctrlW - m.md, row.Max.y),
+                 c.textPrimary, "Counter size");
+    if (Slider("##fpsCounterSize", RightCenter(row, ImVec2(ctrlW, SliderHeight())), counterSize, sizeOptions))
         overlay.SetSize(counterSize);
-    SkipTop(body, m.md);
-    ImRect position = TakeTop(body, std::round(56.0f * scale));
-    draw::TextIn(dl, type::Role::BodyStrong, position, c.textPrimary, "Screen position", draw::Align::Left);
+
+    row = TakeTop(body, rowH);
+    RowDivider(row, 0.f);
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(row.Min.x, row.Min.y, row.Max.x - ctrlW - m.md, row.Max.y),
+                 c.textPrimary, "Screen position");
     static const std::vector<std::string> corners = {"Top left", "Top right", "Bottom left", "Bottom right"};
     int corner = overlay.corner();
-    const float dropdownWidth = std::round(220.0f * scale);
-    ImRect dropdown(position.Max.x - dropdownWidth, position.GetCenter().y - DropdownHeight() * 0.5f,
-                    position.Max.x, position.GetCenter().y + DropdownHeight() * 0.5f);
-    if (Dropdown("##fpsCorner", dropdown, corners, corner)) overlay.SetCorner(corner);
+    if (Dropdown("##fpsCorner", RightCenter(row, ImVec2(ctrlW, DropdownHeight())), corners, corner))
+        overlay.SetCorner(corner);
+
     ReserveTo(area.Min.y + PageBottomPadding()); EndScrollArea();
+}
+
+void MiscellaneousPage::DrawInviteById(const ImRect& content, PageContext& context) {
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    const float scale = theme::Active().scale();
+
+    auto localAppData = []() -> std::filesystem::path {
+        wchar_t buf[32768]{};
+        const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, static_cast<DWORD>(std::size(buf)));
+        return (n > 0 && n < std::size(buf)) ? (std::filesystem::path(buf) / L"RocketSwapRS") : std::filesystem::path{};
+    };
+    auto trim = [](std::string s) {
+        auto notSpace = [](unsigned char ch) { return !std::isspace(ch); };
+        s.erase(s.begin(), std::find_if(s.begin(), s.end(), notSpace));
+        s.erase(std::find_if(s.rbegin(), s.rend(), notSpace).base(), s.end());
+        return s;
+    };
+    auto normalizePlayerId = [&](std::string raw) -> std::string {
+        raw = trim(raw);
+        if (raw.empty()) return {};
+        auto isHex32 = [](const std::string& v) {
+            return v.size() == 32 && std::all_of(v.begin(), v.end(), [](unsigned char ch) { return std::isxdigit(ch) != 0; });
+        };
+        auto toLower = [](std::string v) {
+            std::transform(v.begin(), v.end(), v.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            return v;
+        };
+        if (isHex32(raw)) return "Epic|" + toLower(raw) + "|0";
+        if (raw.size() == 17 && raw.rfind("7656119", 0) == 0 &&
+            std::all_of(raw.begin(), raw.end(), [](unsigned char ch) { return std::isdigit(ch) != 0; }))
+            return "Steam|" + raw + "|0";
+        const size_t firstBar = raw.find('|');
+        if (firstBar != std::string::npos) {
+            const std::string prefix = toLower(raw.substr(0, firstBar));
+            std::string rest = raw.substr(firstBar + 1);
+            const size_t secondBar = rest.find('|');
+            if (secondBar != std::string::npos) rest = rest.substr(0, secondBar);
+            if (prefix == "epic" && isHex32(rest)) return "Epic|" + toLower(rest) + "|0";
+            if (prefix == "steam" && rest.size() == 17 && rest.rfind("7656119", 0) == 0 &&
+                std::all_of(rest.begin(), rest.end(), [](unsigned char ch) { return std::isdigit(ch) != 0; }))
+                return "Steam|" + rest + "|0";
+            if ((prefix == "ps4" || prefix == "xbox" || prefix == "switch") &&
+                !rest.empty() && rest.size() <= 64 &&
+                std::all_of(rest.begin(), rest.end(), [](unsigned char ch) {
+                    return std::isalnum(ch) != 0 || ch == '_' || ch == '-';
+                })) {
+                const char* canonical = prefix == "ps4" ? "PS4" : (prefix == "xbox" ? "Xbox" : "Switch");
+                return std::string(canonical) + "|" + rest + "|0";
+            }
+        }
+        return {};
+    };
+    auto shortId = [](const std::string& id) -> std::string {
+        if (id.size() <= 20) return id;
+        return id.substr(0, 11) + "..." + id.substr(id.size() - 8);
+    };
+
+    const auto root = localAppData();
+    const auto savedPath = root / L"Profiles" / L"saved-invites.json";
+    if (!savedInvitesLoaded_) {
+        savedInvitesLoaded_ = true;
+        try {
+            if (!savedPath.empty() && std::filesystem::is_regular_file(savedPath)) {
+                std::ifstream in(savedPath, std::ios::binary);
+                const auto j = nlohmann::json::parse(in, nullptr, false);
+                if (j.is_object() && j.contains("entries") && j["entries"].is_array()) {
+                    for (const auto& item : j["entries"]) {
+                        std::string rawId;
+                        std::string rawName;
+                        if (item.is_string()) {
+                            rawId = item.get<std::string>();
+                        } else if (item.is_object()) {
+                            rawId = item.value("targetId", std::string{});
+                            rawName = item.value("name", std::string{});
+                        }
+                        std::string tid = normalizePlayerId(rawId);
+                        auto exists = std::any_of(savedInvites_.begin(), savedInvites_.end(),
+                                                  [&](const auto& p) { return p.first == tid; });
+                        if (!tid.empty() && !exists)
+                            savedInvites_.emplace_back(std::move(tid), std::move(rawName));
+                    }
+                }
+            }
+        } catch (...) {
+        }
+    }
+    auto saveList = [&]() {
+        if (savedPath.empty()) return;
+        try {
+            std::error_code ec;
+            std::filesystem::create_directories(savedPath.parent_path(), ec);
+            nlohmann::json entries = nlohmann::json::array();
+            for (const auto& [tid, label] : savedInvites_) {
+                entries.push_back(nlohmann::json{{"targetId", tid}, {"name", label}});
+            }
+            nlohmann::json j;
+            j["entries"] = std::move(entries);
+            const auto tmp = std::filesystem::path(savedPath.wstring() + L".tmp");
+            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            out << j.dump(2) << '\n';
+            out.close();
+            if (out) MoveFileExW(tmp.c_str(), savedPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        } catch (...) {
+        }
+    };
+    auto dispatchInvite = [&](const std::string& target) {
+        if (root.empty()) {
+            PushToast(ToastTone::Error, "Party Invite", "RocketSwap data directory is unavailable.");
+            return;
+        }
+        const bool running = context.services.game && context.services.game->Status().running;
+        if (!running) {
+            PushToast(ToastTone::Error, "Party Invite",
+                      "Launch Rocket League through RocketSwap first to send live invites.");
+            return;
+        }
+        try {
+            const auto profilesDir = root / L"Profiles";
+            std::error_code ec;
+            std::filesystem::create_directories(profilesDir, ec);
+            const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::system_clock::now().time_since_epoch())
+                                   .count();
+            nlohmann::json req{
+                {"nonce", std::to_string(nowMs)},
+                {"action", "party"},
+                {"target", target},
+                {"requestedAtMs", nowMs},
+            };
+            const auto reqPath = profilesDir / L"party-invite-request.json";
+            const auto tmpPath = profilesDir / L"party-invite-request.json.tmp";
+            std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+            out << req.dump();
+            out.close();
+            if (!out || !MoveFileExW(tmpPath.c_str(), reqPath.c_str(),
+                                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                PushToast(ToastTone::Error, "Party Invite", "Could not write invite request.");
+                return;
+            }
+            if (HANDLE ev = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\RocketSwapLobbyAppearanceV4")) {
+                SetEvent(ev);
+                CloseHandle(ev);
+            }
+            PushToast(ToastTone::Success, "Party Invite", "Party invite sent to Rocket League.");
+        } catch (...) {
+            PushToast(ToastTone::Error, "Party Invite", "Failed to dispatch invite.");
+        }
+    };
+
+    ImGui::SetCursorScreenPos(content.Min);
+    if (!BeginScrollArea("##inviteById", content.GetSize())) { EndScrollArea(); return; }
+    ImRect area = MiscToolColumn(content.GetWidth());
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    const float labelH = type::LineHeight(type::Role::Label);
+    const float fieldH = SearchFieldHeight();
+    const float btnH = ButtonHeight(ButtonSize::Medium);
+    const float formPanelH = m.lg * 2.0f + labelH + m.xs + fieldH + m.lg + btnH;
+    ImRect formPanel = TakeTop(area, formPanelH);
+    Surface(formPanel);
+    ImRect body = Inset(formPanel, m.xl, m.lg);
+
+    ImRect labelRow = TakeTop(body, labelH);
+    const float idColW = std::round((labelRow.GetWidth() - m.md) * 0.62f);
+    ImRect idLabelBox = TakeLeft(labelRow, idColW);
+    labelRow.Min.x += m.md;
+    draw::TextIn(dl, type::Role::Label, idLabelBox, c.textSecondary,
+                 "Epic Account ID (32 hex) or Epic|ID / Steam|ID", draw::Align::Left);
+    draw::TextIn(dl, type::Role::Label, labelRow, c.textSecondary,
+                 "Name (optional)", draw::Align::Left);
+    SkipTop(body, m.xs);
+    ImRect inputRow = TakeTop(body, fieldH);
+    ImRect idInputBox = TakeLeft(inputRow, idColW);
+    inputRow.Min.x += m.md;
+    TextFieldOptions idOpts;
+    idOpts.placeholder = "e.g. 0123456789abcdef0123456789abcdef";
+    idOpts.maxLength = 80;
+    TextField("##inviteTargetInput", idInputBox, inviteInput_, idOpts);
+    TextFieldOptions nameOpts;
+    nameOpts.placeholder = "e.g. Friend's name";
+    nameOpts.maxLength = 40;
+    TextField("##inviteNameInput", inputRow, inviteNameInput_, nameOpts);
+    SkipTop(body, m.lg);
+
+    ImRect actions = TakeTop(body, btnH);
+    ButtonOptions partyBtn;
+    partyBtn.variant = ButtonVariant::Primary;
+    const float partyW = ButtonWidth("Send Party Invite", partyBtn);
+    if (Button("##sendPartyInvite", TakeLeft(actions, partyW), "Send Party Invite", partyBtn)) {
+        const std::string normalized = normalizePlayerId(inviteInput_);
+        if (normalized.empty()) {
+            PushToast(ToastTone::Error, "Invite by ID",
+                      "Enter a valid 32-character Epic Account ID (or Steam/Console ID).");
+        } else {
+            dispatchInvite(normalized);
+        }
+    }
+    actions.Min.x += m.sm;
+
+    ButtonOptions saveBtn;
+    saveBtn.variant = ButtonVariant::Secondary;
+    const float saveW = ButtonWidth("Save to list", saveBtn);
+    if (Button("##saveInviteEntry", TakeLeft(actions, saveW), "Save to list", saveBtn)) {
+        const std::string normalized = normalizePlayerId(inviteInput_);
+        if (normalized.empty()) {
+            PushToast(ToastTone::Error, "Save ID", "Enter a valid Epic, Steam, or Console ID first.");
+        } else {
+            std::string trimmedName = inviteNameInput_;
+            while (!trimmedName.empty() && std::isspace(static_cast<unsigned char>(trimmedName.front()))) trimmedName.erase(trimmedName.begin());
+            while (!trimmedName.empty() && std::isspace(static_cast<unsigned char>(trimmedName.back()))) trimmedName.pop_back();
+            auto it = std::find_if(savedInvites_.begin(), savedInvites_.end(),
+                                   [&](const auto& p) { return p.first == normalized; });
+            if (it == savedInvites_.end()) {
+                savedInvites_.emplace_back(normalized, trimmedName);
+                saveList();
+                PushToast(ToastTone::Success, "Saved ID", "Added to your quick invite list.");
+            } else if (!trimmedName.empty() && it->second != trimmedName) {
+                it->second = trimmedName;
+                saveList();
+                PushToast(ToastTone::Success, "Updated Name", "Updated the saved name for this ID.");
+            } else {
+                PushToast(ToastTone::Info, "Saved ID", "That ID is already in your quick invite list.");
+            }
+        }
+    }
+
+    SkipTop(area, m.lg);
+    const float rowH = std::round(48.0f * scale);
+    const float listHeaderH = type::LineHeight(type::Role::BodyStrong) + m.xs;
+    const float listContentH = savedInvites_.empty()
+                                   ? std::round(40.0f * scale)
+                                   : static_cast<float>(savedInvites_.size()) * rowH;
+    ImRect listPanel = TakeTop(area, m.lg * 2.0f + listHeaderH + m.sm + listContentH);
+    Surface(listPanel);
+    ImRect listBody = Inset(listPanel, m.xl, m.lg);
+    draw::TextIn(dl, type::Role::BodyStrong, TakeTop(listBody, listHeaderH), c.textPrimary,
+                 "Quick invite list", draw::Align::Left);
+    SkipTop(listBody, m.sm);
+
+    if (savedInvites_.empty()) {
+        draw::TextIn(dl, type::Role::Secondary, TakeTop(listBody, std::round(40.0f * scale)),
+                     c.textTertiary, "No saved IDs yet. Enter an Epic ID above and click Save to list.",
+                     draw::Align::Left);
+    } else {
+        size_t removeIdx = savedInvites_.size();
+        for (size_t i = 0; i < savedInvites_.size(); ++i) {
+            const auto& [targetId, targetName] = savedInvites_[i];
+            ImRect row = TakeTop(listBody, rowH);
+            if (i > 0) RowDivider(row, 0.0f);
+            ButtonOptions remOpts;
+            remOpts.variant = ButtonVariant::Ghost;
+            remOpts.size = ButtonSize::Small;
+            const float remW = ButtonWidth("Remove", remOpts);
+            ImRect remBox = RightCenter(row, ImVec2(remW, ButtonHeight(remOpts.size)));
+            row.Max.x = remBox.Min.x - m.sm;
+
+            ButtonOptions invOpts;
+            invOpts.variant = ButtonVariant::Primary;
+            invOpts.size = ButtonSize::Small;
+            const float invW = ButtonWidth("Invite", invOpts);
+            ImRect invBox = RightCenter(row, ImVec2(invW, ButtonHeight(invOpts.size)));
+            row.Max.x = invBox.Min.x - m.md;
+
+            if (!targetName.empty()) {
+                const float nameW = std::min(row.GetWidth() * 0.55f, type::Measure(type::Role::BodyStrong, targetName.c_str()).x + m.md);
+                ImRect nameBox = TakeLeft(row, nameW);
+                draw::TextIn(dl, type::Role::BodyStrong, nameBox, c.textPrimary, targetName.c_str(), draw::Align::Left);
+                draw::TextIn(dl, type::Role::Secondary, row, c.textSecondary, shortId(targetId).c_str(), draw::Align::Left);
+            } else {
+                draw::TextIn(dl, type::Role::BodyStrong, row, c.textPrimary, shortId(targetId).c_str(), draw::Align::Left);
+            }
+
+            if (Button(("##quickInvite" + std::to_string(i)).c_str(), invBox, "Invite", invOpts)) {
+                dispatchInvite(targetId);
+            }
+            if (Button(("##quickRemove" + std::to_string(i)).c_str(), remBox, "Remove", remOpts)) {
+                removeIdx = i;
+            }
+        }
+        if (removeIdx < savedInvites_.size()) {
+            savedInvites_.erase(savedInvites_.begin() + static_cast<std::ptrdiff_t>(removeIdx));
+            saveList();
+        }
+    }
+
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
+}
+
+void MiscellaneousPage::DrawAutoGG(const ImRect& content, PageContext&) {
+    const auto& m = theme::M();
+    ImGui::SetCursorScreenPos(content.Min);
+    if (!BeginScrollArea("##autoGG", content.GetSize())) { EndScrollArea(); return; }
+    ImRect area = MiscToolColumn(content.GetWidth());
+    auto config = backend::LoadInstantSuite();
+    auto save = [&] {
+        std::string error;
+        if (!backend::SaveInstantSuite(config, error))
+            PushToast(ToastTone::Error, "Auto GG", error.c_str());
+    };
+    const char* help = "Automatically sends 'gg' in global match chat as soon as an online match ends. Works with or without Instant Suite.";
+    const float toggleW = ToggleSize().x;
+    const float rowH = ListRowHeight(help, area.GetWidth() - m.xl * 2.0f - toggleW - m.x3l);
+    const ImRect panel = TakeTop(area, rowH + m.md * 2.0f);
+    Surface(panel);
+    ImRect body = Inset(panel, 0.0f, m.md);
+    const ImRect row = TakeTop(body, rowH);
+    if (Toggle("##autoGGEnabled", ListRow(row, "Enable Auto GG", help, toggleW, false, ToggleSize().y), config.autoGG)) {
+        save();
+    }
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
+}
+
+void MiscellaneousPage::DrawCarTrim(const ImRect& content, PageContext&) {
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    const float scale = theme::Active().scale();
+    ImGui::SetCursorScreenPos(content.Min);
+    if (!BeginScrollArea("##carTrim", content.GetSize())) { EndScrollArea(); return; }
+    ImRect area = MiscToolColumn(content.GetWidth());
+    auto settings = backend::LoadAppearance();
+    auto* dl = ImGui::GetWindowDrawList();
+    auto save = [&] {
+        std::string error;
+        if (!backend::SaveAppearance(settings, error))
+            PushToast(ToastTone::Error, "Car Trim", error.c_str());
+    };
+
+    float color[3]{0.64f, 0.47f, 1.0f};
+    ParseArenaHex(settings.carTrimColor, color);
+    if (carTrimHex_.empty()) {
+        carTrimHex_ = ArenaHexFromColor(color);
+        if (!carTrimHex_.empty() && carTrimHex_.front() == '#') carTrimHex_.erase(0, 1);
+    }
+
+    const float headerH = std::round(44.f * scale);
+    const float pickerH = std::round(138.f * scale);
+    const float swatchH = std::round(24.f * scale);
+    const float hexRowH = SearchFieldHeight();
+    const float speedRowH = std::round(46.f * scale);
+    const float bodyContentH = settings.carTrimRainbow
+        ? speedRowH
+        : (pickerH + m.md + swatchH + m.md + hexRowH);
+    const float panelH = m.lg * 2.f + headerH + m.md + bodyContentH;
+
+    const ImRect panel = TakeTop(area, panelH);
+    Surface(panel);
+    ImRect body = Inset(panel, m.xl, m.lg);
+
+    ImRect header = TakeTop(body, headerH);
+    ButtonOptions rainbowBtn;
+    rainbowBtn.size = ButtonSize::Small;
+    rainbowBtn.variant = settings.carTrimRainbow ? ButtonVariant::Primary : ButtonVariant::Secondary;
+    ButtonOptions solidBtn;
+    solidBtn.size = ButtonSize::Small;
+    solidBtn.variant = !settings.carTrimRainbow ? ButtonVariant::Primary : ButtonVariant::Secondary;
+    const float solidW = ButtonWidth("Custom color", solidBtn);
+    const float rainbowW = ButtonWidth("Rainbow", rainbowBtn);
+    const float btnH = ButtonHeight(ButtonSize::Small);
+    const ImRect solidBox = RightCenter(header, ImVec2(solidW, btnH));
+    const ImRect rainbowBox(solidBox.Min.x - m.xs - rainbowW, solidBox.Min.y,
+                            solidBox.Min.x - m.xs, solidBox.Max.y);
+    if (Button("##carTrimRGB", rainbowBox, "Rainbow", rainbowBtn)) {
+        settings.carTrimRainbow = true;
+        save();
+    }
+    if (Button("##carTrimSolid", solidBox, "Custom color", solidBtn)) {
+        settings.carTrimRainbow = false;
+        save();
+    }
+    header.Max.x = rainbowBox.Min.x - m.lg;
+
+    const ImRect toggleBox = LeftCenter(header, ToggleSize());
+    if (Toggle("##carTrimEnabled", toggleBox, settings.carTrimEnabled)) save();
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(toggleBox.Max.x + m.sm, header.Min.y, header.Max.x, header.Max.y),
+                 c.textPrimary, "Enable");
+
+    SkipTop(body, m.sm);
+    RowDivider(body, 0.f);
+    SkipTop(body, m.sm);
+
+    if (settings.carTrimRainbow) {
+        ImRect row = TakeTop(body, speedRowH);
+        const float labelW = std::round(124.f * scale);
+        draw::TextIn(dl, type::Role::BodyStrong,
+                     ImRect(row.Min.x, row.Min.y, row.Min.x + labelW, row.Max.y),
+                     settings.carTrimEnabled ? c.textPrimary : c.textDisabled, "Rainbow speed");
+        float speed = std::clamp((30.f - settings.carTrimPeriod) / 29.f * 100.f, 0.f, 100.f);
+        ButtonOptions resetOpt;
+        resetOpt.size = ButtonSize::Small;
+        resetOpt.variant = ButtonVariant::Ghost;
+        resetOpt.disabled = !settings.carTrimEnabled || std::abs(settings.carTrimPeriod - 6.f) < 0.05f;
+        const float resetW = std::max(std::round(66.f * scale), ButtonWidth("Restore", resetOpt));
+        const ImRect resetBox = RightCenter(row, ImVec2(resetW, btnH));
+        if (Button("##carTrimSpeedReset", resetBox, "Restore", resetOpt)) {
+            settings.carTrimPeriod = 6.f;
+            save();
+        }
+        SliderOptions options;
+        options.min = 0.f; options.max = 100.f; options.step = 1.f;
+        options.displayScale = 1.f; options.format = "%.0f%%";
+        options.disabled = !settings.carTrimEnabled;
+        const ImRect sliderBox(row.Min.x + labelW + m.md,
+                               row.GetCenter().y - SliderHeight() * 0.5f,
+                               resetBox.Min.x - m.md,
+                               row.GetCenter().y + SliderHeight() * 0.5f);
+        if (Slider("##carTrimSpeed", sliderBox, speed, options)) {
+            settings.carTrimPeriod = 30.f - 29.f * (speed / 100.f);
+            save();
+        }
+    } else {
+        if (ColorWheel("##carTrimColor", TakeTop(body, pickerH), color)) {
+            std::string h = ArenaHexFromColor(color);
+            if (!h.empty() && h.front() == '#') h.erase(0, 1);
+            settings.carTrimColor = h;
+            carTrimHex_ = h;
+            save();
+        }
+        SkipTop(body, m.md);
+        static constexpr unsigned int kCarTrimSwatches[] = {
+            0xFFFFFF, 0x00E5FF, 0x3B82F6, 0x8B5CF6, 0xEC4899,
+            0xEF4444, 0xF97316, 0xFACC15, 0x22C55E, 0x111827,
+        };
+        if (ColorSwatches("##carTrimSwatches", TakeTop(body, swatchH), color, kCarTrimSwatches, 10)) {
+            std::string h = ArenaHexFromColor(color);
+            if (!h.empty() && h.front() == '#') h.erase(0, 1);
+            settings.carTrimColor = h;
+            carTrimHex_ = h;
+            save();
+        }
+        SkipTop(body, m.md);
+        ImRect hexRow = TakeTop(body, hexRowH);
+        const float chipSz = std::round(24.f * scale);
+        const ImRect chipBox = LeftCenter(hexRow, ImVec2(chipSz, chipSz));
+        draw::Rect(dl, chipBox,
+                   ImGui::ColorConvertFloat4ToU32(ImVec4(color[0], color[1], color[2], 1.f)),
+                   std::round(5.f * scale));
+        draw::RectOutline(dl, chipBox, c.borderStrong, std::round(5.f * scale));
+        const float hexLabelW = std::round(38.f * scale);
+        draw::TextIn(dl, type::Role::Caption,
+                     ImRect(chipBox.Max.x + m.md, hexRow.Min.y, chipBox.Max.x + m.md + hexLabelW, hexRow.Max.y),
+                     c.textSecondary, "HEX");
+        TextFieldOptions hexOpt;
+        hexOpt.placeholder = "RRGGBB";
+        hexOpt.maxLength = 6;
+        const float fieldX = chipBox.Max.x + m.md + hexLabelW;
+        const ImRect fieldBox(fieldX, hexRow.Min.y, std::min(fieldX + 148.f * scale, hexRow.Max.x), hexRow.Max.y);
+        if (TextField("##carTrimHex", fieldBox, carTrimHex_, hexOpt)) {
+            float parsed[3]{};
+            if (ParseArenaHex(carTrimHex_, parsed)) {
+                std::string h = ArenaHexFromColor(parsed);
+                if (!h.empty() && h.front() == '#') h.erase(0, 1);
+                settings.carTrimColor = h;
+                save();
+            }
+        }
+    }
+
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
+}
+
+void MiscellaneousPage::DrawBoostColors(const ImRect& content, PageContext&) {
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    const float scale = theme::Active().scale();
+    ImGui::SetCursorScreenPos(content.Min);
+    if (!BeginScrollArea("##boostColors", content.GetSize())) { EndScrollArea(); return; }
+    ImRect area = MiscToolColumn(content.GetWidth());
+    auto settings = backend::LoadAppearance();
+    auto* dl = ImGui::GetWindowDrawList();
+    auto save = [&] {
+        std::string error;
+        if (!backend::SaveAppearance(settings, error))
+            PushToast(ToastTone::Error, "Boost Colors", error.c_str());
+    };
+
+    float color[3]{0.64f, 0.47f, 1.0f};
+    ParseArenaHex(settings.boostColor, color);
+    if (boostColorHex_.empty()) {
+        boostColorHex_ = ArenaHexFromColor(color);
+        if (!boostColorHex_.empty() && boostColorHex_.front() == '#') boostColorHex_.erase(0, 1);
+    }
+
+    const float headerH = std::round(44.f * scale);
+    const float pickerH = std::round(138.f * scale);
+    const float swatchH = std::round(24.f * scale);
+    const float hexRowH = SearchFieldHeight();
+    const float speedRowH = std::round(46.f * scale);
+    const float bodyContentH = settings.boostColorRainbow
+        ? speedRowH
+        : (pickerH + m.md + swatchH + m.md + hexRowH);
+    const float panelH = m.lg * 2.f + headerH + m.md + bodyContentH;
+
+    const ImRect panel = TakeTop(area, panelH);
+    Surface(panel);
+    ImRect body = Inset(panel, m.xl, m.lg);
+
+    ImRect header = TakeTop(body, headerH);
+    ButtonOptions rainbowBtn;
+    rainbowBtn.size = ButtonSize::Small;
+    rainbowBtn.variant = settings.boostColorRainbow ? ButtonVariant::Primary : ButtonVariant::Secondary;
+    ButtonOptions solidBtn;
+    solidBtn.size = ButtonSize::Small;
+    solidBtn.variant = !settings.boostColorRainbow ? ButtonVariant::Primary : ButtonVariant::Secondary;
+    const float solidW = ButtonWidth("Custom color", solidBtn);
+    const float rainbowW = ButtonWidth("Rainbow", rainbowBtn);
+    const float btnH = ButtonHeight(ButtonSize::Small);
+    const ImRect solidBox = RightCenter(header, ImVec2(solidW, btnH));
+    const ImRect rainbowBox(solidBox.Min.x - m.xs - rainbowW, solidBox.Min.y,
+                            solidBox.Min.x - m.xs, solidBox.Max.y);
+    if (Button("##boostColorRGB", rainbowBox, "Rainbow", rainbowBtn)) {
+        settings.boostColorRainbow = true;
+        save();
+    }
+    if (Button("##boostColorSolid", solidBox, "Custom color", solidBtn)) {
+        settings.boostColorRainbow = false;
+        save();
+    }
+    header.Max.x = rainbowBox.Min.x - m.lg;
+
+    const ImRect toggleBox = LeftCenter(header, ToggleSize());
+    if (Toggle("##boostColorEnabled", toggleBox, settings.boostColorEnabled)) save();
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(toggleBox.Max.x + m.sm, header.Min.y, header.Max.x, header.Max.y),
+                 c.textPrimary, "Enable");
+
+    SkipTop(body, m.sm);
+    RowDivider(body, 0.f);
+    SkipTop(body, m.sm);
+
+    if (settings.boostColorRainbow) {
+        ImRect row = TakeTop(body, speedRowH);
+        const float labelW = std::round(124.f * scale);
+        draw::TextIn(dl, type::Role::BodyStrong,
+                     ImRect(row.Min.x, row.Min.y, row.Min.x + labelW, row.Max.y),
+                     settings.boostColorEnabled ? c.textPrimary : c.textDisabled, "Rainbow speed");
+        float speed = std::clamp((30.f - settings.boostColorPeriod) / 29.f * 100.f, 0.f, 100.f);
+        ButtonOptions resetOpt;
+        resetOpt.size = ButtonSize::Small;
+        resetOpt.variant = ButtonVariant::Ghost;
+        resetOpt.disabled = !settings.boostColorEnabled || std::abs(settings.boostColorPeriod - 4.f) < 0.05f;
+        const float resetW = std::max(std::round(66.f * scale), ButtonWidth("Restore", resetOpt));
+        const ImRect resetBox = RightCenter(row, ImVec2(resetW, btnH));
+        if (Button("##boostColorSpeedReset", resetBox, "Restore", resetOpt)) {
+            settings.boostColorPeriod = 4.f;
+            save();
+        }
+        SliderOptions options;
+        options.min = 0.f; options.max = 100.f; options.step = 1.f;
+        options.displayScale = 1.f; options.format = "%.0f%%";
+        options.disabled = !settings.boostColorEnabled;
+        const ImRect sliderBox(row.Min.x + labelW + m.md,
+                               row.GetCenter().y - SliderHeight() * 0.5f,
+                               resetBox.Min.x - m.md,
+                               row.GetCenter().y + SliderHeight() * 0.5f);
+        if (Slider("##boostColorSpeed", sliderBox, speed, options)) {
+            settings.boostColorPeriod = 30.f - 29.f * (speed / 100.f);
+            save();
+        }
+    } else {
+        if (ColorWheel("##boostColorWheel", TakeTop(body, pickerH), color)) {
+            std::string h = ArenaHexFromColor(color);
+            if (!h.empty() && h.front() == '#') h.erase(0, 1);
+            settings.boostColor = h;
+            boostColorHex_ = h;
+            save();
+        }
+        SkipTop(body, m.md);
+        static constexpr unsigned int kBoostSwatches[] = {
+            0xFFFFFF, 0x00E5FF, 0x3B82F6, 0xA277FF, 0xEC4899,
+            0xEF4444, 0xF97316, 0xFACC15, 0x22C55E, 0x111827,
+        };
+        if (ColorSwatches("##boostColorSwatches", TakeTop(body, swatchH), color, kBoostSwatches, 10)) {
+            std::string h = ArenaHexFromColor(color);
+            if (!h.empty() && h.front() == '#') h.erase(0, 1);
+            settings.boostColor = h;
+            boostColorHex_ = h;
+            save();
+        }
+        SkipTop(body, m.md);
+        ImRect hexRow = TakeTop(body, hexRowH);
+        const float chipSz = std::round(24.f * scale);
+        const ImRect chipBox = LeftCenter(hexRow, ImVec2(chipSz, chipSz));
+        draw::Rect(dl, chipBox,
+                   ImGui::ColorConvertFloat4ToU32(ImVec4(color[0], color[1], color[2], 1.f)),
+                   std::round(5.f * scale));
+        draw::RectOutline(dl, chipBox, c.borderStrong, std::round(5.f * scale));
+        const float hexLabelW = std::round(38.f * scale);
+        draw::TextIn(dl, type::Role::Caption,
+                     ImRect(chipBox.Max.x + m.md, hexRow.Min.y, chipBox.Max.x + m.md + hexLabelW, hexRow.Max.y),
+                     c.textSecondary, "HEX");
+        TextFieldOptions hexOpt;
+        hexOpt.placeholder = "RRGGBB";
+        hexOpt.maxLength = 6;
+        const float fieldX = chipBox.Max.x + m.md + hexLabelW;
+        const ImRect fieldBox(fieldX, hexRow.Min.y, std::min(fieldX + 148.f * scale, hexRow.Max.x), hexRow.Max.y);
+        if (TextField("##boostColorHex", fieldBox, boostColorHex_, hexOpt)) {
+            float parsed[3]{};
+            if (ParseArenaHex(boostColorHex_, parsed)) {
+                std::string h = ArenaHexFromColor(parsed);
+                if (!h.empty() && h.front() == '#') h.erase(0, 1);
+                settings.boostColor = h;
+                save();
+            }
+        }
+    }
+
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
 }
 
 }  // namespace rs::ui

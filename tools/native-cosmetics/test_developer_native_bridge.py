@@ -20,7 +20,7 @@ class Decoder:
     def integer(self):return struct.unpack('<i',self.read(4,8))[0]
     def expr(self):
         op=self.read(1)[0]
-        if op==0x5e:return self.expr()
+        if op in (0x5e,0x2d):return self.expr()
         if op in (0x19,0x12):
             self.read(1);obj=self.expr();self.read(2);self.read(4,8);self.read(1)
             return ('context',obj,self.expr())
@@ -33,6 +33,8 @@ class Decoder:
             return ('literal',result)
         if op==0x1d:return ('literal',struct.unpack('<i',self.read(4))[0])
         if op in (0x2a,0x0b):return ('literal',None)
+        if op in (0x27,0x28):return ('literal',op==0x27)
+        if op==0x17:return ('self',)
         if op==0x1c or op>=0x70:
             target=self.integer() if op==0x1c else op;args=[]
             while self.data[self.at]!=0x16:args.append(self.expr())
@@ -44,7 +46,7 @@ class Decoder:
             start=self.memory;op=self.data[self.at]
             if op==7:
                 self.read(1);target=struct.unpack('<H',self.read(2))[0];node=('branch',target,self.expr())
-            elif op==0x0f:
+            elif op in (0x0f,0x14):
                 self.read(1);left=self.expr();node=('assign',left,self.expr())
             elif op==4:self.read(1);node=('return',self.expr())
             elif op==0x4c:self.read(1);node=('return',('literal',None))

@@ -16,7 +16,7 @@ class Settings(unittest.TestCase):
         self.assertFalse(normalize({})['enabled'])
         self.assertEqual(normalize({'delay':99})['delay'],30)
         self.assertEqual(normalize({'delay':-1})['delay'],0)
-        self.assertEqual(wire({'enabled':True}),'1|1|freeplay|1.000|current|0|0')
+        self.assertEqual(wire({'enabled':True}),'1|1|freeplay|1.000|current|0|0|0')
     def test_invalid_settings(self):
         for config in [{'queue':'true'},{'action':'arbitrary'},
                        {'delay':float('nan')},{'delay':True},{'enabled':1}]:

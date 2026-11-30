@@ -9,7 +9,14 @@ inline constexpr float MaxUnderglowBrightness = 200.0f;
 struct NativeUnderglowSettings {
     bool enabled = false;
     float brightness = 100.0f;
+    std::string color = "A277FF";
     float camberDegrees = 0.0f;
+    float camberRearDegrees = 0.0f;
+    bool camberLinkAxles = true;
+    float wheelSize = 100.0f;
+    float wheelWidth = 100.0f;
+    float wheelOffset = 0.0f;
+    float wheelToe = 0.0f;
     bool camberEnabled = false;
     bool camberAllCars = false;
     std::string camberBody = "Body_Octane_SF.upk";

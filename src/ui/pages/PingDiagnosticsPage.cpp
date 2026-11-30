@@ -113,92 +113,101 @@ void PingDiagnosticsPage::PollPingStatus() {
     }
 }
 void PingDiagnosticsPage::Draw(const ImRect& content, PageContext& context) {
-
+    (void)context;
     PollPingStatus();
     const auto& m = theme::M(); const auto& c = theme::C(); const float scale = theme::Active().scale();
     ImGui::SetCursorScreenPos(content.Min);
     if (!BeginScrollArea("##pingDiagnostic", content.GetSize())) { EndScrollArea(); return; }
-    ImRect area = PageColumn(content.GetWidth(), std::round(720.0f * scale));
+    ImRect area = MiscToolColumn(content.GetWidth());
     auto* dl = ImGui::GetWindowDrawList();
 
-    const float settingsHeight = std::round(430.0f * scale);
-    ImRect settingsPanel = TakeTop(area, settingsHeight); Surface(settingsPanel);
-    ImRect settings = Inset(settingsPanel, m.x3l, m.xxl);
-    draw::TextIn(dl, type::Role::SectionTitle,
-                 TakeTop(settings, type::LineHeight(type::Role::SectionTitle)), c.textPrimary,
-                 "Ping Spoof", draw::Align::Left);
-    SkipTop(settings, m.xs);
-    draw::TextWrapped(dl, type::Role::Secondary, settings.Min, settings.GetWidth(), c.textSecondary,
-                      "Changes the ping reported to other players. Your local ping stays unchanged. Restart through RocketSwap after changes.");
-    SkipTop(settings, draw::TextWrappedHeight(type::Role::Secondary, settings.GetWidth(),
-            "Changes the ping reported to other players. Your local ping stays unchanged. Restart through RocketSwap after changes.") + m.lg);
+    const float headerH = std::round(44.0f * scale);
+    const float labelHeight = type::LineHeight(type::Role::Caption);
+    const float inputBlockH = labelHeight + m.xs + SearchFieldHeight();
+    const float statusH = std::round(44.0f * scale);
+    const float noteH = type::LineHeight(type::Role::Caption);
+    const float settingsHeight = m.lg * 2.0f + headerH + m.md + inputBlockH + m.sm + noteH + m.md + statusH;
+    ImRect settingsPanel = TakeTop(area, settingsHeight);
+    Surface(settingsPanel);
+    ImRect settings = Inset(settingsPanel, m.xl, m.lg);
 
-    ImRect toggleRow = TakeTop(settings, ButtonHeight(ButtonSize::Medium));
-    draw::TextIn(dl, type::Role::Label, toggleRow, c.textPrimary,
-                 pingEnabled_ ? "Ping spoof is On" : "Ping spoof is Off", draw::Align::Left);
-    bool desiredEnabled = pingEnabled_;
-    const bool toggled = Toggle("##pingEnabled", toggleRow, desiredEnabled);
-    SkipTop(settings, m.lg);
-    ImRect modes = TakeTop(settings, ButtonHeight(ButtonSize::Medium));
-    const float modeWidth = (modes.GetWidth() - m.md) * 0.5f;
+    // Unified header bar: Enable toggle on left, Fixed / Range mode buttons on right
+    ImRect header = TakeTop(settings, headerH);
     bool edited = false;
-    for (int mode = 0; mode < 2; ++mode) {
-        ImRect rect = TakeLeft(modes, modeWidth); modes.Min.x += m.md;
-        ButtonOptions options;
-        options.variant = pingMode_ == mode ? ButtonVariant::Primary : ButtonVariant::Secondary;
-        const char* label = mode == 0 ? (pingMode_ == 0 ? "Fixed ping - selected" : "Fixed ping")
-                                     : (pingMode_ == 1 ? "Random range - selected" : "Random range");
-        if (Button(mode == 0 ? "##fixedMode" : "##randomMode", rect, label, options)) {
-            pingMode_ = mode; edited = true;
-        }
-    }
-    SkipTop(settings, m.xl);
+    ButtonOptions rangeOpt;
+    rangeOpt.size = ButtonSize::Small;
+    rangeOpt.variant = pingMode_ == 1 ? ButtonVariant::Primary : ButtonVariant::Secondary;
+    ButtonOptions fixedOpt;
+    fixedOpt.size = ButtonSize::Small;
+    fixedOpt.variant = pingMode_ == 0 ? ButtonVariant::Primary : ButtonVariant::Secondary;
+    const float rangeW = ButtonWidth("Random range", rangeOpt);
+    const float fixedW = ButtonWidth("Fixed ping", fixedOpt);
+    const float btnH = ButtonHeight(ButtonSize::Small);
+    const ImRect rangeBox = RightCenter(header, ImVec2(rangeW, btnH));
+    const ImRect fixedBox(rangeBox.Min.x - m.xs - fixedW, rangeBox.Min.y,
+                          rangeBox.Min.x - m.xs, rangeBox.Max.y);
+    if (Button("##fixedMode", fixedBox, "Fixed ping", fixedOpt)) { pingMode_ = 0; edited = true; }
+    if (Button("##randomMode", rangeBox, "Random range", rangeOpt)) { pingMode_ = 1; edited = true; }
+    header.Max.x = fixedBox.Min.x - m.lg;
+
+    bool desiredEnabled = pingEnabled_;
+    const ImRect toggleBox = LeftCenter(header, ToggleSize());
+    const bool toggled = Toggle("##pingEnabled", toggleBox, desiredEnabled);
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 ImRect(toggleBox.Max.x + m.sm, header.Min.y, header.Max.x, header.Max.y),
+                 c.textPrimary, "Enable");
+
+    SkipTop(settings, m.sm);
+    RowDivider(settings, 0.f);
+    SkipTop(settings, m.sm);
+
     TextFieldOptions pingField; pingField.placeholder = "0 - 999"; pingField.maxLength = 3;
-    const float labelHeight = type::LineHeight(type::Role::Label);
-    ImRect inputs = TakeTop(settings, labelHeight + m.sm + SearchFieldHeight());
+    ImRect inputs = TakeTop(settings, inputBlockH);
     auto input = [&](const char* id, ImRect bounds, const char* label, std::string& text, int& value) {
-        draw::TextIn(dl, type::Role::Label, TakeTop(bounds, labelHeight), c.textSecondary, label, draw::Align::Left);
-        SkipTop(bounds, m.sm);
+        draw::TextIn(dl, type::Role::Caption, TakeTop(bounds, labelHeight), c.textSecondary, label, draw::Align::Left);
+        SkipTop(bounds, m.xs);
         if (TextField(id, TakeTop(bounds, SearchFieldHeight()), text, pingField)) {
             const int parsed = ParsePing(text);
             if (parsed >= 0) value = parsed;
             edited = true;
         }
     };
-    if (pingMode_ == 0) input("##fixedPing", inputs, "Reported ping (ms)", fixedText_, fixedPing_);
-    else {
-        const float half = (inputs.GetWidth() - m.lg) * 0.5f;
-        ImRect left = TakeLeft(inputs, half); inputs.Min.x += m.lg;
+    if (pingMode_ == 0) {
+        input("##fixedPing", inputs, "Reported ping (ms)", fixedText_, fixedPing_);
+    } else {
+        const float half = (inputs.GetWidth() - m.md) * 0.5f;
+        ImRect left = TakeLeft(inputs, half); inputs.Min.x += m.md;
         input("##minimumPing", left, "Minimum (ms)", minimumText_, minimumPing_);
         input("##maximumPing", inputs, "Maximum (ms)", maximumText_, maximumPing_);
     }
     SkipTop(settings, m.sm);
-    draw::TextIn(dl, type::Role::Secondary, TakeTop(settings, type::LineHeight(type::Role::Secondary)),
-        c.textTertiary, pingMode_ == 0 ? "Choose a value from 0 to 999 ms." : "A new value is chosen within this range for each report.", draw::Align::Left);
-    SkipTop(settings, m.lg);
+    draw::TextIn(dl, type::Role::Caption, TakeTop(settings, noteH), c.textTertiary,
+                 pingMode_ == 0
+                     ? "Changes the ping reported to other players (0-999 ms). Restart through RocketSwap to apply."
+                     : "Picks a value within this range for each report (0-999 ms). Restart through RocketSwap to apply.");
     if (toggled || edited) {
         const bool valid = pingMode_ == 0 ? ParsePing(fixedText_) >= 0
             : ParsePing(minimumText_) >= 0 && ParsePing(maximumText_) >= 0 && minimumPing_ <= maximumPing_;
-        if (!valid && !(toggled && !desiredEnabled)) pingStatus_ = "Invalid value. Last saved settings remain active; enter 0-999 ms.";
-
-        else if (SavePingSettings(desiredEnabled)) {
+        if (!valid && !(toggled && !desiredEnabled))
+            pingStatus_ = "Invalid value. Last saved settings remain active; enter 0-999 ms.";
+        else if (SavePingSettings(desiredEnabled))
             pingStatus_ = "Saved. Restart Rocket League to apply.";
-        }
-        else pingStatus_ = "Could not save the settings. The previous applied state remains in effect.";
+        else
+            pingStatus_ = "Could not save the settings. The previous applied state remains in effect.";
     }
-    SkipTop(settings, m.lg);
-    ImRect pingState = TakeTop(settings, std::round(58.0f * scale)); Surface(pingState, SurfaceLevel::Inset, m.radiusMd);
-    ImRect stateBody = Inset(pingState, m.lg, m.md);
+    SkipTop(settings, m.md);
+    ImRect pingState = TakeTop(settings, statusH);
+    Surface(pingState, SurfaceLevel::Inset, m.radiusMd);
+    ImRect stateBody = Inset(pingState, m.md, m.xs);
     const char* stateLabel = pingEnabled_ ? "ON" : "OFF";
-    const float radius = std::round(2.5f * scale);
+    const float radius = std::round(3.0f * scale);
     dl->AddCircleFilled(ImVec2(stateBody.Min.x + radius, std::round(stateBody.GetCenter().y)), radius,
                        pingEnabled_ ? c.accent : c.textTertiary);
     stateBody.Min.x += radius * 2.0f + m.sm;
-    const float labelWidth = std::ceil(draw::TextSize(type::Role::Secondary, stateLabel).x);
-    draw::TextIn(dl, type::Role::Secondary, TakeLeft(stateBody, labelWidth), c.textSecondary, stateLabel, draw::Align::Left);
-    stateBody.Min.x += m.lg;
-    // Both labels use the same font role, snapped bounds and optical centering.
-    draw::TextIn(dl, type::Role::Secondary, stateBody, c.textSecondary, pingStatus_.c_str(), draw::Align::Left);
+    const float labelWidth = std::ceil(draw::TextSize(type::Role::Caption, stateLabel).x);
+    draw::TextIn(dl, type::Role::Caption, TakeLeft(stateBody, labelWidth), c.textPrimary, stateLabel, draw::Align::Left);
+    stateBody.Min.x += m.md;
+    draw::TextIn(dl, type::Role::Caption, stateBody, c.textSecondary, pingStatus_.c_str(), draw::Align::Left);
 
     ReserveTo(area.Min.y + PageBottomPadding()); EndScrollArea();
 }

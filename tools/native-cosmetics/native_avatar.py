@@ -46,7 +46,7 @@ SHELL_ORIGINALS = {
     UPDATED_SHELL: UPDATED_STOCK['GFxShell_SF.upk'],
     UPDATE60_SHELL: UPDATE60_STOCK['GFxShell_SF.upk'],
 }
-INSTANT_PACKAGES = {'GFxShell_SF.upk','Startup.upk'}
+INSTANT_PACKAGES = {'GFxShell_SF.upk'}
 # Extra verified stock revisions per package, registered by the feature modules
 # (underglow, ping) whose sessions can own those packages.
 VERIFIED_STOCK: dict[str, set[str]] = {}
@@ -95,13 +95,15 @@ def digest(path):
     return h.hexdigest()
 
 
-def atomic(path, data):
+def atomic(path, data, *, sync=True):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     stage = path.with_name(path.name + '.rs-avatar-' + uuid.uuid4().hex)
     try:
         with stage.open('wb') as stream:
-            stream.write(data); stream.flush(); os.fsync(stream.fileno())
+            stream.write(data)
+            if sync:
+                stream.flush(); os.fsync(stream.fileno())
         os.replace(stage, path)
     finally:
         stage.unlink(missing_ok=True)
@@ -259,6 +261,9 @@ def restore(state, token=None, game=None):
         import custom_cars
         custom_cars.restore(state, token)
         return
+    if records.get('kind') == 'matchMap':
+        import match_map
+        return match_map.restore(state, token, game=game)
     if token is not None and records.get('token')!=token: return
     cooked=Path(records['cooked']).resolve()
     if cooked.name.lower()!='cookedpcconsole' or cooked.parent.name.lower()!='tagame':
@@ -327,6 +332,9 @@ def restore(state, token=None, game=None):
         raise RecoveryError(message,'recovery_check',name,current,session=session,
             recorded_original=record['original'][:12],recorded_before=record['before'][:12],recorded_applied=record['applied'][:12],
             unresolved=','.join(item[0] for item in unresolved))
+    for ename in records.get('ephemeral', ()):
+        if isinstance(ename, str) and ename.startswith('rs_lobby_') and ename.endswith('.upk') and '/' not in ename and '\\' not in ename:
+            (cooked / ename).unlink(missing_ok=True)
     journal.unlink()
     return retired
 
@@ -434,7 +442,7 @@ def prepare(args):
     from instant_suite import normalize as normalize_instant
     instant_path=state.parent/'Profiles/instant-suite.json'
     instant=normalize_instant(json.loads(instant_path.read_text('utf-8')) if instant_path.exists() else {})
-    if not instant['enabled']:instant=None
+    if not instant['enabled'] and not instant['autoGG']:instant=None
     if not picture and not developer and instant is None: return 'Native profile picture and Instant Suite are disabled.' 
     if developer:
         inbox=state.parent/'NativeInventory/session.json'
@@ -458,6 +466,14 @@ def prepare(args):
             closed()
             source=cooked/name;before=digest(source)
             if before in (UPDATED_STOCK.get(name), UPDATE60_STOCK.get(name)): expected = before
+            if name=='Startup.upk' and before!=expected:
+                try:
+                    nd=json.loads((state.parent/'CustomTextures/Backups/Custom Decals/_Active/no_decal_slot.json').read_text('utf-8'))
+                    if (nd.get('body')=='Startup.upk' and nd.get('patchedHash')==before and
+                            nd.get('originalHash') in (STOCK.get(name),UPDATED_STOCK.get(name),UPDATE60_STOCK.get(name))):
+                        expected=before
+                except Exception:
+                    pass
             original=source
             if name=='GFxShell_SF.upk' and before in SHELL_ORIGINALS:
                 expected = SHELL_ORIGINALS[before]
@@ -528,7 +544,7 @@ def failure_reason(error, args):
     stage = 'restore' if args.restore else 'import' if getattr(args, 'import_car', None) else 'prepare'
     session = ('inventory' if args.inventory else 'ping' if args.ping else 'underglow' if args.underglow else
                'wheel_trim' if args.wheel_trim else 'custom_cars' if args.custom_cars else
-               'appearance' if args.appearance else 'avatar')
+               'appearance' if args.appearance else 'match_map' if getattr(args, 'match_map', False) else 'avatar')
     parts = ['stage=' + stage, 'session=' + session, 'reason=' + type(error).__name__]
     if isinstance(error, OSError):
         if error.errno is not None: parts.append('errno=' + str(error.errno))
@@ -562,13 +578,18 @@ def main():
     parser.add_argument('--custom-cars',action='store_true')
     parser.add_argument('--wheel-trim',action='store_true')
     parser.add_argument('--appearance',action='store_true')
+    parser.add_argument('--match-map',action='store_true')
     parser.add_argument('--import-car',type=Path)
     parser.add_argument('--developer-titles',action='store_true')
+    parser.add_argument('--live-lobby',action='store_true')
     args=parser.parse_args()
     if args.underglow:
         import native_underglow
         STOCK.update(native_underglow.STOCK)
         STOCK.update(native_underglow.BODY_STOCK)
+        import lobby_menu
+        STOCK['MENU_Main_p.upk']=lobby_menu.STOCK
+        VERIFIED_STOCK.setdefault('MENU_Main_p.upk',set()).update(lobby_menu.SUPPORTED)
         for name,revisions in native_underglow.VERIFIED_STOCK.items():VERIFIED_STOCK.setdefault(name,set()).update(revisions)
     if args.ping:
         import native_ping
@@ -588,10 +609,13 @@ def main():
             message = 'Imported '+str(len(cars))+' custom car model(s).'
         elif args.restore:
             retired=restore_coordinated(args.state,game=args.game)
-            message='Original wheel materials restored.' if args.wheel_trim else 'Original car files restored.' if args.custom_cars else 'Original inventory files restored.' if args.inventory else 'Original ping files restored.' if args.ping else 'Original underglow files restored.' if args.underglow else 'Original profile pictures restored.'
+            message='Original match maps restored.' if args.match_map else 'Original wheel materials restored.' if args.wheel_trim else 'Original car files restored.' if args.custom_cars else 'Original inventory files restored.' if args.inventory else 'Original ping files restored.' if args.ping else 'Original underglow files restored.' if args.underglow else 'Original profile pictures restored.'
             if retired:
                 message+=(' The game folder from the earlier session no longer has '+', '.join(retired)+
                           ', so there was nothing to restore there. If the game looks wrong, verify its files in Epic or Steam.')
+        elif args.match_map:
+            import match_map
+            message=match_map.prepare(args)
         elif args.appearance:
             import appearance
             message=appearance.prepare(args)

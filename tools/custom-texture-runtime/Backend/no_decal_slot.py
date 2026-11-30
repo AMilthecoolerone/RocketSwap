@@ -98,11 +98,20 @@ def reserve_names(u, package, data, requested):
 
 def mesh_slots(runtime, package):
     bodies = [e for e in package.exports if package.export_class_name(e) == 'ProductAsset_Body_TA']
+    if len(bodies) > 1:
+        non_dev = [e for e in bodies if not package.resolve_name(e.object_name).lower().endswith('_dev')]
+        if non_dev:
+            bodies = non_dev
     if len(bodies) != 1:
         raise ValueError('This body needs a verified No Decal material mapping.')
     body = bodies[0]
     mesh_id = property_value(package, body, 'Mesh', runtime)
-    skin_slot = property_value(package, body, 'SkinMaterialIndex', runtime)
+    body_props, _ = runtime.property_map(package, body)
+    skin_slot = (
+        i32(package.object_data(body), body_props['SkinMaterialIndex'].value_offset)
+        if 'SkinMaterialIndex' in body_props
+        else 0
+    )
     if mesh_id <= 0:
         raise ValueError('This body has an external mesh; No Decal isolation is unavailable.')
     mesh = package.exports[mesh_id-1]
@@ -120,6 +129,23 @@ def mesh_slots(runtime, package):
     if len(candidates) != 1:
         raise ValueError('This mesh has ambiguous material slots; no template was guessed.')
     at, refs = candidates[0]
+    if 'SkinMaterialIndex' not in body_props:
+        # When SkinMaterialIndex is omitted (UE3 default 0), confirm slot 0 has
+        # diffuse+blankskin textures; otherwise find the unique matching slot.
+        def _has_body_skin(ref):
+            mic_exp = package.exports[ref-1]
+            mic_raw = package.object_data(mic_exp)
+            rlist, _ = tagged_refs(package, mic_raw, 4, len(mic_raw))
+            names = [
+                package.resolve_name(package.exports[i32(mic_raw, p)-1].object_name).lower()
+                for p in rlist
+                if i32(mic_raw, p) > 0 and package.export_class_name(package.exports[i32(mic_raw, p)-1]) == 'Texture2D'
+            ]
+            return any('blankskin' in n for n in names)
+        if not _has_body_skin(refs[skin_slot]):
+            matching = [i for i, ref in enumerate(refs) if _has_body_skin(ref)]
+            if len(matching) == 1:
+                skin_slot = matching[0]
     return body, mesh, at+4, list(refs), skin_slot
 
 
@@ -272,21 +298,178 @@ def resolve_shader_import(body, reference, shader, filename):
     return outer
 
 
+def _is_octane_body(config):
+    body_pkg = str(config.get('bodyPackage') or '').strip().lower()
+    return body_pkg == 'body_octane_sf.upk' or int(config.get('bodyId', -1)) == 23
+
+
+def _resolve_no_decal_artwork(config, stage):
+    from PIL import Image
+    fields = config.get('decalFields') or {}
+    canonical = {re.sub('[^a-z0-9]', '', k.lower()): Path(v) for k, v in fields.items() if v}
+    diffuse = (
+        canonical.get('diffuse')
+        or canonical.get('bodydiffuse')
+        or canonical.get('basecolor')
+        or canonical.get('1diffuseskin')
+        or canonical.get('diffuseskin')
+        or canonical.get('skin')
+    )
+    if diffuse is None and config.get('diffusePath'):
+        candidate = Path(config['diffusePath'])
+        if candidate.is_file():
+            diffuse = candidate
+    chassis = (
+        canonical.get('chassisdiffuse')
+        or canonical.get('chassisbasecolor')
+        or canonical.get('chassis')
+    )
+    if not diffuse:
+        raise ValueError('The pack has no compatible body diffuse or skin artwork.')
+    # Flatten diffuse artwork to opaque RGB so MasterPaint_MAT displays solid
+    # custom artwork without alpha cutouts, and always pair it with a private
+    # neutral black BlankSkin mask (RGBA 0,0,0,255).
+    with Image.open(diffuse) as img:
+        rgba = img.convert('RGBA')
+        opaque = Image.new('RGBA', rgba.size, (0, 0, 0, 255))
+        opaque.alpha_composite(rgba)
+        diffuse_out = stage / 'private-body-diffuse.png'
+        opaque.convert('RGB').save(diffuse_out)
+    mask = stage / 'private-neutral-mask.png'
+    Image.new('RGBA', (1, 1), (0, 0, 0, 255)).save(mask)
+    chassis_out = None
+    if chassis and chassis.is_file():
+        with Image.open(chassis) as img:
+            rgba = img.convert('RGBA')
+            opaque = Image.new('RGBA', rgba.size, (0, 0, 0, 255))
+            opaque.alpha_composite(rgba)
+            chassis_out = stage / 'private-chassis-diffuse.png'
+            opaque.convert('RGB').save(chassis_out)
+    return diffuse_out, mask, chassis_out
+
+
+def prepare_octane_stock(runtime, config, package, data, stage, texconv):
+    """Patch Octane's No Decal material (Body_Octane.MIC_Body_Octane) in Startup.upk.
+
+    Body_Octane_SF.upk imports its stock materials from Startup.upk instead of
+    exporting them locally. We clone Octane's diffuse/mask (and optional chassis)
+    textures into Startup.upk's free placeholder exports pointing to RSND_0000.tfc
+    and rebind MIC_Body_Octane (and OctaneChassis_MIC if chassis provided) in
+    place. All original textures remain untouched and restore() restores Startup.upk
+    bit-for-bit.
+    """
+    u = runtime.upk
+    diffuse, mask, chassis = _resolve_no_decal_artwork(config, stage)
+
+    def _find_export(path_lower):
+        matches = [
+            e for e in package.exports
+            if package.resolve_object_path(e.table_index + 1).lower() == path_lower
+            and package.export_class_name(e) == 'MaterialInstanceConstant'
+        ]
+        if len(matches) != 1:
+            raise ValueError('Octane No Decal material not found in Startup.upk: ' + path_lower)
+        return matches[0]
+
+    body_mic = _find_export('body_octane.mic_body_octane')
+    raw_mic = package.object_data(body_mic)
+    refs, _ = tagged_refs(package, raw_mic, 4, len(raw_mic))
+    texture_ids = set(
+        i32(raw_mic, at) for at in refs
+        if i32(raw_mic, at) > 0
+        and package.export_class_name(package.exports[i32(raw_mic, at) - 1]) == 'Texture2D'
+    )
+    targets = []
+    for label, image, tokens in [
+        ('Diffuse', diffuse, ('_d', '_diffuse', '_basecolor')),
+        ('Mask', mask, ('blankskin',)),
+    ]:
+        matches = [
+            idx for idx in texture_ids
+            if any(t in package.resolve_name(package.exports[idx - 1].object_name).lower() for t in tokens)
+            and (label == 'Mask' or not any(
+                t in package.resolve_name(package.exports[idx - 1].object_name).lower()
+                for t in ('normal', 'blankskin', 'curvature', 'detail', 'mask')
+            ))
+        ]
+        if len(matches) != 1:
+            raise ValueError('Octane default ' + label + ' is ambiguous.')
+        targets.append((matches[0], image, 'RSND_Body' + label, body_mic.table_index))
+
+    if chassis:
+        chassis_mic = _find_export('body_octane.octanechassis_mic')
+        raw_ch = package.object_data(chassis_mic)
+        ch_refs, _ = tagged_refs(package, raw_ch, 4, len(raw_ch))
+        ch_matches = []
+        for at in ch_refs:
+            texid = i32(raw_ch, at)
+            if 0 < texid <= len(package.exports) and package.export_class_name(package.exports[texid - 1]) == 'Texture2D':
+                tname = package.resolve_name(package.exports[texid - 1].object_name).lower()
+                if ('chassis' in tname or 'chasis' in tname) and tname.endswith('_d'):
+                    ch_matches.append(texid)
+        ch_matches = list(dict.fromkeys(ch_matches))
+        if len(ch_matches) == 1:
+            targets.append((ch_matches[0], chassis, 'RSND_ChassisDiffuse', chassis_mic.table_index))
+
+    cache_name = 'RSND_0000'
+    names = reserve_names(u, package, data, [cache_name] + [t[2] for t in targets])
+    free = [e.table_index for e in package.exports if u.ParsedPackage.is_placeholder_export(package, e)]
+    if len(free) < len(targets):
+        raise ValueError('Not enough empty export slots in Startup.upk for Octane No Decal.')
+    exports = [dataclasses.replace(e) for e in package.exports]
+    cache = bytearray()
+    replacements = {}
+    for old_id, image, name, mic_table_index in targets:
+        texture = runtime.parse_texture(package, package.resolve_name(package.exports[old_id - 1].object_name))
+        raw = bytearray(package.object_data(texture.export))
+        props, _ = runtime.property_map(package, texture.export)
+        struct.pack_into('<i', raw, props['TextureFileCacheName'].value_offset, names[cache_name])
+        for mip in texture.mips:
+            encoded = runtime.encode_texture_mip(image, mip.width, mip.height, texture.format_name, stage, texconv)
+            if mip.offset64 is not None:
+                payload = runtime.build_tfc_payload(encoded)
+                struct.pack_into('<Q', raw, mip.offset64_offset, len(cache))
+                struct.pack_into('<I', raw, mip.disk_size_offset, len(payload))
+                cache.extend(payload)
+            else:
+                raw[mip.data_offset:mip.data_offset + mip.disk_size] = encoded
+        index = free.pop(0)
+        new_id = index + 1
+        exports[index] = dataclasses.replace(
+            texture.export,
+            table_index=index,
+            object_name=plain_name(u, package, names[name]),
+            serial_offset=len(data),
+            serial_size=len(raw),
+        )
+        data.extend(raw)
+        replacements.setdefault(mic_table_index, {})[old_id] = new_id
+
+    modified_mics = set()
+    for mic_table_index, mapping in replacements.items():
+        original = package.exports[mic_table_index]
+        raw = clone_mic(runtime, package, original, mapping)
+        exports[mic_table_index] = dataclasses.replace(
+            original,
+            serial_offset=len(data),
+            serial_size=len(raw),
+        )
+        data.extend(raw)
+        modified_mics.add(mic_table_index)
+
+    new_table = b''.join(u.serialize_export_entry(e, package.summary) for e in exports)
+    old_table = b''.join(u.serialize_export_entry(e, package.summary) for e in package.exports)
+    if len(new_table) != len(old_table):
+        raise ValueError('Octane No Decal export table changed size.')
+    data[package.summary.export_offset:package.summary.export_offset + len(old_table)] = new_table
+    private = stage / (cache_name + '.tfc')
+    private.write_bytes(cache)
+    return [private], modified_mics
+
+
 def prepare_stock(runtime, config, package, source, provider, data, mesh, slots_at, slots, skin_slot, stage, keys, texconv):
     u = runtime.upk
-    fields = config['decalFields']
-    canonical = {re.sub('[^a-z0-9]','',k.lower()): Path(v) for k,v in fields.items()}
-    diffuse = canonical.get('diffuse') or canonical.get('bodydiffuse') or canonical.get('basecolor')
-    mask = canonical.get('skin') or canonical.get('1diffuseskin') or canonical.get('diffuseskin')
-    chassis = canonical.get('chassisdiffuse')
-    if not diffuse and not mask:
-        raise ValueError('The pack has no compatible body diffuse or paint mask.')
-    # A real diffuse pack uses a private neutral mask, never the canonical mask
-    # referenced by ProductAsset_Body_TA.SkinParameters.BodyMasks.
-    if diffuse:
-        from PIL import Image
-        mask = stage/'private-neutral-mask.png'
-        Image.new('RGBA',(1,1),(0,0,0,255)).save(mask)
+    diffuse, mask, chassis = _resolve_no_decal_artwork(config, stage)
     mic = package.exports[slots[skin_slot]-1]
     props,_ = runtime.property_map(package,mic)
     param = props.get('TextureParameterValues')
@@ -474,35 +657,94 @@ def prepare_shader(runtime,config,package,data,mesh,slots_at,skin_slot,stage,key
     return [output]+caches,None
 
 
+def _repair_reencrypted_package(u, source, rebuilt, provider):
+    """Preserve UE3's opaque encrypted-header alignment and prefix (last_block_size).
+
+    rl_upk_editor.build_reencrypted_package can shift the first compressed chunk
+    and rewrite last_block_size, which causes Rocket League's DecryptAESBlock to
+    reject the package at startup even though offline decoding succeeds.
+    """
+    orig_summary, orig_meta, orig_enc, orig_key = u.find_valid_key(source, provider)
+    new_summary, new_meta, new_enc, new_key = u.find_valid_key(rebuilt, provider)
+    orig_plain = bytearray(u.DecryptionProvider.decrypt_ecb(orig_key, orig_enc))
+    new_plain = bytearray(u.DecryptionProvider.decrypt_ecb(new_key, new_enc))
+    orig_chunks, orig_entry_size = u.parse_rl_compressed_chunks(
+        bytes(orig_plain),
+        orig_meta.compressed_chunks_offset,
+        package_size=source.stat().st_size,
+        expected_uncompressed_offset=orig_summary.depends_offset,
+        return_entry_size=True,
+    )
+    new_chunks, new_entry_size = u.parse_rl_compressed_chunks(
+        bytes(new_plain),
+        new_meta.compressed_chunks_offset,
+        package_size=rebuilt.stat().st_size,
+        expected_uncompressed_offset=new_summary.depends_offset,
+        return_entry_size=True,
+    )
+    if orig_entry_size != new_entry_size:
+        raise ValueError('Rebuilt package chunk table entry size changed unexpectedly.')
+    delta = new_chunks[0].compressed_offset - orig_chunks[0].compressed_offset
+    output = bytearray(rebuilt.read_bytes())
+    if delta:
+        if delta < 0 or delta > 64:
+            raise ValueError(f'Unexpected encrypted header alignment delta {delta}')
+        fixed = [
+            u.FCompressedChunk(c.uncompressed_offset, c.uncompressed_size, c.compressed_offset - delta, c.compressed_size)
+            for c in new_chunks
+        ]
+        table = u.serialize_rl_chunk_table(fixed, new_entry_size)
+        start = new_meta.compressed_chunks_offset
+        new_plain[start:start + len(table)] = table
+        encrypted = u.DecryptionProvider.encrypt_ecb(new_key, bytes(new_plain))
+        enc_start = new_summary.name_offset
+        output[enc_start:enc_start + len(new_enc)] = encrypted
+        del output[enc_start + len(new_enc):enc_start + len(new_enc) + delta]
+        offsets = u._find_summary_offsets(bytes(output))
+        u.patch_i32_le(output, offsets['total_header_size_offset'], orig_summary.total_header_size)
+    # Preserve the exact unencrypted prefix (including opaque last_block_size)
+    # for these in-place name/export edits.
+    for field in ('name_offset', 'depends_offset', 'name_count', 'import_count', 'export_count'):
+        if getattr(orig_summary, field) != getattr(new_summary, field):
+            raise ValueError('No Decal package changed its loader layout: ' + field)
+    output[:orig_summary.name_offset] = source.read_bytes()[:orig_summary.name_offset]
+    rebuilt.write_bytes(output)
+
+
 def prepare(runtime,config):
     cooked,backup,work,keys,texconv=runtime.common_paths(config)
     stage=work/'no-decal-slot';stage.mkdir(parents=True,exist_ok=True)
-    source=cooked/config['bodyPackage']
+    octane=_is_octane_body(config)
+    source=cooked/('Startup.upk' if octane else config['bodyPackage'])
     u=runtime.upk
     _,package,provider,_,encrypted=u.resolve_input_package(source,stage/'body-source',keys.parent)
     if not encrypted or provider is None:raise ValueError('Unsupported body package encryption.')
-    body,mesh,slots_at,slots,skin_slot=mesh_slots(runtime,package)
     data=bytearray(package.file_bytes)
-    if int(config.get('sourceSkinId',0))>0:
-        generated,preload=prepare_shader(runtime,config,package,data,mesh,slots_at,skin_slot,stage,keys,texconv)
+    if octane:
+        generated,modified_mics=prepare_octane_stock(runtime,config,package,data,stage,texconv)
+        preload=None
     else:
+        body,mesh,slots_at,slots,skin_slot=mesh_slots(runtime,package)
         generated,preload=prepare_stock(runtime,config,package,source,provider,data,mesh,slots_at,slots,skin_slot,stage,keys,texconv)
     output=stage/source.name;u.build_reencrypted_package(source,bytes(data),provider,output)
-    verify_installed_policy(runtime,source,output,int(config.get('sourceSkinId',0))>0)
+    _repair_reencrypted_package(u,source,output,provider)
+    verify_installed_policy(runtime,source,output,False)
     _,checked,*_=u.resolve_input_package(output,stage/'body-verified',keys.parent)
-    expected_flags = package.summary.package_flags
-    if int(config.get('sourceSkinId',0)) > 0:
-        expected_flags &= ~REQUIRE_IMPORTS_ALREADY_LOADED
-    if checked.summary.package_flags != expected_flags:
+    if checked.summary.package_flags != package.summary.package_flags:
         raise ValueError('The prepared body has an incorrect material loading policy.')
-    # The body asset's SkinParameters and every original texture/material stay
-    # unchanged. Other equipped decals inherit the unmodified template.
-    for index,old in enumerate(package.exports):
-        if old.serial_size and old.table_index!=mesh.table_index and package.object_data(old)!=checked.object_data(checked.exports[index]):
-            raise ValueError('An original body texture, material or skin template changed.')
-    old_mesh=bytearray(package.object_data(mesh));new_mesh=bytearray(checked.object_data(checked.exports[mesh.table_index]))
-    for slot in range(len(slots)):old_mesh[slots_at+4*slot:slots_at+4*slot+4]=new_mesh[slots_at+4*slot:slots_at+4*slot+4]
-    if old_mesh!=new_mesh:raise ValueError('Mesh data outside default material slots changed.')
+    if octane:
+        for index,old in enumerate(package.exports):
+            if old.serial_size and old.table_index not in modified_mics and package.object_data(old)!=checked.object_data(checked.exports[index]):
+                raise ValueError('An unrelated Startup.upk export changed during Octane No Decal preparation.')
+    else:
+        # The body asset's SkinParameters and every original texture/material stay
+        # unchanged. Other equipped decals inherit the unmodified template.
+        for index,old in enumerate(package.exports):
+            if old.serial_size and old.table_index!=mesh.table_index and package.object_data(old)!=checked.object_data(checked.exports[index]):
+                raise ValueError('An original body texture, material or skin template changed.')
+        old_mesh=bytearray(package.object_data(mesh));new_mesh=bytearray(checked.object_data(checked.exports[mesh.table_index]))
+        for slot in range(len(slots)):old_mesh[slots_at+4*slot:slots_at+4*slot+4]=new_mesh[slots_at+4*slot:slots_at+4*slot+4]
+        if old_mesh!=new_mesh:raise ValueError('Mesh data outside default material slots changed.')
     return output,generated,preload
 
 
@@ -559,23 +801,14 @@ def restore(runtime,config):
 
 def apply(runtime,config):
     if int(config.get('skinId',0))!=0:raise ValueError('The private No Decal route requires SkinID 0.')
-    if int(config.get('sourceSkinId',0))>0:
-        return runtime.result(False,'This decal needs a material that cannot safely load on No Decal yet. The custom decal was not installed.')
     cooked,backup,*_=runtime.common_paths(config)
     backup.mkdir(parents=True,exist_ok=True)
     record_path=backup/RECORD
     if record_path.exists():raise ValueError('Restore the previous No Decal material before applying.')
-    original=(cooked/config['bodyPackage']).read_bytes()
-    carrier_original=None
-    if int(config.get('sourceSkinId',0))>0:
-        carrier_original=(cooked/config['sourcePackage']).read_bytes()
+    target_pkg='Startup.upk' if _is_octane_body(config) else config['bodyPackage']
+    original=(cooked/target_pkg).read_bytes()
     output,generated,preload=prepare(runtime,config)
     carrier_output=None
-    if carrier_original is not None:
-        carrier_output=next((p for p in generated if p.name==config['sourcePackage']),None)
-        if carrier_output is None:raise ValueError('A registered shader carrier was not prepared.')
-        generated=[p for p in generated if p!=carrier_output]
-        if (cooked/carrier_output.name).read_bytes()!=carrier_original:raise ValueError('The shader carrier changed during preparation.')
     if any((cooked/p.name).exists() for p in generated):raise ValueError('Private No Decal files already exist; restore them before applying.')
     body=cooked/output.name;saved=backup/'no-decal-body-original.upk'
     if body.read_bytes()!=original:raise ValueError('The body package changed during preparation; no material was installed.')

@@ -86,7 +86,7 @@ app::DiagnosticContext DiagnosticContextAtError() {
     try { add(LoadInstantSuite().enabled, "instant_suite"); } catch (...) {}
     try { const auto glow = LoadNativeUnderglow(); add(glow.enabled, "underglow"); add(glow.camberEnabled, "wheel_camber"); } catch (...) {}
     try { add(LoadWheelTrim().enabled, "wheel_trim"); } catch (...) {}
-    try { const auto look = LoadAppearance(); add(look.headlightsEnabled, "headlights"); add(look.creditsEnabled, "credits"); } catch (...) {}
+    try { const auto look = LoadAppearance(); add(look.headlightsEnabled, "headlights"); add(look.creditsEnabled, "credits"); add(look.flipResetEnabled, "reset_indicator"); add(look.hideDemoSmoke, "hide_demo_smoke"); add(look.hideDemoBoomText, "hide_demo_boom"); } catch (...) {}
     try { add(LoadCustomCarSettings().enabled, "custom_cars"); } catch (...) {}
     try { add(HasItemSwaps(), "item_swaps"); } catch (...) {}
     context.emplace_back("features", features.empty() ? "none" : Join(features, ","));

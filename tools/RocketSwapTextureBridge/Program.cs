@@ -412,8 +412,11 @@ try
             materialJob["bodyPackage"] = DecalPatcher.ResolveDecalTargetUpk(target.BodyId, null)
                 ?? throw new InvalidDataException("The car body package is unavailable.");
             if (sourceSkinId > 0)
-                materialJob["sourcePackage"] = DecalPatcher.ResolveDecalTargetUpk(target.BodyId, sourceSkinId)
-                    ?? throw new InvalidDataException("The source shader package is unavailable.");
+            {
+                string? sourcePkg = DecalPatcher.ResolveDecalTargetUpk(target.BodyId, sourceSkinId);
+                if (!string.IsNullOrWhiteSpace(sourcePkg))
+                    materialJob["sourcePackage"] = sourcePkg;
+            }
             string inputs = Path.Combine(backup, "no-decal-inputs"); Directory.CreateDirectory(inputs);
             var exact = new JsonObject(); int number = 0;
             foreach (var field in entry.Fields) {

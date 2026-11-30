@@ -30,6 +30,7 @@ HASHES = {
     'HandleWebSocketConnect':'4c53f525655c54e68bccc20ce947add81a03b8dc4c95e4c6c3d6be2f2d91c15d',
     'Dispose':'3c3604d70d575ea805127cdabba94414c1d33f4922ff55b8193faa083a75c600',
     'SendPingMessage':'02956fc48f2ab8c3f5c6a7bf64e9b23ccaf6de5c180ffdce1f53a94dc97eed44',
+    'GetNickname':'bd8b970db6e4a34d22f247cd6f8a99b9a18c5cd300dd28d677b3ea893a41cfb1',
 }
 
 
@@ -118,6 +119,27 @@ def changes(p, capability):
     start.add(set_header(param,'PsyInventoryToken',capability))
     start.add(bytes_code(b'\x04')+value(http_send(param)))
     start.mark('stock');result[index]=prefix(r,start.finish(),(1,51))
+    # Return OnlinePlayer.PlayerName from LocalPlayer_X.GetNickname when non-empty
+    # so live lobby name changes propagate into ?Name= on server travel (server-sided)
+    # without dropping the active PsyNet party connection.
+    nick_idx=paths.get('LocalPlayer_X.GetNickname')
+    if nick_idx is not None:
+        nick_raw=p.object_data(p.exports[nick_idx-1])
+        if hashlib.sha256(nick_raw).hexdigest()==HASHES['GetNickname']:
+            online_player=ref(1,paths['LocalPlayer_X.OnlinePlayer'])
+            player_name=value(context(
+                online_player,
+                ref(1,paths['OnlinePlayer_X.PlayerName']),
+                paths['OnlinePlayer_X.PlayerName'],
+            ))
+            nick=Script()
+            nick.unless(native(0xce,online_player,bytes_code(b'\x2a')),'stock')
+            nick.unless(native(0xcc,player_name,text('')),'use_player_name')
+            nick.unless(bytes_code(b'\x28'),'stock')
+            nick.mark('use_player_name')
+            nick.add(bytes_code(b'\x04')+player_name)
+            nick.mark('stock')
+            result[nick_idx]=prefix(nick_raw,nick.finish(),(65,171))
     return result
 
 

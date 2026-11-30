@@ -7,6 +7,7 @@
 #include "backend/CarColors.h"
 #include "backend/GameClose.h"
 #include "backend/LaunchPreparation.h"
+#include "backend/MatchMap.h"
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -295,6 +296,8 @@ bool RevertRocketSwapGameMods(backend::ServiceHub hub, const std::filesystem::pa
     // Force local arena visual — pure file restore, fast.
     if (hub.workshop && hub.workshop->ArenaVisualActive(cooked))
         ok = hub.workshop->RestoreArenaVisuals(cooked) && ok;
+    const auto matchMap = backend::RestoreMatchMap(assets, std::filesystem::u8path(game.installPath));
+    if (!matchMap.first) { ok = false; ui::LogError("Match Map", matchMap.second); }
 
     wchar_t local[MAX_PATH]{};
     const bool haveLocal = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) != 0;
@@ -487,6 +490,11 @@ bool Application::Initialize() {
             ui::PushToast(ui::ToastTone::Info, "Preparing arena colors", "Please wait for preparation to finish before closing.");
             return false;
         }
+        if (gameExitCleanupTask_.valid() &&
+            gameExitCleanupTask_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            ui::PushToast(ui::ToastTone::Info, "Restoring session", "Please wait a moment while RocketSwap finishes restoring game files.");
+            return false;
+        }
         return true;
     };
 
@@ -502,63 +510,72 @@ bool Application::Initialize() {
 
 void Application::MonitorGameClose() {
     if (!backend_) return;
-    if (state_.launch.closeRequested && !state_.launch.closing &&
+    if (state_.launch.closeRequested && !state_.launch.closing && !gameExitCleanupTask_.valid() &&
         !backend::arenaColorsBusy.load() && !backend::carColorsBusy.load() && !backend::launchPreparing.load()) {
         state_.launch.closeRequested = false;
         state_.launch.closing = true;
         closeToast_ = ui::PushProgressToast("Closing Rocket League", "Waiting for the game to save and exit before restoring the session.");
-        gameCloseTask_ = std::async(std::launch::async, backend::RequestRocketLeagueClose);
+        const auto hub = backend_->hub();
+        const auto assets = std::filesystem::path(assetsDir_);
+        gameCloseTask_ = std::async(std::launch::async, [hub, assets]() -> GameCloseOutcome {
+            GameCloseOutcome out;
+            auto result = backend::RequestRocketLeagueClose();
+            out.restorationAttempted = result.first;
+            if (result.first) {
+                bool swapsOk = false;
+                result = backend::RestoreClosedGameSession([] { return ProcessRunning(L"RocketLeague.exe"); }, {
+                    {"Item/title proxy", [hub] {
+                        const bool ok = hub.titles->StopPreparedProxy();
+                        return std::make_pair(ok, ok ? std::string{} : hub.titles->LastError());
+                    }},
+                    {"Name proxy", [assets] {
+                        bool ok = RunHiddenCleanup(assets / L"tools/name-spoof/RocketSwap.NameSpoofBridge.exe", L"cleanup");
+                        DWORD enabled = 0, size = sizeof(enabled);
+                        const wchar_t* key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
+                        const LSTATUS enabledStatus = RegGetValueW(HKEY_CURRENT_USER, key, L"ProxyEnable", RRF_RT_REG_DWORD, nullptr, &enabled, &size);
+                        if (enabledStatus != ERROR_SUCCESS && enabledStatus != ERROR_FILE_NOT_FOUND) ok = false;
+                        wchar_t server[4096]{}; size = sizeof(server);
+                        const LSTATUS serverStatus = RegGetValueW(HKEY_CURRENT_USER, key, L"ProxyServer", RRF_RT_REG_SZ, nullptr, server, &size);
+                        if (serverStatus != ERROR_SUCCESS && serverStatus != ERROR_FILE_NOT_FOUND) ok = false;
+                        if (serverStatus == ERROR_SUCCESS && enabled &&
+                            (wcsstr(server, L"127.0.0.1:8866") || wcsstr(server, L"localhost:8866"))) ok = false;
+                        return std::make_pair(ok, ok ? std::string{} : "Proxy settings could not be restored. Retry Close; recovery files were retained.");
+                    }},
+                    {"Item swaps", [hub, &swapsOk] {
+                        swapsOk = hub.swaps->RestoreSessionFiles();
+                        return std::make_pair(swapsOk, swapsOk ? std::string{} : hub.swaps->LastError());
+                    }},
+                    {"Spawned inventory", [] { return backend::RestoreRuntimeSession(); }},
+                    {"Game visuals", [hub, assets] {
+                        const bool ok = RevertRocketSwapGameMods(hub, assets);
+                        return std::make_pair(ok, ok ? std::string{} : "Some visuals could not be restored. Check Console and retry Close; backups were retained.");
+                    }},
+                    {"Intro branding", [hub] {
+                        const bool ok = hub.launch->RestoreIntroBranding();
+                        return std::make_pair(ok, ok ? std::string{} : hub.launch->LastError());
+                    }},
+                    {"Menu advertisement", [hub] {
+                        const bool ok = hub.launch->RestoreMenuAdvertisement();
+                        return std::make_pair(ok, ok ? std::string{} : hub.launch->LastError());
+                    }}
+                });
+                out.swapsRestored = swapsOk;
+            }
+            out.ok = result.first;
+            out.message = std::move(result.second);
+            return out;
+        });
     }
     if (!state_.launch.closing || !gameCloseTask_.valid() ||
         gameCloseTask_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-    std::pair<bool, std::string> result;
-    try { result = gameCloseTask_.get(); }
-    catch (...) { result = {false, "Windows could not finish closing Rocket League. Retry Close."}; }
-    const bool restorationAttempted = result.first;
-    if (result.first) {
-        const auto hub = backend_->hub();
-        const auto assets = std::filesystem::path(assetsDir_);
-        result = backend::RestoreClosedGameSession([] { return ProcessRunning(L"RocketLeague.exe"); }, {
-            {"Item/title proxy", [hub] {
-                const bool ok = hub.titles->StopPreparedProxy();
-                return std::make_pair(ok, ok ? std::string{} : hub.titles->LastError());
-            }},
-            {"Name proxy", [assets] {
-                bool ok = RunHiddenCleanup(assets / L"tools/name-spoof/RocketSwap.NameSpoofBridge.exe", L"cleanup");
-                DWORD enabled = 0, size = sizeof(enabled);
-                const wchar_t* key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
-                const LSTATUS enabledStatus = RegGetValueW(HKEY_CURRENT_USER, key, L"ProxyEnable", RRF_RT_REG_DWORD, nullptr, &enabled, &size);
-                if (enabledStatus != ERROR_SUCCESS && enabledStatus != ERROR_FILE_NOT_FOUND) ok = false;
-                wchar_t server[4096]{}; size = sizeof(server);
-                const LSTATUS serverStatus = RegGetValueW(HKEY_CURRENT_USER, key, L"ProxyServer", RRF_RT_REG_SZ, nullptr, server, &size);
-                if (serverStatus != ERROR_SUCCESS && serverStatus != ERROR_FILE_NOT_FOUND) ok = false;
-                if (serverStatus == ERROR_SUCCESS && enabled &&
-                    (wcsstr(server, L"127.0.0.1:8866") || wcsstr(server, L"localhost:8866"))) ok = false;
-                return std::make_pair(ok, ok ? std::string{} : "Proxy settings could not be restored. Retry Close; recovery files were retained.");
-            }},
-            {"Item swaps", [this, hub] {
-                sessionSwapsRestored_ = hub.swaps->RestoreSessionFiles();
-                return std::make_pair(sessionSwapsRestored_, sessionSwapsRestored_ ? std::string{} : hub.swaps->LastError());
-            }},
-            {"Spawned inventory", [] { return backend::RestoreRuntimeSession(); }},
-            {"Game visuals", [hub, assets] {
-                const bool ok = RevertRocketSwapGameMods(hub, assets);
-                return std::make_pair(ok, ok ? std::string{} : "Some visuals could not be restored. Check Console and retry Close; backups were retained.");
-            }},
-            {"Intro branding", [hub] {
-                const bool ok = hub.launch->RestoreIntroBranding();
-                return std::make_pair(ok, ok ? std::string{} : hub.launch->LastError());
-            }},
-            {"Menu advertisement", [hub] {
-                const bool ok = hub.launch->RestoreMenuAdvertisement();
-                return std::make_pair(ok, ok ? std::string{} : hub.launch->LastError());
-            }}
-        });
-    }
+    GameCloseOutcome outcome;
+    try { outcome = gameCloseTask_.get(); }
+    catch (...) { outcome.ok = false; outcome.message = "Windows could not finish closing Rocket League. Retry Close."; }
+    if (outcome.restorationAttempted) sessionSwapsRestored_ = outcome.swapsRestored;
     backend_->hub().game->Refresh();
     // This close operation owns restoration, so the normal exit observer must
     // not run a second copy against the same backups in the next frame.
-    if (restorationAttempted && !backend_->hub().game->Status().running) {
+    if (outcome.restorationAttempted && !backend_->hub().game->Status().running) {
         gameStateKnown_ = true;
         gameWasRunning_ = false;
         backend::TickPlaytime(false);
@@ -566,17 +583,37 @@ void Application::MonitorGameClose() {
     ui::FinishProgressToast(closeToast_);
     closeToast_ = 0;
     state_.launch.closing = false;
-    if (result.first) {
+    if (outcome.ok) {
         ui::LogInfo("Close", "Rocket League exited and its local session was restored.");
         ui::PushToast(ui::ToastTone::Success, "Rocket League closed", "Restored local inventory, visuals and proxy settings.");
     } else {
-        ui::LogError("Close", result.second);
-        ui::PushToast(ui::ToastTone::Error, "Close incomplete", result.second);
+        ui::LogError("Close", outcome.message);
+        ui::PushToast(ui::ToastTone::Error, "Close incomplete", outcome.message);
     }
 }
 
 void Application::MonitorGameEvents() {
     MonitorGameClose();
+    if (gameExitCleanupTask_.valid()) {
+        if (gameExitCleanupTask_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            GameExitCleanupOutcome out;
+            try { out = gameExitCleanupTask_.get(); } catch (...) {}
+            if (!out.diagnostic.empty()) {
+                if (out.diagnostic.find("exited normally") != std::string::npos)
+                    ui::LogInfo("Rocket League", out.diagnostic);
+                else
+                    ui::LogError("Rocket League", out.diagnostic);
+            }
+            sessionSwapsRestored_ = out.swapsRestored;
+            if (!out.swapsRestored && !out.swapsError.empty())
+                ui::LogError("Item swaps", out.swapsError);
+            if (!out.runtimeRestored.first)
+                ui::LogError("Session cleanup", out.runtimeRestored.second);
+            if (!out.introOk && !out.introError.empty())
+                ui::LogError("Intro branding", out.introError);
+        }
+        return;
+    }
     if (state_.launch.closing) return;
     if (backend::arenaColorsBusy.load()) return;
     if (!backend_ || std::chrono::steady_clock::now() < nextGameCheck_) return;
@@ -603,26 +640,25 @@ void Application::MonitorGameEvents() {
         gameLogNotBefore_ = std::filesystem::file_time_type::clock::now() - std::chrono::seconds(5);
         ui::LogInfo("Rocket League", "Game process started. Waiting for the main menu.");
     } else {
-        const std::string diagnostic = RocketLeagueExitDiagnostic(false, gameLogNotBefore_);
-        if (diagnostic.find("exited normally") != std::string::npos)
-            ui::LogInfo("Rocket League", diagnostic);
-        else
-            ui::LogError("Rocket League", diagnostic);
-        // Put the verified originals back after every RS-launched session, but
-        // keep the independently persisted Equip Items selections. A later
-        // normal launch is stock; a later RS launch reapplies those selections.
-        sessionSwapsRestored_ = backend_->hub().swaps->RestoreSessionFiles();
-        if (!sessionSwapsRestored_)
-            ui::LogError("Item swaps", backend_->hub().swaps->LastError());
-        const auto restored = backend::RestoreRuntimeSession();
-        if (!restored.first) ui::LogError("Session cleanup", restored.second);
-        // RocketSwap is still open, so keep the selected team-color package
-        // active for another launch. It is restored during application shutdown.
-        RevertRocketSwapGameMods(backend_->hub(), std::filesystem::path(assetsDir_),
-                                 /*restoreArenaColors=*/false);
-        if (!backend_->hub().launch->RestoreIntroBranding())
-            ui::LogError("Intro branding", backend_->hub().launch->LastError());
-        backend_->hub().launch->RestoreMenuAdvertisement();
+        // Run post-exit file/helper restoration off the UI thread so closing
+        // Rocket League never freezes the RocketSwap window.
+        const auto hub = backend_->hub();
+        const auto assets = std::filesystem::path(assetsDir_);
+        const auto notBefore = gameLogNotBefore_;
+        gameExitCleanupTask_ = std::async(std::launch::async, [hub, assets, notBefore]() -> GameExitCleanupOutcome {
+            GameExitCleanupOutcome out;
+            out.diagnostic = RocketLeagueExitDiagnostic(false, notBefore);
+            out.swapsRestored = hub.swaps->RestoreSessionFiles();
+            if (!out.swapsRestored) out.swapsError = hub.swaps->LastError();
+            out.runtimeRestored = backend::RestoreRuntimeSession();
+            // RocketSwap is still open, so keep the selected team-color package
+            // active for another launch. It is restored during application shutdown.
+            RevertRocketSwapGameMods(hub, assets, /*restoreArenaColors=*/false);
+            out.introOk = hub.launch->RestoreIntroBranding();
+            if (!out.introOk) out.introError = hub.launch->LastError();
+            hub.launch->RestoreMenuAdvertisement();
+            return out;
+        });
     }
 }
 
@@ -750,6 +786,7 @@ int Application::Run() {
 
 void Application::Shutdown() {
     if (gameCloseTask_.valid()) gameCloseTask_.wait();
+    if (gameExitCleanupTask_.valid()) gameExitCleanupTask_.wait();
     quickChats_.reset();
     backend::SavePlaytime();
     // Retract the Discord Rich Presence (including the "Join the Discord" button)

@@ -51,7 +51,7 @@ Rewrite(accessibleUpdated, true, out var accessibilityRepeat);
 Check(accessibilityRepeat == 0, "Accessibility rewrite not idempotent");
 Console.WriteLine("PASS: colorblind preferences left untouched, disabled passthrough, idempotence.");
 
-var supported = new HashSet<string> { "MMBG_EuroDusk", "MMBG_AquaGrass", "MMBG_BeachNightGrass", "MMBG_Woods", "MMBG_TokyoArcade", "MMBG_FutureUtopia", "MMBG_Anniversary", "MMBG_Mall", "MMBG_Paris", "MMBG_FuturaNight" };
+var supported = new HashSet<string> { "MMBG_EuroDusk", "MMBG_AquaGrass", "MMBG_BeachNightGrass", "MMBG_Woods", "MMBG_TokyoArcade", "MMBG_FutureUtopia", "MMBG_Anniversary", "MMBG_Mall", "MMBG_Paris", "MMBG_FuturaNight", "MMBG_UtopiaSnow", "MMBG_ParkSnowy", "MMBG_FireAndIce", "MMBG_Oasis", "MMBG_Vida", "MMBG_TokyoHax", "MMBG_WoodsNight" };
 foreach (var arena in supported.Concat(new[] { "MMBG_Circuit", "MMBG_FireAndIce", "MMBG_Outlaw", "MMBG_ParkSnowy", "MMBG_TokyoHax", "MMBG_UtopiaLux", "MMBG_UtopiaSnow", "MMBG_WoodsNight", "unknown-map" })) {
     var lobby = JObject.Parse("{\"UIConfig\":{\"Class\":\"UIConfig_TA\",\"MainMenuBG\":\"MMBG_Default\",\"bShowAnthems\":true},\"Other\":[1,2]}");
     foreach (var enabled in new[] { true, false }) {
@@ -68,13 +68,13 @@ foreach (var arena in supported.Concat(new[] { "MMBG_Circuit", "MMBG_FireAndIce"
         Check((int)repeat[3] == 0, "Lobby rewrite not idempotent");
     }
 }
-Console.WriteLine("PASS: 10 connected lobby backgrounds, 8 disconnected legacy IDs rejected, invalid IDs, disabled passthrough and unrelated catalog preservation.");
+Console.WriteLine("PASS: 17 connected lobby backgrounds, 8 disconnected legacy IDs rejected, invalid IDs, disabled passthrough and unrelated catalog preservation.");
 foreach (var extra in new[] { false, true }) {
     var source = JObject.Parse("{\"UIConfig\":{\"MainMenuBG\":\"MMBG_FuturaNight\"}}");
     var config = configType.GetMethod("Parse")!.Invoke(null, new object[] {
         new JObject { ["MainMenuBackground"] = new JObject { ["Enabled"] = true, ["Extra"] = extra, ["ID"] = "MMBG_WoodsNight" } }.ToString()
     })!;
     object[] call = { source.ToString(), config, "", 0 }; rewrite.Invoke(null, call);
-    Check((string)JObject.Parse((string)call[2])["UIConfig"]!["MainMenuBG"]! == "MMBG_FuturaNight", "Removed experimental arena stays rejected");
+    Check((string)JObject.Parse((string)call[2])["UIConfig"]!["MainMenuBG"]! == "MMBG_WoodsNight", "Restored night arena applies with either legacy Extra flag");
 }
-Console.WriteLine("PASS: Removed testing arena rejected even in an older saved configuration.");
+Console.WriteLine("PASS: Restored night arena accepted with either Extra flag.");

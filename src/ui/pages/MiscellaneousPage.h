@@ -9,7 +9,7 @@
 #include "ui/pages/QuickChatPage.h"
 #include "ui/pages/CustomCarsPage.h"
 #include "ui/pages/WheelTrimPage.h"
-#include "backend/MenuCustomization.h"
+#include "backend/MatchMap.h"
 
 namespace rs::ui {
 
@@ -24,9 +24,15 @@ protected:
     void DrawPerformance(const ImRect& content, PageContext& context);
     void DrawLobby(const ImRect& content, PageContext& context);
     void DrawAppearance(const ImRect& content, PageContext& context);
+    void DrawResetIndicator(const ImRect& content, PageContext& context);
+    void DrawDemoSmoke(const ImRect& content, PageContext& context);
+    void DrawInviteById(const ImRect& content, PageContext& context);
+    void DrawAutoGG(const ImRect& content, PageContext& context);
+    void DrawCarTrim(const ImRect& content, PageContext& context);
+    void DrawBoostColors(const ImRect& content, PageContext& context);
     void DrawInstantSuite(const ImRect& content, PageContext& context);
     void DrawWheelCamber(const ImRect& content, PageContext& context);
-    void DrawUnderglow(const ImRect& content, PageContext& context);
+    void DrawMatchMap(const ImRect& content, PageContext& context);
     void DrawInputOverlay(const ImRect& content, PageContext& context);
     CarColorsPage carColors_;
     PingDiagnosticsPage pingDiagnostics_;
@@ -34,15 +40,26 @@ protected:
     QuickChatPage quickChats_;
     CustomCarsPage customCars_;
     WheelTrimPage wheelTrim_;
-    std::future<std::pair<bool, std::string>> menuTask_;
-    int menuTaskMode_ = 0;
+    bool showUnavailableLobbyMaps_ = false;
     int selectedTab_ = 0;
     std::vector<std::pair<std::string, std::string>> camberBodies_;
+    std::vector<backend::MatchMapOption> matchMaps_;
+    std::string matchMapSearch_;
+    std::string matchMapScannedRoot_;
+    std::string lobbySearch_;
+    std::string headlightHex_;
+    std::string flipResetHex_;
+    std::string carTrimHex_;
+    std::string boostColorHex_;
     bool arenaColorsLoaded_ = false;
     std::string arenaBlueHex_;
     std::string arenaOrangeHex_;
     backend::ArenaThemeConfig arenaDisplayConfig_;
     std::future<std::pair<bool, std::string>> arenaColorTask_;
+    std::string inviteInput_;
+    std::string inviteNameInput_;
+    std::vector<std::pair<std::string, std::string>> savedInvites_;
+    bool savedInvitesLoaded_ = false;
     int overlayMode_ = 0;  // 0 Xbox, 1 PS4, 2 PS5, 3 Keyboard+Mouse
 };
 

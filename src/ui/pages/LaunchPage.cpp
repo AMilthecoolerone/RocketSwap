@@ -9,6 +9,7 @@
 #include "backend/CarColors.h"
 #include "backend/NativeUnderglow.h"
 #include "backend/CustomCars.h"
+#include "backend/MatchMap.h"
 #include "backend/WheelTrim.h"
 #include "backend/Appearance.h"
 #include <cmath>
@@ -225,20 +226,30 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
 
         // --- launch command ------------------------------------------------
         {
-            const bool stacked=width<700.f*scale;
-            ImRect hero = TakeTop(area, std::round((stacked?190.f:122.f) * scale));
+            const bool stacked = width < 700.0f * scale;
+            const float actionHeight = ButtonHeight(ButtonSize::Medium);
+            const float actionWidth = std::min(width - m.x3l * 2.0f, std::round(286.0f * scale));
+            const float copyWidth = width - m.x3l * 2.0f - (stacked ? 0.0f : actionWidth + m.x4l);
+            const std::string detail = detected && selected != platforms.end()
+                ? "RocketSwap will prepare your equipped items and local visual setup before handing the game to " +
+                      std::string(backend::PlatformLabel(s.platform)) + "."
+                : "Select a detected launcher below or confirm your Rocket League location in Settings.";
+            const float copyHeight = type::LineHeight(type::Role::PageTitle) + m.sm +
+                draw::TextWrappedHeight(type::Role::Body, copyWidth, detail.c_str());
+            const float bodyHeight = stacked ? copyHeight + m.xl + actionHeight :
+                std::max(copyHeight, actionHeight);
+            const ImRect hero = TakeTop(area, std::ceil(bodyHeight + m.x3l * 2.0f));
             ImDrawList* dl = ImGui::GetWindowDrawList();
-            Surface(hero, SurfaceLevel::Raised, m.radiusXl);
-            const ImRect inner = Inset(hero, m.x3l, m.xl);
-            const float actionWidth = std::round(286.0f * scale);
-            const ImRect action(stacked?inner.Min.x:inner.Max.x-actionWidth,
-                                stacked?inner.Max.y-36.f*scale:inner.Min.y,
-                                inner.Max.x,inner.Max.y);
-            const ImRect actionIn = action;
-            ImRect closeBox(actionIn.Max.x - 86.0f * scale, actionIn.GetCenter().y - 18.0f * scale, actionIn.Max.x, actionIn.GetCenter().y + 18.0f * scale);
+            draw::Panel(dl, hero, c.surfaceRaised, c.border, m.radiusXl);
+            const ImRect inner = Inset(hero, m.x3l);
+            ImRect action = stacked ? LeftCenter(inner, ImVec2(actionWidth, actionHeight)) :
+                RightCenter(inner, ImVec2(actionWidth, actionHeight));
+            if (stacked) action = Offset(action, 0.0f, inner.Max.y - action.Max.y);
             ButtonOptions close; close.variant = ButtonVariant::Danger;
             close.disabled = launching_ || backend::launchPreparing.load() || s.closing || s.closeRequested || backend::carColorsBusy.load();
-            if (Button("##closeRocketLeague", closeBox, s.closing || s.closeRequested ? "Closing..." : "Close", close)) {
+            const char* closeLabel = s.closing || s.closeRequested ? "Closing..." : "Close";
+            const ImRect closeBox = TakeRight(action, std::max(86.0f * scale, ButtonWidth(closeLabel, close)));
+            if (Button("##closeRocketLeague", closeBox, closeLabel, close)) {
                 s.closeRequested = true;
                 launchLockedUntil_ = {};
             }
@@ -252,11 +263,8 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
             const char* launchLabel = game.running ? app::Tr("Running") :
                 launching_ ? app::Tr("Preparing launch...") : launchLocked ? app::Tr("Starting...") :
                 app::Tr("Launch game");
-            const float launchHeight = ButtonHeight(launch.size);
-            if (Button("##launchGame",
-                       ImRect(actionIn.Min.x, actionIn.GetCenter().y - launchHeight * 0.5f,
-                              closeBox.Min.x - m.sm, actionIn.GetCenter().y + launchHeight * 0.5f),
-                       launchLabel, launch)) {
+            action.Max.x -= m.sm;
+            if (Button("##launchGame", action, launchLabel, launch)) {
                 ClearConsole();
                 LogInfo("Launch", std::string("Preparing Rocket League through ") +
                                   backend::PlatformLabel(s.platform) + ".");
@@ -299,6 +307,8 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                                 return std::make_pair(false, swaps->LastError());
                             const auto recoveredCars = backend::RestoreCustomCars(assets);
                             if (!recoveredCars.first) return recoveredCars;
+                            const auto recoveredMatchMap = backend::RestoreMatchMap(assets, std::filesystem::u8path(*gameRoot));
+                            if (!recoveredMatchMap.first) return recoveredMatchMap;
                             const auto previousAppearance = backend::RestoreAppearance(assets);
                             if (!previousAppearance.first) return previousAppearance;
                             const auto previousTrim = backend::RestoreWheelTrim(assets);
@@ -329,6 +339,8 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                             if (!appearance.first) return appearance;
                             const auto customCars = backend::PrepareCustomCars(std::filesystem::u8path(*gameRoot), assets);
                             if (!customCars.first) return customCars;
+                            const auto matchMap = backend::PrepareMatchMap(std::filesystem::u8path(*gameRoot), assets);
+                            if (!matchMap.first) return matchMap;
                             if (!swaps->ApplyEquipped()) return std::make_pair(false,
                                 std::string("Items and titles could not be prepared: ") + swaps->LastError());
                             auto session = backend::PrepareRuntimeSession();
@@ -349,6 +361,9 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                                 LogError("Launch","Some changes could not be restored. Use Restore before trying again. [RS-L04]");
                             const auto customCars = backend::RestoreCustomCars(assets);
                             if (!customCars.first) LogError("Custom Cars", customCars.second);
+                            const auto matchMap = backend::RestoreMatchMap(assets,
+                                gameRoot->empty() ? std::filesystem::path{} : std::filesystem::u8path(*gameRoot));
+                            if (!matchMap.first) LogError("Match Map", matchMap.second);
                             const auto appearance = backend::RestoreAppearance(assets);
                             if (!appearance.first) LogError("Appearance",appearance.second);
                             const auto wheelTrim = backend::RestoreWheelTrim(assets);
@@ -373,17 +388,12 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                 });
             }
 
-            ImRect copy(inner.Min.x, inner.Min.y, stacked?inner.Max.x:action.Min.x-m.x4l, stacked?action.Min.y-m.lg:inner.Max.y);
-            const float copyHeight = type::LineHeight(type::Role::Display) + m.sm +
-                type::LineHeight(type::Role::Body);
-            if(!stacked)copy.Min.y = std::round(inner.GetCenter().y - copyHeight * 0.5f);
-            draw::Text(dl, type::Role::Display, copy.Min, c.textPrimary,
-                       backend::PlatformLabel(s.platform));
-            copy.Min.y += type::LineHeight(type::Role::Display) + m.sm;
-            const std::string detail = detected && selected != platforms.end()
-                ? "RocketSwap will prepare your equipped items and local visual setup before handing the game to " +
-                      std::string(backend::PlatformLabel(s.platform)) + "."
-                : "Select a detected launcher below or confirm your Rocket League location in Settings.";
+            ImRect copy = LeftCenter(inner, ImVec2(copyWidth, copyHeight));
+            if (stacked) copy = Offset(copy, 0.0f, inner.Min.y - copy.Min.y);
+            draw::TextIn(dl, type::Role::PageTitle,
+                         TakeTop(copy, type::LineHeight(type::Role::PageTitle)), c.textPrimary,
+                         backend::PlatformLabel(s.platform));
+            SkipTop(copy, m.sm);
             draw::TextWrapped(dl, type::Role::Body, copy.Min, copy.GetWidth(),
                               c.textSecondary, detail.c_str());
         }
@@ -396,7 +406,7 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                 TakeTop(area, SectionHeadingHeight("Launch platform", nullptr, width) + m.md);
             SectionHeading(heading, "Launch platform", nullptr);
             const GridSpec grid =
-                ComputeGrid(width, std::round(260.0f * scale), m.lg, 1, 3);
+                ComputeGrid(width, std::round(210.0f * scale), m.lg, 1, 3);
             const float cardHeight = std::round(84.0f * scale);
             for (size_t i = 0; i < platforms.size(); ++i) {
                 const int column = static_cast<int>(i) % grid.columns;

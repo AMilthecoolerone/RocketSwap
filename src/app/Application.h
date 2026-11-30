@@ -59,8 +59,23 @@ private:
     std::filesystem::file_time_type gameLogNotBefore_ = std::filesystem::file_time_type::min();
     bool sessionSwapsRestored_ = false;
     std::chrono::steady_clock::time_point nextGameCheck_{};
+    struct GameCloseOutcome {
+        bool ok = false;
+        bool restorationAttempted = false;
+        bool swapsRestored = false;
+        std::string message;
+    };
+    struct GameExitCleanupOutcome {
+        std::string diagnostic;
+        bool swapsRestored = true;
+        std::string swapsError;
+        std::pair<bool, std::string> runtimeRestored{true, {}};
+        bool introOk = true;
+        std::string introError;
+    };
     std::future<UpdateCheckResult> updateCheck_;
-    std::future<std::pair<bool, std::string>> gameCloseTask_;
+    std::future<GameCloseOutcome> gameCloseTask_;
+    std::future<GameExitCleanupOutcome> gameExitCleanupTask_;
     unsigned int closeToast_ = 0;
     bool updateCheckHandled_ = false;
 

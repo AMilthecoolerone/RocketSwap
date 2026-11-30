@@ -8,7 +8,7 @@ import struct
 def normalize_camber(value=0.0):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError('Wheel camber must be a finite number of degrees')
-    return min(45.0, max(0.0, float(value)))
+    return min(60.0, max(-60.0, float(value)))
 
 
 def supported_bodies():

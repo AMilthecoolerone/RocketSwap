@@ -18,6 +18,7 @@ from inspect_menu_movie import load_editor
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--game", type=Path, required=True)
+    parser.add_argument("--prepared-menu", type=Path)
     args = parser.parse_args()
     cooked = args.game / "TAGame/CookedPCConsole"
     work = ROOT / "build/lobby-research/verified"
@@ -27,7 +28,7 @@ def main():
     packages = {}
     for name in ("TAGame", "MENU_Main_p"):
         path = work / (name + ".upk")
-        editor.unpack_package(str(cooked / path.name), str(path), provider)
+        editor.unpack_package(str(args.prepared_menu if name == "MENU_Main_p" and args.prepared_menu else cooked / path.name), str(path), provider)
         packages[name] = editor.parse_decrypted_package(path)
     game = packages["TAGame"]
     enum = next(x for x in game.exports if game.resolve_name(x.object_name) == "EMainMenuBackground")
@@ -64,8 +65,16 @@ def main():
         raw = menu.object_data(switch)
         _, props = properties(raw)
         outputs = array(raw, props["OutputLinks"])
-        assert len(outputs) == count - 1, "Menu output order differs from the game enum"
+        # This revision added Paris Snowy to the enum before adding a menu output.
+        expected = count - 1
+        if ids[-2:] == ["MMBG_ParisSnowy", "MMBG_MAX"] and len(outputs) == expected - 1:
+            expected -= 1
+        assert len(outputs) == expected, "Menu output order differs from the game enum"
         for index, (data, values) in enumerate(outputs):
+            if ids[index] == "MMBG_Paris":
+                assert values["LinkDesc"].value == "Paris", "Paris menu output moved"
+            if ids[index] == "MMBG_FuturaNight":
+                assert values["LinkDesc"].value == "Futura Night", "Futura menu output moved"
             for link_data, link in array(data, values["Links"]):
                 target = menu.exports[integer(link_data, link["LinkedOp"]) - 1]
                 cls = menu.export_class_name(target)
@@ -85,8 +94,11 @@ def main():
                     requirements[ids[index]] = levels
     supported = linked["scene"] & linked["stream"] - {"MMBG_Default"}
     header = (ROOT / "src/backend/LobbyBackgrounds.h").read_text()
-    offered = set(re.findall(r'\{"(MMBG_[^"]+)"', header))
+    enabled, unavailable = header.split("UnavailableLobbyBackgrounds", 1)
+    offered = set(re.findall(r'\{"(MMBG_[^"]+)"', enabled))
+    unavailable_ids = set(re.findall(r'\{"(MMBG_[^"]+)"', unavailable))
     assert supported == offered, f"Menu support changed: graph={sorted(supported)}, offered={sorted(offered)}"
+    assert unavailable_ids == set(ids) - supported - {"MMBG_Default", "MMBG_MAX"}, "Unavailable maps differ"
     proxy = (ROOT / "tools/TitleProxyHost/TitleCatalogProxy.cs").read_text()
     block = proxy.split("private static int RewriteMainMenuBackground", 1)[1].split("if (string.IsNullOrWhiteSpace", 1)[0]
     base = block.split("if (extra)", 1)[0]

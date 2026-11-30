@@ -1,4 +1,5 @@
 #include "backend/ArenaColors.h"
+#include "backend/LobbyAppearanceChanged.h"
 #include <windows.h>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -24,7 +25,21 @@ std::pair<bool, std::string> ApplyArenaColors(ServiceHub hub,
     const std::filesystem::path& assets, ArenaThemeConfig config, bool restore) {
     struct Finish { ~Finish() { arenaColorsBusy.store(false); } } finish;
     try {
-        if (!hub.game || !hub.swaps || !hub.titles) return {false, "Arena color services are unavailable."};
+        if (!hub.titles) return {false, "Arena color services are unavailable."};
+#if ROCKETSWAP_LIVE_GAME_BRIDGE
+        config.enabled = !restore;
+        if (restore) {
+            config.name = "Original";
+            config.blueColor = "#1973FF";
+            config.orangeColor = "#C36419";
+        }
+        if (!hub.titles->SetArenaTheme(config))
+            return {false, "Arena color settings could not be saved."};
+        NotifyLobbyAppearanceChanged();
+        return {true, restore ? "Original arena colors restored in the lobby and next match." :
+            "Arena colors applied to the lobby and your next match or Freeplay."};
+#else
+        if (!hub.game || !hub.swaps) return {false, "Arena color services are unavailable."};
         hub.game->Refresh();
         if (hub.game->Status().running) return {false, "Close Rocket League before changing arena colors."};
         const auto cooked = std::filesystem::u8path(hub.game->Status().installPath) / L"TAGame/CookedPCConsole";
@@ -84,6 +99,7 @@ std::pair<bool, std::string> ApplyArenaColors(ServiceHub hub,
         }
         return {true, restore ? "Original arena colors restored. Launch Rocket League to see the change." :
             "Arena colors prepared. Launch Rocket League to see the change."};
+#endif
     } catch (...) { return {false, "Arena preparation stopped. Recovery files and equipped selections were retained."}; }
 }
 }

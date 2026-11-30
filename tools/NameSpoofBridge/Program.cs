@@ -221,29 +221,33 @@ if (!legacyRun && !configRun) {
 
 string? configuredAccountId = legacyRun ? args[1] : null;
 string? configuredDisplayName = legacyRun ? args[2] : null;
-if (configRun)
+string nameConfigPath = Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "RocketSwapRS", "name-spoof.tsv");
+DateTime lastNameConfigWriteUtc = DateTime.MinValue;
+bool TryReadNameConfig(out string? accountId, out string? displayName, out DateTime writeUtc)
 {
-    string nameConfig = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "RocketSwapRS", "name-spoof.tsv");
+    accountId = null;
+    displayName = null;
+    writeUtc = DateTime.MinValue;
     try
     {
-        if (File.Exists(nameConfig))
+        if (!File.Exists(nameConfigPath)) return false;
+        writeUtc = File.GetLastWriteTimeUtc(nameConfigPath);
+        string[] fields = File.ReadAllText(nameConfigPath).Split('\t', 3);
+        if (fields.Length == 3 && fields[0] == "1")
         {
-            string[] fields = File.ReadAllText(nameConfig).Split('\t', 3);
-            if (fields.Length == 3 && fields[0] == "1")
-            {
-                configuredAccountId = fields[1];
-                configuredDisplayName = fields[2];
-            }
+            accountId = fields[1];
+            displayName = fields[2];
         }
+        return true;
     }
-    catch (IOException)
-    {
-    }
-    catch (UnauthorizedAccessException)
-    {
-    }
+    catch (IOException) { return false; }
+    catch (UnauthorizedAccessException) { return false; }
+}
+if (configRun)
+{
+    TryReadNameConfig(out configuredAccountId, out configuredDisplayName, out lastNameConfigWriteUtc);
 }
 string fakeFriendsConfig = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -313,6 +317,18 @@ try {
     DateTime? missingSince = null;
     while (true) {
         if (stopRequested.WaitOne(0)) return 0;
+        if (configRun) {
+            try {
+                if (File.Exists(nameConfigPath)) {
+                    DateTime currentWrite = File.GetLastWriteTimeUtc(nameConfigPath);
+                    if (currentWrite != lastNameConfigWriteUtc &&
+                        TryReadNameConfig(out string? liveId, out string? liveName, out DateTime seenWrite)) {
+                        lastNameConfigWriteUtc = seenWrite;
+                        NameSpoofingProxy.UpdateLiveIdentity(liveId, liveName);
+                    }
+                }
+            } catch { }
+        }
         NameProxyStatus.Routing(RocketSwapProxyIsActive());
         if (Process.GetProcessesByName("RocketLeague").Length > 0) missingSince = null;
         else {

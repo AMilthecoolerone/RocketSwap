@@ -1,0 +1,124 @@
+"""One-shot native menu switch; no tick hook, travel, or memory scanning.
+
+The existing shell string function retains its stock body for ordinary inputs.
+Only exact reserved commands can write the UIConfig singleton. Its native
+change delegate drives the stock scene/streaming graph, including on returning
+from a match. Build identity is checked by the shared appearance package owner.
+"""
+import hashlib
+import struct
+from underglow_package import Code, Script, bytes_code, ref, integer, call, native, context, value
+
+ABI = 'RocketSwap.Lobby.v1'
+ARENAS = (
+    'MMBG_UtopiaSnow', 'MMBG_HauntedStation', 'MMBG_Beach', 'MMBG_Beach_Night',
+    'MMBG_Halloween', 'MMBG_China', 'MMBG_ParkDay', 'MMBG_Music',
+    'MMBG_ThrowbackHockey', 'MMBG_Circuit', 'MMBG_Outlaw', 'MMBG_Arc',
+    'MMBG_ParkSnowy', 'MMBG_TokyoToon', 'MMBG_UtopiaLux', 'MMBG_Street',
+    'MMBG_FireAndIce', 'MMBG_Oasis', 'MMBG_Vida', 'MMBG_TokyoHax',
+    'MMBG_EuroDusk', 'MMBG_AquaGrass', 'MMBG_BeachNightGrass', 'MMBG_Woods',
+    'MMBG_WoodsNight', 'MMBG_TokyoArcade', 'MMBG_FutureUtopia', 'MMBG_Anniversary',
+    'MMBG_Mall', 'MMBG_Paris', 'MMBG_FuturaNight', 'MMBG_ParisSnowy',
+)
+FUNCTION_HASH = 'cb45d5491d6cce069c69c58ff285953800b3fcddaf5675e5fdf7d36dd8ae4651'
+
+
+def wire(root):
+    """A missing/malformed config is not a request to reset an open lobby."""
+    import json
+    try:
+        path = root / 'Profiles/lobby.json'
+        separate = path.exists()
+        if not separate: path = root / 'title-swaps.json'
+        if path.stat().st_size > 2 * 1024 * 1024: return ''
+        config = json.loads(path.read_text('utf-8'))
+        if not isinstance(config, dict): return ''
+        if not separate: config = config['MainMenuBackground']
+        if not isinstance(config, dict): return ''
+        if not isinstance(config.get('Enabled'), bool): return ''
+        arena = config.get('ID') if config['Enabled'] else 'MMBG_Default'
+        return arena if arena in ARENAS or arena == 'MMBG_Default' else ''
+    except (OSError, ValueError, KeyError, TypeError):
+        return ''
+
+
+def changes(p, operators=None, bootstrap=""):
+    paths = {p.resolve_object_path(i): i for i in range(1, len(p.exports)+1)}
+    paths.update({p.resolve_object_path(-i): -i for i in range(1, len(p.imports)+1)})
+    names = {n.name:i for i,n in enumerate(p.names)}
+    def symbol(name):
+        if name not in paths: raise ValueError('Missing live lobby symbol: '+name)
+        return paths[name]
+    def text(s): return bytes_code(b'\x1f'+s.encode('ascii')+b'\0')
+    index = symbol('GFxShell_TA.ReplaceHtmlEntities')
+    raw = p.object_data(p.exports[index-1])
+    if hashlib.sha256(raw).hexdigest() != FUNCTION_HASH:
+        raise ValueError('Unsupported live lobby shell function')
+    enum = p.object_data(p.exports[symbol('_Types_TA.EMainMenuBackground')-1])
+    import rl_upk_editor as editor
+    count = struct.unpack_from('<i', enum, 16)[0]
+    if len(enum) != 20+count*8: raise ValueError('Unsupported lobby enum')
+    ids = [p.resolve_name(editor.FNameRef(*struct.unpack_from('<ii', enum, 20+i*8))) for i in range(count)]
+    argument = ref(0x2b, symbol('GFxShell_TA.ReplaceHtmlEntities.Text'))
+    owner = call(symbol('Core.Object.GetSingleton'), ref(0x20, symbol('UIConfig_TA')))
+    world = call(symbol('Engine.WorldInfo.GetWorldInfo'))
+    game = value(context(world, ref(1, symbol('Engine.WorldInfo.Game')), symbol('Engine.WorldInfo.Game')))
+    menu = ref(0x2e, symbol('GameInfo_GFxMenu_TA'))+game
+    prop = symbol('UIConfig_TA.MainMenuBG')
+    field = value(context(owner, ref(1, prop), prop))
+    delegate = symbol('UIConfig_TA.__MainMenuBG__ChangeNotify')
+    # Same DelegateFunction layout as the stock GFxShell modal events.
+    broadcast = (bytes_code(b'\x42\x00')+Code(struct.pack('<i', delegate), 8)+
+                 bytes_code(struct.pack('<ii', names['__MainMenuBG__ChangeNotifyFunc'], 0)+b'\x16'))
+    NAME_ABI = 'RocketSwap.Name.v1:'
+    script = Script()
+    script.unless(native(0xcc, native(0x80, argument, integer(len(NAME_ABI))), text(NAME_ABI)), 'lobby_cmd')
+    new_name = native(0xd0, argument, integer(len(NAME_ABI)), integer(64))
+    online_game = call(symbol('Core.Object.GetSingleton'), ref(0x20, symbol('ProjectX.OnlineGame_X')))
+    script.unless(native(0xce, online_game, bytes_code(b'\x2a')), 'name_missing')
+    primary_player = value(context(
+        online_game,
+        call(symbol('ProjectX.OnlineGame_X.GetPrimaryPlayer')),
+        symbol('ProjectX.OnlineGame_X.GetPrimaryPlayer.ReturnValue'),
+    ))
+    script.unless(native(0xce, primary_player, bytes_code(b'\x2a')), 'name_missing')
+    script.add(value(context(primary_player, call(symbol('ProjectX.OnlinePlayer_X.SetPlayerName'), new_name))))
+    script.add(bytes_code(b'\x04') + text(NAME_ABI + 'ok'))
+    script.mark('name_missing')
+    script.add(bytes_code(b'\x04') + text(NAME_ABI + 'unavailable'))
+    script.mark('lobby_cmd')
+    script.unless(native(0xcc, native(0x80, argument, integer(len(ABI)+1)), text(ABI+':')), 'stock')
+    script.unless(native(0xcc, argument, text(ABI+':probe')), 'commands')
+    script.add(bytes_code(b'\x04')+text(ABI))
+    script.mark('commands')
+    for n, arena in enumerate(('MMBG_Default',)+ARENAS):
+        if arena not in ids: raise ValueError('Missing lobby enum: '+arena)
+        script.unless(native(0xcc, argument, text(ABI+':'+arena)), 'next'+str(n))
+        script.unless(native(0xce, menu, bytes_code(b'\x2a')), 'deferred'+str(n))
+        script.unless(native(0xce, owner, bytes_code(b'\x2a')), 'missing'+str(n))
+        # Compare as bytes, following SeqEvent_MainMenuSwitched_TA. The guard
+        # makes retries and repeated bridge replies free of streaming work.
+        script.unless(native(0x9b, bytes_code(b'\x38\x3a')+field,
+                             bytes_code(b'\x38\x3a\x24'+bytes((ids.index(arena),)))), 'done'+str(n))
+        script.add(bytes_code(b'\x0f')+field+bytes_code(b'\x24'+bytes((ids.index(arena),))))
+        script.add(value(context(owner, broadcast)))
+        script.mark('done'+str(n))
+        script.add(bytes_code(b'\x04')+text(ABI+':ok:'+arena))
+        script.mark('missing'+str(n)); script.add(bytes_code(b'\x04')+text(ABI+':unavailable'))
+        script.mark('deferred'+str(n)); script.add(bytes_code(b'\x04')+text(ABI+':deferred'))
+        script.mark('next'+str(n))
+    script.mark('stock')
+    memory, size = struct.unpack_from('<II', raw, 40)
+    from live_appearance import script as appearance_script
+    from script_validation import core_operators,validate
+    if operators is None:
+        from pathlib import Path
+        import rl_upk_editor as editor
+        operators=core_operators(editor.parse_decrypted_package(Path(__file__).resolve().parents[2]/'build/live-appearance-v2-check/Core.plain'))
+    appearance=appearance_script(p,operators,bootstrap)
+    addition=appearance+script.finish(appearance.memory)
+    validate(addition,p,operators)
+    # The verified stock function has no branch operands to relocate.
+    out = bytearray(raw[:48]+addition.data+raw[48:])
+    struct.pack_into('<II', out, 40, memory+addition.memory, size+len(addition.data))
+    return {index:bytes(out)}

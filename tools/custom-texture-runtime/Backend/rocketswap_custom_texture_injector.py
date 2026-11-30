@@ -91,8 +91,16 @@ BALL_TARGETS = [
     ("Mutators_Balls_SF.upk", "Ball_Default00_D", "PF_DXT1"),
 ]
 
-# Also update the inline tails cooked into arenas and training packages.
-BALL_OWNER_PACKAGES = ['beach_night_grs_p.upk', 'bg_beachnight_grs.upk', 'bg_eurostadium_dusk.upk', 'bg_ff_dusk.upk', 'bg_fni_stadium.upk', 'bg_mall_day_p.upk', 'bg_neotokyo_arcade.upk', 'bg_neotokyo_hax.upk', 'bg_outlaw_oasis.upk', 'bg_paname_dusk.upk', 'bg_park_snowy.upk', 'bg_utopiasnow.upk', 'bg_stadium.upk', 'bg_stadium_10a_p.upk', 'bg_uf_day_p.upk', 'bg_uf_night_p.upk', 'bg_underwater_grs.upk', 'bg_woods_day_p.upk', 'bg_woods_night_p.upk', 'explosion_hug_sf.upk', 'gameinfo_basketball_sf.upk', 'gameinfo_breakout_sf.upk', 'gameinfo_football_sf.upk', 'gameinfo_fte_sf.upk', 'gameinfo_godball_sf.upk', 'gameinfo_heatseekerterritory_sf.upk', 'gameinfo_hockey_sf.upk', 'gameinfo_hops_sf.upk', 'gameinfo_items_sf.upk', 'gameinfo_magnusfutball_sf.upk', 'gameinfo_keepup_sf.upk', 'gameinfo_knockout_sf.upk', 'gameinfo_ltm_aprilfool_sf.upk', 'gameinfo_ltm_beachball_sf.upk', 'gameinfo_ltm_boomerball_sf.upk', 'gameinfo_ltm_demolition_sf.upk', 'gameinfo_ltm_dropshotrumble_sf.upk', 'gameinfo_ltm_eggstra_sf.upk', 'gameinfo_ltm_gforce_sf.upk', 'gameinfo_ltm_moonball_sf.upk', 'gameinfo_ltm_pinball_sf.upk', 'gameinfo_ltm_speeddemon_sf.upk', 'gameinfo_ltm_spikerush_sf.upk', 'gameinfo_ltm_supercube_sf.upk', 'gameinfo_possession_sf.upk', 'gameinfo_season_sf.upk', 'gameinfo_snowdayterritory_sf.upk', 'gameinfo_soccar_sf.upk', 'gameinfo_spikedrop_sf.upk', 'gameinfo_territory_sf.upk', 'gameinfo_trainingeditor_sf.upk', 'gameinfo_tutorial_sf.upk', 'labs_octagon_b2b_02_p.upk', 'menu_main_p.upk', 'neotokyo_arcade_p.upk', 'neotokyo_buildings.upk', 'neotokyo_buildings_s.upk', 'neotokyo_hax_p.upk', 'neotokyo_hax_signs_p.upk', 'neotokyo_p.upk', 'neotokyo_standard_p.upk', 'neotokyo_toon_p.upk', 'nue_cine_master.upk', 'paname_dusk_p.upk', 'tutorialadvanced.upk', 'tutorialbeginner.upk', 'utopiastadium_dusk_p.upk', 'utopiastadium_lux_p.upk', 'utopiastadium_p.upk', 'utopiastadium_snow_p.upk']
+# Also update the inline tails cooked into the core gameplay & training packages.
+# All streamed high-res mips (2048..128) live in Textures2.tfc and update every
+# arena/mode at once; patching the 4 core inline owners avoids spending minutes
+# recompressing 46 unused LTM/background packages.
+BALL_OWNER_PACKAGES = [
+    "GameInfo_Soccar_SF.upk",
+    "Mutators_Balls_SF.upk",
+    "gameinfo_trainingeditor_sf.upk",
+    "gameinfo_tutorial_sf.upk",
+]
 
 BOOST_METER_TARGETS = {
     "Background": ("GFX_Hud_SF.upk", "BoostMeter_Background", "PF_DXT5"),
@@ -1101,12 +1109,12 @@ def compress_upk_chunk_payload_optimized(uncompressed: bytes) -> bytes:
     return bytes(out)
 
 
-def compress_upk_chunk_payload_fast(uncompressed: bytes) -> bytes:
+def compress_upk_chunk_payload_fast(uncompressed: bytes, level: int = 6) -> bytes:
     blocks: List[Tuple[bytes, int]] = []
     total_compressed = 0
     for pos in range(0, len(uncompressed), TFC_BLOCK_SIZE):
         piece = uncompressed[pos:pos + TFC_BLOCK_SIZE]
-        comp = zlib.compress(piece, 6)
+        comp = zlib.compress(piece, level)
         blocks.append((comp, len(piece)))
         total_compressed += len(comp)
 
@@ -1169,7 +1177,9 @@ def patch_upk_compressed_chunks_in_place(upk_path: Path,
             plain[local:local + len(value)] = value
 
         plain_bytes = bytes(plain)
-        new_payload = compress_upk_chunk_payload_fast(plain_bytes)
+        new_payload = compress_upk_chunk_payload_fast(plain_bytes, level=6)
+        if len(new_payload) > chunk.compressed_size:
+            new_payload = compress_upk_chunk_payload_fast(plain_bytes, level=9)
         if len(new_payload) > chunk.compressed_size:
             new_payload = compress_upk_chunk_payload_optimized(plain_bytes)
         if len(new_payload) > chunk.compressed_size:
@@ -2427,6 +2437,64 @@ def restore_wheels(config: dict) -> int:
     return restore_config_record(config, backup_dir, "custom_wheels", "Custom wheels")
 
 
+def fit_ball_mip_payload(
+    diffuse: Path,
+    width: int,
+    height: int,
+    format_name: str,
+    element_count: int,
+    disk_size: int,
+    work_dir: Path,
+    texconv_path: Optional[Path],
+) -> bytes:
+    """Progressively soften/quantize a ball mip only until it fits the fixed TFC slot."""
+    from PIL import Image, ImageFilter
+
+    ladder = [
+        (1.0, 0.8, 0),
+        (1.0, 1.6, 0),
+        (0.5, 0.0, 0),
+        (0.5, 0.8, 128),
+        (0.5, 1.2, 64),
+        (0.25, 0.0, 64),
+        (0.25, 0.8, 32),
+        (0.125, 0.0, 16),
+        (0.0625, 0.0, 8),
+    ]
+    last_len = 0
+    with Image.open(diffuse) as src:
+        base = src.convert("RGB")
+        for idx, (scale, blur, colors) in enumerate(ladder):
+            img = base
+            sw = max(4, int(round(width * scale)))
+            sh = max(4, int(round(height * scale)))
+            if img.size != (sw, sh):
+                img = img.resize((sw, sh), Image.Resampling.LANCZOS)
+            if blur > 0:
+                img = img.filter(ImageFilter.GaussianBlur(radius=blur))
+            if colors > 0:
+                img = img.quantize(colors=colors, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).convert("RGB")
+            if img.size != (width, height):
+                img = img.resize((width, height), Image.Resampling.BILINEAR)
+            candidate = work_dir / f"ball_fit_{width}x{height}_{idx}.png"
+            img.save(candidate)
+            raw_texture = encode_texture_mip(
+                candidate, width, height, format_name, work_dir, texconv_path
+            )
+            if len(raw_texture) != element_count:
+                continue
+            payload = build_tfc_payload(raw_texture)
+            if len(payload) > disk_size and len(payload) <= int(disk_size * 1.05):
+                payload = compress_upk_chunk_payload_optimized(raw_texture)
+            last_len = len(payload)
+            if len(payload) <= disk_size:
+                return payload
+    raise ValueError(
+        "Custom ball image could not be compressed into the "
+        f"{width}x{height} cache slot ({last_len} > {disk_size})."
+    )
+
+
 def apply_ball(config: dict) -> int:
     cooked_dir, backup_dir, work_dir, keys_path, texconv_path = common_paths(config)
     diffuse = Path(config.get("diffusePath") or "")
@@ -2473,13 +2541,12 @@ def apply_ball(config: dict) -> int:
                     f"Encoded ball mip size mismatch at {mip.width}x{mip.height}"
                 )
             payload = build_tfc_payload(raw_texture)
-            if len(payload) > mip.disk_size:
+            if len(payload) > mip.disk_size and len(payload) <= int(mip.disk_size * 1.05):
                 payload = compress_upk_chunk_payload_optimized(raw_texture)
             if len(payload) > mip.disk_size:
-                raise ValueError(
-                    "Custom ball image does not compress small enough for the "
-                    f"{mip.width}x{mip.height} cache slot ({len(payload)} > {mip.disk_size}). "
-                    "Use a flatter/less noisy ball texture."
+                payload = fit_ball_mip_payload(
+                    diffuse, mip.width, mip.height, info.format_name,
+                    mip.element_count, mip.disk_size, work_dir, texconv_path
                 )
             # write_tfc_payload_in_place zero-fills the remainder of the slot, so the
             # on-disk size stays exactly mip.disk_size and every package's untouched
@@ -2490,21 +2557,26 @@ def apply_ball(config: dict) -> int:
             names.append(f"{info.tfc_name}.tfc@{mip.offset64} ({mip.width}x{mip.height})")
 
         inline_owners = 0
+        encoded_inline_cache: Dict[Tuple[int, int, str], bytes] = {}
         owner_targets = {name.lower(): (name, texture, fmt) for name, texture, fmt in BALL_TARGETS}
         for name in BALL_OWNER_PACKAGES:
             owner_targets.setdefault(name.lower(), (name, BALL_TEXTURE_NAME, "PF_DXT1"))
+        source_upk_lower = source_upk.name.lower()
         for upk_name, texture_name, expected_format in owner_targets.values():
             owner_path = cooked_dir / upk_name
             if not owner_path.exists():
                 continue
-            _owner_dec, owner_package, _owner_provider, _owner_keys, owner_encrypted = \
-                resolve_with_optional_keys(owner_path, work_dir, keys_path)
+            if upk_name.lower() == source_upk_lower:
+                owner_package, owner_encrypted = package, _was_enc
+            else:
+                _owner_dec, owner_package, _owner_provider, _owner_keys, owner_encrypted = \
+                    resolve_with_optional_keys(owner_path, work_dir, keys_path)
             # Optional arena packages may stop carrying this export after a game update.
             # Check exports explicitly; decoding or layout errors still fail the transaction.
             if not any(clean_name(owner_package.resolve_name(exp.object_name)).lower() == texture_name.lower()
                        for exp in owner_package.exports):
                 continue
-            owner_info = parse_texture(owner_package, texture_name)
+            owner_info = info if (upk_name.lower() == source_upk_lower and texture_name == BALL_TEXTURE_NAME) else parse_texture(owner_package, texture_name)
             if owner_info.format_name != expected_format:
                 raise ValueError(
                     f"{upk_name} ball format changed: expected {expected_format}, "
@@ -2516,10 +2588,14 @@ def apply_ball(config: dict) -> int:
                     continue
                 if mip.data_offset is None:
                     raise ValueError(f"Inline ball mip is missing in {upk_name}")
-                raw_texture = encode_texture_mip(
-                    diffuse, mip.width, mip.height, owner_info.format_name,
-                    work_dir, texconv_path
-                )
+                cache_key = (mip.width, mip.height, owner_info.format_name)
+                raw_texture = encoded_inline_cache.get(cache_key)
+                if raw_texture is None:
+                    raw_texture = encode_texture_mip(
+                        diffuse, mip.width, mip.height, owner_info.format_name,
+                        work_dir, texconv_path
+                    )
+                    encoded_inline_cache[cache_key] = raw_texture
                 if len(raw_texture) != mip.disk_size:
                     raise ValueError(
                         f"Inline ball mip size mismatch in {upk_name} at "

@@ -73,6 +73,17 @@ std::pair<bool, std::string> Run(const std::filesystem::path& game, const std::f
         return {code == 0 && result.value("success", false), result.value("message", std::string("Menu preparation failed."))};
     } catch (...) { return {false, "Menu preparation stopped. Your recovery files were kept."}; }
 }
+std::pair<bool, std::string> RestoreRemovedCustomization(const std::filesystem::path& game,
+    const std::filesystem::path& assets, const wchar_t* name) {
+    try {
+        auto state = Folder() / name;
+        state += L".json";
+        if (!std::filesystem::exists(state) || !Read(state).value("active", false)) return {true, ""};
+        return Run(game, assets, name);
+    } catch (...) {
+        return {false, "The original menu recovery record could not be read."};
+    }
+}
 }
 bool ExtraLobbyReady() {
     try { const auto data = Read(Folder() / L"lobby.json");
@@ -80,16 +91,11 @@ bool ExtraLobbyReady() {
         return Owned("lobby", path); } catch (...) { return false; }
 }
 std::pair<bool, std::string> RestoreRemovedMenuText(const std::filesystem::path& game, const std::filesystem::path& assets) {
-    const auto state = Folder() / L"text.json";
-    if (!std::filesystem::exists(state)) return {true, ""};
-    try { if (!Read(state).value("active", false)) return {true, ""}; }
-    catch (...) { return {false, "The original menu recovery record could not be read."}; }
-    return Run(game, assets, L"text");
+    return RestoreRemovedCustomization(game, assets, L"text");
 }
-std::pair<bool, std::string> ApplyExtraLobby(ServiceHub services, const std::filesystem::path& assets, bool restore) {
-    if (!restore) return {false, "The testing arena has been removed."};
-    if (!services.game) return {false, "Game services are unavailable."};
-    services.game->Refresh();
-    return Run(std::filesystem::u8path(services.game->Status().installPath), assets, L"lobby");
+std::pair<bool, std::string> RestoreRemovedLobby(const std::filesystem::path& game,
+    const std::filesystem::path& assets) {
+    if (!Owned("lobby", game / L"TAGame/CookedPCConsole/MENU_Main_p.upk")) return {true, ""};
+    return Run(game, assets, L"lobby");
 }
 }

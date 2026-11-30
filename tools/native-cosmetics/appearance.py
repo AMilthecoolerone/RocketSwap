@@ -67,6 +67,7 @@ def prepare(args):
     avatar.closed();state=Path(args.state)
     if (state/'session.json').exists():avatar.restore_coordinated(state)
     settings=config(json.loads(args.config.read_text('utf-8')) if args.config.exists() else {})
+    if getattr(args,'live_lobby',False):settings['headlightsEnabled']=False
     if not any(settings[k] for k in ("headlightsEnabled","creditsEnabled")):return "Appearance is off."
     cooked=(args.game/'TAGame/CookedPCConsole').resolve();state.mkdir(parents=True,exist_ok=True)
     changes={}

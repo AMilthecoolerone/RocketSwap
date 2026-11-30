@@ -77,7 +77,8 @@ class AppearanceTests(unittest.TestCase):
   self.assertNotIn("skyEnabled",result)
   self.assertNotIn("skyColor",result)
  def test_headlights_keep_stock_code_and_valid_vm_layout(self):
-  p=u.parse_decrypted_package(ROOT/'build/custom-cars-probe/TAGame.plain')
+  fixture=ROOT/'build/custom-cars-probe/TAGame.plain'
+  p=u.parse_decrypted_package(fixture if fixture.exists() else ROOT/'build/lobby-research/verified/TAGame.upk')
   class Decoder(VM):
    def expr(self):
     op=self.data[self.pos]

@@ -1723,9 +1723,22 @@ public:
             lastError_ = "This arena has no working lobby loading path in this Rocket League version.";
             return false;
         }
+        const auto previous = mainMenuBackground_;
         mainMenuBackground_ = config;
-        if (!SavePrepared()) return false;
-        return StartPreparedProxy();
+        if (SavePrepared()) {
+            // Preserve explicit default requests even when the catalog is empty.
+            const nlohmann::json live{{"Enabled", config.enabled}, {"ID", config.id}};
+            std::error_code folderError;
+            std::filesystem::create_directories(swapFile_.parent_path() / L"Profiles", folderError);
+            if (WritePreparedConfig(swapFile_.parent_path() / L"Profiles/lobby.json", live.dump()))
+                return true;
+            mainMenuBackground_ = previous;
+            SavePrepared();
+            lastError_ = "The live lobby choice could not be saved.";
+            return false;
+        }
+        mainMenuBackground_ = previous;
+        return false;
     }
 
     bool StartPreparedProxy() override {
@@ -3250,6 +3263,8 @@ public:
         }
         const auto menuRecovery = RestoreRemovedMenuText(launchRoot, ExecutableFolder() / L"assets");
         if (!menuRecovery.first) { lastError_ = "Original menu restoration failed: " + menuRecovery.second; return false; }
+        const auto lobbyRecovery = RestoreRemovedLobby(launchRoot, ExecutableFolder() / L"assets");
+        if (!lobbyRecovery.first) { lastError_ = "Original lobby restoration failed: " + lobbyRecovery.second; return false; }
         RestoreUnsafeMenuTicker(platform);
         InstallMenuTicker(platform);
         bool rollbackMenuTicker = true;
@@ -3714,6 +3729,9 @@ public:
         if (!appearance.first) { lastError_ = appearance.second; return false; }
         auto settings = LoadAppearance();
         settings.headlightsEnabled = false;
+        settings.flipResetEnabled = false;
+        settings.hideDemoSmoke = false;
+        settings.hideDemoBoomText = false;
         if (!SaveAppearance(settings, lastError_)) return false;
         return true;
     }

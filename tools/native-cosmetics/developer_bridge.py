@@ -85,10 +85,68 @@ def roster(root,now=None):
     except (OSError,ValueError,KeyError,TypeError,OverflowError):return header+'\n'
     return '\n'.join(result)+'\n'
 
+INVITE_ID_RE=re.compile(r'^(?:Epic\|[a-f0-9]{32}\|0|Steam\|7656119[0-9]{10}\|0|(?:PS4|Xbox|Switch)\|[A-Za-z0-9_-]{1,64}\|0)$')
+
+
+def invite_wire(data_root,delivered):
+    try:
+        path=data_root/'Profiles/party-invite-request.json'
+        if not path.is_file() or path.stat().st_size>4096:return ''
+        doc=json.loads(path.read_text('utf-8'))
+        nonce=str(doc.get('nonce','')).strip()
+        action=str(doc.get('action','')).strip()
+        target=str(doc.get('target','')).strip()
+        requested=int(doc.get('requestedAtMs',0))
+        now=int(time.time()*1000)
+        if not re.fullmatch(r'[0-9]{1,24}',nonce) or nonce in delivered:return ''
+        if abs(now-requested)>20000:
+            path.unlink(missing_ok=True);return ''
+        if action in ('party','friend_id'):
+            if not INVITE_ID_RE.fullmatch(target):return ''
+        elif action=='friend_name':
+            if not (1<=len(target)<=64) or any(ord(ch)<32 or ch in '\t\r\n' for ch in target):return ''
+        else:
+            return ''
+        if len(delivered)>64:delivered.clear()
+        delivered.add(nonce)
+        path.unlink(missing_ok=True)
+        try:
+            status=dict(nonce=nonce,action=action,target=target,deliveredAtMs=now)
+            stage=data_root/('Profiles/party-invite-status.'+uuid.uuid4().hex+'.stage')
+            stage.write_text(json.dumps(status),encoding='utf-8')
+            os.replace(stage,data_root/'Profiles/party-invite-status.json')
+        except OSError:
+            pass
+        return nonce+'\t'+action+'\t'+target
+    except (OSError,ValueError,TypeError):
+        return ''
+
+
+def live_name_wire(data_root,delivered):
+    try:
+        path=data_root/'Profiles/live-name-request.json'
+        if not path.is_file() or path.stat().st_size>4096:return ''
+        doc=json.loads(path.read_text('utf-8'))
+        nonce=str(doc.get('nonce','')).strip()
+        name=str(doc.get('name','')).strip()
+        requested=int(doc.get('requestedAtMs',0))
+        now=int(time.time()*1000)
+        if not re.fullmatch(r'[0-9]{1,24}',nonce) or nonce in delivered:return ''
+        if abs(now-requested)>20000:
+            path.unlink(missing_ok=True);return ''
+        if not (1<=len(name)<=64) or any(ord(ch)<32 or ch in '\t\r\n' for ch in name):return ''
+        if len(delivered)>64:delivered.clear()
+        delivered.add(nonce)
+        path.unlink(missing_ok=True)
+        return nonce+'\t'+name
+    except (OSError,ValueError,TypeError):
+        return ''
+
+
 class Bridge:
     def __init__(self,root,peer=game_peer,port=PORT):
         self.root=root;self.peer=peer;self.port=port;self.server=None;self.thread=None;self.polls=0
-        self.lock=threading.Lock();self.observed=0;self.rejected=0;self.last_request=0;self.last_poll=0;self.identity=False;self.served_count=0
+        self.lock=threading.Lock();self.observed=0;self.rejected=0;self.last_request=0;self.last_poll=0;self.identity=False;self.served_count=0;self.delivered_invites=set();self.delivered_names=set()
     def write_status(self):
         with self.lock:
             status=dict(listenerReady=True,transportProtocol=2,port=self.server.server_address[1] if self.server else self.port,observedAtMs=int(time.time()*1000),observedRequests=self.observed,
@@ -98,6 +156,13 @@ class Bridge:
         os.replace(stage,self.root/'bridge-status.json')
     def start(self):
         owner=self
+        event_api=ctypes.WinDLL('kernel32',use_last_error=True)
+        event_api.CreateEventW.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_wchar_p]
+        event_api.CreateEventW.restype=ctypes.c_void_p
+        event_api.WaitForSingleObject.argtypes=[ctypes.c_void_p,ctypes.c_uint32]
+        event_api.CloseHandle.argtypes=[ctypes.c_void_p]
+        owner.edit_event=event_api.CreateEventW(None,False,False,r'Local\RocketSwapLobbyAppearanceV4')
+        owner.event_api=event_api
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
             def do_GET(self):
@@ -115,6 +180,10 @@ class Bridge:
                     account=self.headers.get('X-RSDeveloper-Account','')
                     prefix='RocketSwap.DeveloperTitles.v2:send:'
                     if account.startswith(prefix):account=account[len(prefix):]
+                    watching=account.endswith(':watch')
+                    if watching:account=account[:-6]
+                    if watching and owner.edit_event:
+                        event_api.WaitForSingleObject(owner.edit_event,4000)
                     identity=normalize(account or query.get('account',[''])[0])
                     if identity:
                         value=dict(primaryId=identity,gameProcessId=pid,observedAtMs=int(time.time()*1000))
@@ -127,12 +196,26 @@ class Bridge:
                             settings=json.loads((owner.root.parent/'Profiles/instant-suite.json').read_text('utf-8'))
                             body=('RSINS1\n'+wire(settings)+'\n'+str(time.time_ns())).encode('ascii')
                         except (OSError,ValueError,TypeError):
-                            body=b'RSINS1\n0|0|stay|0|current|0|0'
-                    else:body=roster(owner.root).encode('ascii')
+                            body=b'RSINS1\n0|0|stay|0|current|0|0|0'
+                    else:
+                        from live_lobby import wire as lobby_wire
+                        arena=lobby_wire(owner.root.parent)
+                        from live_appearance import wire as appearance_wire
+                        look=appearance_wire(owner.root.parent)
+                        from instant_suite import wire as instant_wire
+                        try:
+                            inst_cfg=json.loads((owner.root.parent/'Profiles/instant-suite.json').read_text('utf-8'))
+                            inst=instant_wire(inst_cfg)
+                        except (OSError,ValueError,TypeError):
+                            inst='0|0|stay|0|current|0|0|0'
+                        with owner.lock:
+                            inv=invite_wire(owner.root.parent,owner.delivered_invites)
+                            lname=live_name_wire(owner.root.parent,owner.delivered_names)
+                        body=((('RSINS1\t'+inst+'\n') if inst else '')+(('RSLOBBY1\t'+arena+'\n') if arena else '')+(('RSLOOK3\t'+look+'\n') if look else '')+(('RSINV1\t'+inv+'\n') if inv else '')+(('RSNAME1\t'+lname+'\n') if lname else '')+roster(owner.root)).encode('utf-8')
                     code=200
                     with owner.lock:
                         owner.polls+=1;owner.last_poll=int(time.time()*1000);owner.identity=bool(identity)
-                        owner.served_count=max(0,body.count(b'\n')-1)
+                        owner.served_count=sum(1 for line in body.splitlines() if line[:1].isdigit())
                         write_status=write_status or owner.polls==1 or owner.polls%10==0
                 if write_status:
                     try:owner.write_status()
@@ -155,3 +238,5 @@ class Bridge:
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
     def close(self):
         if self.server:self.server.shutdown();self.server.server_close();self.thread.join()
+        # In-flight daemon handlers may still be waiting on the event. The
+        # helper owns one handle for its lifetime; Windows closes it at exit.

@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <windows.h>
 
 #include "ui/components/Button.h"
@@ -128,17 +130,19 @@ void NameSpoofingPage::Draw(const ImRect& content, PageContext& context) {
         "Replaces the display name Epic returns for your account — only on this PC, only for "
         "Rocket League.");
 
-    ImRect panel = TakeTop(area, std::round(300.0f * scale));
+    ImRect panel = TakeTop(area, std::round(340.0f * scale));
     Surface(panel);
     ImRect body = Inset(panel, m.xl, m.xl);
 
+    const bool gameRunning = context.services.game && context.services.game->Status().running;
     // Status line: dot + plain words.
     {
         ImRect statusRow = TakeTop(body, type::LineHeight(type::Role::BodyStrong));
         const float dot = 7.0f * scale;
         const ImU32 col = active ? c.success : (enabled_ ? c.warning : c.textDisabled);
-        const char* label = active ? "Active on next launch"
-                                    : enabled_ ? "Enabled — needs a valid ID and name" : "Off";
+        const char* label = active ? (gameRunning ? "Active — change anytime and apply live in lobby"
+                                                  : "Active on next launch")
+                                   : enabled_ ? "Enabled — needs a valid ID and name" : "Off";
         dl->AddCircleFilled(ImVec2(statusRow.Min.x + dot * 0.5f, statusRow.GetCenter().y), dot * 0.5f,
                             col);
         draw::Text(dl, type::Role::BodyStrong,
@@ -177,19 +181,74 @@ void NameSpoofingPage::Draw(const ImRect& content, PageContext& context) {
     }
     SkipTop(body, m.md);
 
-    // Display name.
+    // Display name + Apply live in lobby button.
     {
+        ButtonOptions applyBtn;
+        applyBtn.variant = ButtonVariant::Primary;
+        const float applyW = ButtonWidth("Apply in lobby", applyBtn);
+        ImRect nameRow = TakeTop(body, rowH);
+        ImRect nameField = nameRow;
+        nameField.Max.x -= applyW + m.md;
         TextFieldOptions nameOpt;
         nameOpt.placeholder = "Spoofed display name";
         nameOpt.maxLength = 64;
-        TextField("##spoofedName", TakeTop(body, rowH), name_, nameOpt);
+        TextField("##spoofedName", nameField, name_, nameOpt);
+        if (Button("##applyLiveName",
+                   ImRect(nameField.Max.x + m.md, nameRow.Min.y, nameRow.Max.x, nameRow.Max.y),
+                   "Apply in lobby", applyBtn)) {
+            if (!ValidId(accountId_) || name_.empty()) {
+                PushToast(ToastTone::Error, "Name Spoofing",
+                          "Enter a valid 32-character Epic Account ID and a display name first.");
+            } else {
+                enabled_ = true;
+                Save();
+                if (!gameRunning) {
+                    PushToast(ToastTone::Info, "Name Spoofing",
+                              "Saved. Launch Rocket League through RocketSwap to apply it.");
+                } else {
+                    const auto cfgPath = ConfigPath();
+                    if (!cfgPath.empty()) {
+                        const auto profilesDir = cfgPath.parent_path() / L"Profiles";
+                        std::error_code ec;
+                        std::filesystem::create_directories(profilesDir, ec);
+                        const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               std::chrono::system_clock::now().time_since_epoch())
+                                               .count();
+                        nlohmann::json req{
+                            {"nonce", std::to_string(nowMs)},
+                            {"name", name_},
+                            {"requestedAtMs", nowMs},
+                        };
+                        const auto reqPath = profilesDir / L"live-name-request.json";
+                        const auto tmpPath = profilesDir / L"live-name-request.json.tmp";
+                        std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+                        out << req.dump();
+                        out.close();
+                        if (out && MoveFileExW(tmpPath.c_str(), reqPath.c_str(),
+                                               MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                            if (HANDLE ev = OpenEventW(EVENT_MODIFY_STATE, FALSE,
+                                                       L"Local\\RocketSwapLobbyAppearanceV4")) {
+                                SetEvent(ev);
+                                CloseHandle(ev);
+                            }
+                            PushToast(ToastTone::Success, "Name Spoofing",
+                                      "Live server-sided name update sent to Rocket League.");
+                        } else {
+                            PushToast(ToastTone::Error, "Name Spoofing",
+                                      "Could not dispatch the live name update.");
+                        }
+                    }
+                }
+            }
+        }
     }
     SkipTop(body, m.lg);
 
-    // Primary control: the on/off toggle. No Apply — it saves as you change it.
+    // Primary control: the on/off toggle.
     Toggle("##nameEnabled",
            ListRow(TakeTop(body, rowH), "Enable name spoofing",
-                   "Applied the next time you launch Rocket League from RocketSwap.", ToggleSize().x),
+                   "Applies at launch and can be updated live in the lobby (server-sided).",
+                   ToggleSize().x),
            enabled_);
 
     // Inline hint when enabled but not ready.
@@ -207,7 +266,6 @@ void NameSpoofingPage::Draw(const ImRect& content, PageContext& context) {
 
     ReserveTo(area.Min.y + PageBottomPadding());
     EndScrollArea();
-    (void)context;
 }
 
 }  // namespace rs::ui

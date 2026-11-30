@@ -30,7 +30,7 @@ console.log('PASS: actual AS3 ID matching, bounded roster parser, colors, expira
 let now=1000,copies=[],pastes=0,cap='',body='';
 context.getTimer=()=>now;context.fields={};context.pending=false;context.pendingAt=0;context.lastRequest=-10000;
 context.bridgeReady=false;context.SEND='RocketSwap.DeveloperTitles.v2:send:';context.POLL='RocketSwap.DeveloperTitles.v2:poll';context.ABI='RocketSwap.DeveloperTitles.v2';
-context.lastRosterCount=-1;
+context.lastRosterCount=-1;context.watching=false;context.lastPaint=-500;
 context.log=()=>{};
 context.getDefinitionByName=name=> name.includes('UIShellHooks')?{SHELL_CallUnrealFunction:()=>cap}:
  name.includes('LocalPlayer')?{PlayerID:id+'|0'}:{CopyToClipboard:command=>copies.push(command),PasteFromClipboard:()=>{pastes++;return body;}};
@@ -69,3 +69,37 @@ field.alpha=.4;field.visible=false;context.paint(field,state);assert.equal(field
 field.visible=false;field.alpha=.6;context.paint(field,state);assert.equal(field.visible,true);assert.equal(field.alpha,1);
 context.roster={};context.paint(field,state);assert.equal(field.alpha,.4);
 console.log('PASS: mixed Steam/Epic roster, inherited opacity/visibility and original-alpha restoration');
+
+// Reuse the live reader: no extra timer or HTTP request for arena changes.
+context.fields={};context.lastLobby='';context.bridgeReady=true;
+let lobbyCalls=[],lobbyResult='deferred';
+context.getDefinitionByName=name=>name.includes('UIShellHooks')?{SHELL_CallUnrealFunction:(...args)=>{
+ lobbyCalls.push(args);return 'RocketSwap.Lobby.v1:'+lobbyResult;
+}}:name.includes('LocalPlayer')?{PlayerID:id}:{CopyToClipboard:command=>copies.push(command),PasteFromClipboard:()=>body};
+body='RSLOBBY1\tMMBG_Woods\nRSDEV1\n30\t'+id+'\n';
+context.pending=true;context.tick(null);
+assert.equal(context.lastLobby,'');assert.ok(context.roster[id]);
+assert.deepEqual(lobbyCalls[0],['GFxShell_TA','Shell',0,'ReplaceHtmlEntities','RocketSwap.Lobby.v1:MMBG_Woods']);
+lobbyResult='ok:MMBG_Woods';context.pending=true;context.tick(null);assert.equal(context.lastLobby,'MMBG_Woods');
+context.pending=true;context.tick(null);assert.equal(lobbyCalls.length,2);
+body='RSLOBBY1\tMMBG_Default\nRSDEV1\n';lobbyResult='ok:MMBG_Default';context.pending=true;context.tick(null);
+assert.equal(context.lastLobby,'MMBG_Default');assert.equal(lobbyCalls.length,3);
+console.log('PASS: lobby command arguments, match deferral/retry, duplicate suppression, roster preservation and default reset');
+
+
+
+
+
+
+context.lastLook='';context.lastPreview='';context.fields={};context.bridgeReady=true;
+let looks=[],scope='RSLOOK3:ready:mesh|body|wheel';
+context.getDefinitionByName=name=>name.includes('UIShellHooks')?{SHELL_CallUnrealFunction:(...args)=>{looks.push(args[4]);return args[4].endsWith(':probe')?scope:'RSLOOK3:ok';}}:{CopyToClipboard:()=>{},PasteFromClipboard:()=>body};
+body='RSLOOK3\t?h=0?w=0?d=0?hr=1\nRSDEV1\n';context.pending=true;context.tick(null);assert.equal(looks.length,2);assert.ok(looks.at(-1).endsWith('?reset=1'));
+looks=[];body='RSLOOK3\t?h=1?w=1?d=20?hr=.2\nRSDEV1\n';context.pending=true;context.tick(null);assert.equal(looks.length,2);assert.ok(looks[0].endsWith(':probe'));
+context.pending=true;context.tick(null);assert.equal(looks.length,3);assert.ok(looks.at(-1).endsWith(':probe'));
+scope='RSLOOK3:deferred';body='RSLOOK3\t?h=1?w=1?d=30?hr=.8\nRSDEV1\n';context.pending=true;context.tick(null);assert.equal(looks.length,4);assert.ok(!context.lastLook.includes('?d=30'));
+scope='RSLOOK3:ready:mesh|body|wheel';context.pending=true;context.tick(null);assert.equal(looks.length,6);assert.ok(context.lastLook.includes('?d=30'));
+body='RSLOOK3\t?h=0?w=0?d=0?hr=1\nRSDEV1\n';context.pending=true;context.tick(null);assert.ok(looks.at(-1).endsWith('?reset=1'));assert.ok(context.lastLook.includes('?h=0?w=0?d=0'));
+let unchanged=looks.length;context.pending=true;context.tick(null);assert.equal(looks.length,unchanged);
+body='RSLOOK3\t?h=0?w=0?d=0?f=1?ds=1?db=0\nRSDEV1\n';context.pending=true;context.tick(null);assert.ok(context.lastLook.includes('?f=1?ds=1?db=0'));
+console.log('PASS v3: one-time disabled snapshot synchronization, probe before updates, unchanged-write suppression and match deferral');

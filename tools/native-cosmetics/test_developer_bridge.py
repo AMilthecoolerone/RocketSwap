@@ -84,6 +84,14 @@ class BridgeTests(unittest.TestCase):
         status,_=self.request('/rs-developers-v1',{'X-RSDeveloper-Account':'RocketSwap.DeveloperTitles.v2:send:'+ID})
         self.assertEqual(status,200)
         self.assertEqual(json.loads((self.root/'connected-game.json').read_text())['primaryId'],ID)
+    def test_lobby_choice_uses_existing_reader_and_preserves_roster_body(self):
+        data=self.root/'userdata';profiles=data/'Profiles';profiles.mkdir(parents=True)
+        (profiles/'lobby.json').write_text('{"Enabled":true,"ID":"MMBG_Woods"}')
+        server=bridge.Bridge(data/'DeveloperTitles',peer=lambda port:12345,port=0)
+        server.start();self.port=server.server.server_address[1];self.addCleanup(server.close)
+        status,body=self.request('/rs-developers-v1')
+        self.assertEqual(status,200)
+        self.assertEqual(body,b'RSINS1\t0|0|stay|0|current|0|0|0\nRSLOBBY1\tMMBG_Woods\nRSDEV1\n')
     def test_port_is_outside_the_windows_dynamic_range(self):
         # Hyper-V/WSL/Docker reserve random blocks of 49152-65535 (WinError 10013).
         self.assertLess(bridge.PORT,49152)
@@ -128,6 +136,6 @@ class BridgeTests(unittest.TestCase):
         with patch.object(server,'write_status',side_effect=OSError('status file locked')):
             server.start();self.port=server.server.server_address[1];self.addCleanup(server.close)
             status,body=self.request('/rs-developers-v1')
-        self.assertEqual(status,200);self.assertEqual(body,b'RSDEV1\n')
+        self.assertEqual(status,200);self.assertEqual(body,b'RSINS1\t0|0|stay|0|current|0|0|0\nRSDEV1\n')
 
 if __name__=='__main__':unittest.main()

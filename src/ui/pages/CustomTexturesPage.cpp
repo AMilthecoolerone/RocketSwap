@@ -377,7 +377,54 @@ std::pair<bool, std::string> ImportBall(const std::filesystem::path& source) {
       std::filesystem::remove_all(temporary, ec);
       return {false, "The ball archive contains no PNG, JPG, or JPEG image."};
     }
-    image = images.front();
+    auto scoreBallImage = [](const std::filesystem::path& path) -> int {
+      const std::string stem = Lower(path.stem().string());
+      int score = 0;
+      if (stem.find("diffuse") != std::string::npos ||
+          stem.find("albedo") != std::string::npos ||
+          stem.find("basecolor") != std::string::npos)
+        score += 40;
+      if (stem.size() >= 2 && stem.compare(stem.size() - 2, 2, "_d") == 0)
+        score += 25;
+      else if (stem.find("_d_") != std::string::npos)
+        score += 25;
+      if (stem.find("ball") != std::string::npos) score += 20;
+      if (stem.find("color") != std::string::npos ||
+          stem.find("tex") != std::string::npos)
+        score += 10;
+      if (stem.find("normal") != std::string::npos ||
+          stem.find("norm") != std::string::npos ||
+          stem.find("nrm") != std::string::npos ||
+          (stem.size() >= 2 && stem.compare(stem.size() - 2, 2, "_n") == 0))
+        score -= 80;
+      if (stem.find("mask") != std::string::npos ||
+          stem.find("rough") != std::string::npos ||
+          stem.find("spec") != std::string::npos ||
+          stem.find("metal") != std::string::npos ||
+          stem.find("occl") != std::string::npos ||
+          stem.find("emissive") != std::string::npos ||
+          stem.find("bump") != std::string::npos ||
+          stem.find("height") != std::string::npos)
+        score -= 70;
+      if (stem.find("preview") != std::string::npos ||
+          stem.find("thumb") != std::string::npos ||
+          stem.find("icon") != std::string::npos ||
+          stem.find("banner") != std::string::npos ||
+          stem.find("screenshot") != std::string::npos)
+        score -= 60;
+      return score;
+    };
+    image = *std::max_element(
+        images.begin(), images.end(),
+        [&](const std::filesystem::path& a, const std::filesystem::path& b) {
+          const int sa = scoreBallImage(a);
+          const int sb = scoreBallImage(b);
+          if (sa != sb) return sa < sb;
+          std::error_code sizeEcA, sizeEcB;
+          const auto szA = std::filesystem::file_size(a, sizeEcA);
+          const auto szB = std::filesystem::file_size(b, sizeEcB);
+          return (sizeEcA ? 0ULL : szA) < (sizeEcB ? 0ULL : szB);
+        });
   }
   const auto folder = UniqueFolder(Balls, source.stem().string());
   const std::string copied = CopyImage(image, folder, "ball");
@@ -733,7 +780,8 @@ std::string ActivePackName(int category) {
   if (category == Decals) {
     bool hasActivePatch =
         std::filesystem::is_regular_file(RecordPath(category)) ||
-        std::filesystem::is_regular_file(backup / L"fennec_none_material.json");
+        std::filesystem::is_regular_file(backup / L"fennec_none_material.json") ||
+        std::filesystem::is_regular_file(backup / L"no_decal_slot.json");
     if (!hasActivePatch && std::filesystem::is_directory(backup))
       for (const auto& file : std::filesystem::directory_iterator(backup)) {
         if (!file.is_regular_file()) continue;
@@ -980,10 +1028,9 @@ void CustomTexturesPage::Refresh() {
       name = manifest.value("name", name);
       equipTarget = manifest.value("equipTarget", std::string{});
       if (category_ == Decals) {
-        const int targetId = DecalTargetId(manifest);
-        equipTarget = targetId > 0 ? EquipTargetLabel(
-                                         manifest.value("bodyId", -1), targetId)
-                                   : "Choose a decal target";
+        const int bodyId = manifest.value("bodyId", -1);
+        equipTarget = bodyId >= 0 ? EquipTargetLabel(bodyId, 0)
+                                  : "Active car - No Decal";
       }
     } catch (...) {
     }

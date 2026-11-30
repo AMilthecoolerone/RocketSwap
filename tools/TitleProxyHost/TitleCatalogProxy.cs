@@ -1221,7 +1221,8 @@ namespace Rocket_Swap
                 // scene setup and streaming. Legacy enums can leave the lobby black.
                 "MMBG_EuroDusk", "MMBG_AquaGrass", "MMBG_BeachNightGrass", "MMBG_Woods",
                 "MMBG_TokyoArcade", "MMBG_FutureUtopia", "MMBG_Anniversary", "MMBG_Mall",
-                "MMBG_Paris", "MMBG_FuturaNight"
+                "MMBG_Paris", "MMBG_FuturaNight",
+                "MMBG_UtopiaSnow", "MMBG_ParkSnowy", "MMBG_FireAndIce", "MMBG_Oasis", "MMBG_Vida", "MMBG_TokyoHax", "MMBG_WoodsNight"
             };
             if (string.IsNullOrWhiteSpace(requested) || !allowed.Contains(requested)) return 0;
             JObject ui = root["UIConfig"] as JObject;

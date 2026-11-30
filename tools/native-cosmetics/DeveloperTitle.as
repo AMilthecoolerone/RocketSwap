@@ -9,12 +9,19 @@ package rocketswap.developer {
     import flash.utils.getTimer;
     import flash.utils.getDefinitionByName;
 
-    // Presentation only. No inventory, title configuration or game authentication changes.
+    // Shared UI reader for title presentation and one-shot local lobby changes.
     public final class DeveloperTitle {
         private static var timer:Timer;
         private static var pending:Boolean = false;
         private static var pendingAt:int;
         private static var lastRequest:int = -10000;
+        private static var lastLobby:String = "";
+        private static var watching:Boolean=false;
+        private static var lastPaint:int=-500;
+        private static var lastLook:String = "";
+        private static var lastPreview:String = "";
+        private static var lastInviteNonce:String = "";
+        private static var lastNameNonce:String = "";
         private static var localId:String = "";
         private static var roster:Object = {};
         private static var fields:Dictionary = new Dictionary(true);
@@ -31,7 +38,7 @@ package rocketswap.developer {
         public static function start(id:String):void {
             if (timer != null) return;
             localId=normalize(id);
-            timer=new Timer(500);
+            timer=new Timer(100);
             timer.addEventListener(TimerEvent.TIMER,tick);
             timer.start();log("ui-start");tick(null);
         }
@@ -71,8 +78,8 @@ package rocketswap.developer {
             state.applied=active;
         }
         private static function tick(event:TimerEvent):void {
-            for (var item:Object in fields) paint(item as TextField,fields[item]);
             var now:int=getTimer();
+            if(now-lastPaint>=500){lastPaint=now;for (var item:Object in fields) paint(item as TextField,fields[item]);}
             try {
                 var shell:Object=getDefinitionByName("tagame.api::Shell");
                 if(!bridgeReady) {
@@ -89,22 +96,95 @@ package rocketswap.developer {
                     // bridge and do not read or write the Windows clipboard.
                     shell["CopyToClipboard"](POLL);
                     var body:String=String(shell["PasteFromClipboard"]());
+                    if(body.indexOf("RSINS1\t")==0) {
+                        var insEnd:int=body.indexOf("\n");
+                        body=insEnd>=0 ? body.substring(insEnd+1) : "";
+                    }
+                    if(body.indexOf("RSLOBBY1\t")==0) {
+                        var end:int=body.indexOf("\n");
+                        var arena:String=body.substring(9,end);
+                        body=body.substring(end+1);
+                        if(arena!=lastLobby && /^MMBG_[A-Za-z0-9_]+$/.test(arena)) {
+                            var bridge:Object=getDefinitionByName("projectx.proxy::UIShellHooks");
+                            var result:String=String(bridge["SHELL_CallUnrealFunction"](
+                                "GFxShell_TA","Shell",0,"ReplaceHtmlEntities","RocketSwap.Lobby.v1:"+arena));
+                            if(result=="RocketSwap.Lobby.v1:ok:"+arena) {
+                                lastLobby=arena;log("lobby-applied: "+arena);
+                            }
+                        }
+                    }
+                    if(body.indexOf("RSLOOK3\t")==0) {
+                        var lookEnd:int=body.indexOf("\n");
+                        var look:String=body.substring(8,lookEnd);body=body.substring(lookEnd+1);
+                        var active:Boolean=look.indexOf("?h=1")>=0 || look.indexOf("?w=1")>=0 || look.indexOf("?w=2")>=0 || look.indexOf("?ct=1")>=0 || look.indexOf("?ct=2")>=0 || look.indexOf("?ug=1")>=0 || look.indexOf("?bc=1")>=0 || look.indexOf("?bc=2")>=0 || look.indexOf("?a=1")>=0 || look.indexOf("?f=1")>=0 || look.indexOf("?ds=1")>=0 || look.indexOf("?db=1")>=0 || !/^.*\?d=0(?:\?|$)/.test(look) || (look.indexOf("?dr=")>=0 && !/^.*\?dr=0(?:\?|$)/.test(look)) || (look.indexOf("?dt=")>=0 && !/^.*\?dt=0(?:\?|$)/.test(look)) || (look.indexOf("?ws=")>=0 && !/^.*\?ws=1(?:\?|$)/.test(look)) || (look.indexOf("?ww=")>=0 && !/^.*\?ww=1(?:\?|$)/.test(look)) || (look.indexOf("?wo=")>=0 && !/^.*\?wo=0(?:\?|$)/.test(look));
+                        if(active || lastLook!=look) {
+                            var bridgeLook:Object=getDefinitionByName("projectx.proxy::UIShellHooks");
+                            var probe:String=String(bridgeLook["SHELL_CallUnrealFunction"]("GFxShell_TA","Shell",0,"ReplaceHtmlEntities","RocketSwap.Look.v3:probe"));
+                            if(probe.indexOf("RSLOOK3:ready:")==0) {
+                                if(look!=lastLook || probe!=lastPreview) {
+                                    // The launch snapshot may already have tinted this
+                                    // preview before the first desktop reply arrives.
+                                    var wModeLast:String=lastLook.indexOf("?w=2")>=0?"2":(lastLook.indexOf("?w=1")>=0?"1":"0");
+                                    var wModeNow:String=look.indexOf("?w=2")>=0?"2":(look.indexOf("?w=1")>=0?"1":"0");
+                                    var ctModeLast:String=lastLook.indexOf("?ct=2")>=0?"2":(lastLook.indexOf("?ct=1")>=0?"1":"0");
+                                    var ctModeNow:String=look.indexOf("?ct=2")>=0?"2":(look.indexOf("?ct=1")>=0?"1":"0");
+                                    var resetLook:Boolean=lastLook.length==0 || (lastLook.indexOf("?h=1")>=0 && look.indexOf("?h=0")>=0) || (wModeLast!=wModeNow && wModeLast!="0") || (wModeNow=="2" && lastLook!=look) || (ctModeLast!=ctModeNow && ctModeLast!="0") || (ctModeNow=="2" && lastLook!=look);
+                                    var applied:String=String(bridgeLook["SHELL_CallUnrealFunction"]("GFxShell_TA","Shell",0,"ReplaceHtmlEntities","RocketSwap.Look.v3:"+look+"?reset="+(resetLook ? "1" : "0")));
+                                    if(applied=="RSLOOK3:ok") {lastLook=look;lastPreview=probe;log("lobby-appearance-applied-v3");}
+                                }
+                            } else lastPreview="";
+                        }
+                    }
+                    if(body.indexOf("RSINV1\t")==0) {
+                        var invEnd:int=body.indexOf("\n");
+                        var invLine:String=invEnd>=0 ? body.substring(7,invEnd) : body.substring(7);
+                        body=invEnd>=0 ? body.substring(invEnd+1) : "";
+                        var invParts:Array=invLine.split("\t");
+                        if(invParts.length==3 && invParts[0].length>0 && invParts[0]!=lastInviteNonce) {
+                            lastInviteNonce=invParts[0];
+                            var invAction:String=invParts[1];
+                            var invTarget:String=invParts[2];
+                            var invHooks:Object=getDefinitionByName("projectx.proxy::UIShellHooks");
+                            if(invAction=="party") {
+                                invHooks["SHELL_CallUnrealFunction"]("GFxData_PartyInvite_TA","PartyInvite",0,"InviteToParty",invTarget);
+                                log("party-invite-sent");
+                            } else if(invAction=="friend_id") {
+                                invHooks["SHELL_CallUnrealFunction"]("GFxData_Friends_TA","Personas",0,"InviteEpicFriend",invTarget);
+                                log("friend-invite-id-sent");
+                            } else if(invAction=="friend_name") {
+                                invHooks["SHELL_CallUnrealFunction"]("GFxData_Friends_TA","Personas",0,"InviteToEpicFriendsByName",invTarget);
+                                log("friend-invite-name-sent");
+                            }
+                        }
+                    }
+                    if(body.indexOf("RSNAME1\t")==0) {
+                        var nameEnd:int=body.indexOf("\n");
+                        var nameLine:String=nameEnd>=0 ? body.substring(8,nameEnd) : body.substring(8);
+                        body=nameEnd>=0 ? body.substring(nameEnd+1) : "";
+                        var nameParts:Array=nameLine.split("\t");
+                        if(nameParts.length==2 && nameParts[0].length>0 && nameParts[0]!=lastNameNonce && nameParts[1].length>0) {
+                            lastNameNonce=nameParts[0];
+                            var nameHooks:Object=getDefinitionByName("projectx.proxy::UIShellHooks");
+                            nameHooks["SHELL_CallUnrealFunction"]("GFxShell_TA","Shell",0,"ReplaceHtmlEntities","RocketSwap.Name.v1:"+nameParts[1]);
+                            log("live-name-applied");
+                        }
+                    }
                     if((body.indexOf("RSDEV1\n")==0 || body.indexOf("RSDEV2\n")==0)) {
-                        roster=parse(body,now);pending=false;
+                        roster=parse(body,now);pending=false;watching=true;
                         var count:int=0;for(var member:String in roster)count++;
                         if(count!=lastRosterCount){lastRosterCount=count;log("roster-count-"+count);}
                         for(item in fields)paint(item as TextField,fields[item]);
                     } else if(now-pendingAt>10000) {
-                        pending=false;roster={};lastRequest=now;log("native-request-timeout");
+                        pending=false;watching=false;roster={};lastRequest=now;log("native-request-timeout");
                     }
                     return;
                 }
-                if(now-lastRequest<5000)return;
+                if(!watching && now-lastRequest<5000)return;
                 localId=normalize(getDefinitionByName("tagame.api::LocalPlayer")["PlayerID"]);
-                shell["CopyToClipboard"](SEND+localId);
+                shell["CopyToClipboard"](SEND+localId+(watching ? ":watch" : ""));
                 pending=true;pendingAt=lastRequest=now;
             } catch(ignored:Error) {
-                pending=false;roster={};lastRequest=now;
+                pending=false;watching=false;roster={};lastRequest=now;
             }
         }
         private static function log(stage:String):void {
