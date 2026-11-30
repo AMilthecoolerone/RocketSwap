@@ -53,18 +53,15 @@ std::filesystem::path WindowsFontsFolder() {
 }
 
 FaceSet LoadFaces(const std::filesystem::path& bundled, const std::filesystem::path& system) {
-    const auto face = [&](const char* preferred, const char* portable, const char* alternative) {
-        if (!system.empty()) {
-            if (auto* font = LoadFace(system / preferred, 1.0f)) return font;
-        }
+    const auto face = [&](const char* portable, const char* fallback) {
         if (auto* font = LoadFace(bundled / portable, 1.0f)) return font;
-        return system.empty() ? nullptr : LoadFace(system / alternative, 1.0f);
+        return system.empty() ? nullptr : LoadFace(system / fallback, 1.0f);
     };
     FaceSet faces;
-    faces.regular = face("arial.ttf", "Inter-Regular.ttf", "segoeui.ttf");
-    faces.medium = face("arial.ttf", "Inter-Medium.ttf", "seguisb.ttf");
-    faces.semibold = face("arialbd.ttf", "Inter-SemiBold.ttf", "seguisb.ttf");
-    faces.display = face("seguisb.ttf", "InterDisplay-SemiBold.ttf", "segoeuib.ttf");
+    faces.regular = face("Inter-Regular.ttf", "segoeui.ttf");
+    faces.medium = face("Inter-Medium.ttf", "segoeui.ttf");
+    faces.semibold = face("Inter-SemiBold.ttf", "seguisb.ttf");
+    faces.display = face("InterDisplay-SemiBold.ttf", "seguisb.ttf");
     // The embedded font keeps login and the UI usable even if neither the
     // Windows fonts nor the portable font files are available.
     if (!faces.regular) faces.regular = ImGui::GetIO().Fonts->AddFontDefault();
@@ -98,12 +95,12 @@ bool LoadFonts(const std::string& assetsDir, std::string* error) {
     }
 
     //      role                face                size  track  leading
-    Define(Role::Display,       g_faces.display,    27.0f, -0.44f, 1.20f);
-    Define(Role::PageTitle,     g_faces.display,    24.0f, -0.30f, 1.22f);
+    Define(Role::Display,       g_faces.display,    40.0f, -0.78f, 1.12f);
+    Define(Role::PageTitle,     g_faces.display,    31.0f, -0.48f, 1.18f);
     Define(Role::Numeric,       g_faces.display,    24.0f, -0.40f, 1.15f);
     Define(Role::NumericLarge,  g_faces.display,    34.0f, -0.70f, 1.10f);
 
-    Define(Role::SectionTitle,  g_faces.semibold,   14.5f, -0.14f, 1.32f);
+    Define(Role::SectionTitle,  g_faces.semibold,   16.0f, -0.18f, 1.30f);
     Define(Role::CardTitle,     g_faces.semibold,   13.0f,  0.00f, 1.35f);
     Define(Role::Body,          g_faces.regular,    13.5f,  0.00f, 1.55f);
     Define(Role::ReadingBody,   g_faces.regular,    15.5f,  0.00f, 1.65f);
@@ -112,7 +109,7 @@ bool LoadFonts(const std::string& assetsDir, std::string* error) {
     Define(Role::Secondary,     g_faces.regular,    12.5f,  0.00f, 1.50f);
     Define(Role::Caption,       g_faces.regular,    11.5f,  0.05f, 1.45f);
     Define(Role::Overline,      g_faces.semibold,    9.5f,  0.72f, 1.30f, /*uppercase=*/true);
-    Define(Role::Button,        g_faces.medium,     12.5f,  0.00f, 1.20f);
+    Define(Role::Button,        g_faces.semibold,   12.5f,  0.00f, 1.20f);
     Define(Role::ButtonSmall,   g_faces.medium,     12.0f,  0.00f, 1.20f);
     Define(Role::NavItem,       g_faces.medium,     13.0f,  0.00f, 1.20f);
     Define(Role::Badge,         g_faces.medium,     11.0f,  0.10f, 1.20f);

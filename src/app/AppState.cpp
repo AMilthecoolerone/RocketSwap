@@ -14,12 +14,7 @@ float Preferences::ScaleFactor() const {
 }
 
 void AppState::Navigate(PageId next) {
-    if (next == page) {
-        return;
-    }
-    previousPage = page;
     page = next;
-    pageTransition = 0.0f;
 }
 
 const char* PageTitle(PageId page) {

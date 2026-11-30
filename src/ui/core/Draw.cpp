@@ -182,11 +182,12 @@ std::string Truncate(type::Role role, const char* text, float maxWidth) {
     }
     const std::string source = text;
     const float ellipsisWidth = TextSize(role, "\xE2\x80\xA6").x;  // U+2026
-    const float budget = std::max(0.0f, maxWidth - ellipsisWidth);
+    if (maxWidth < ellipsisWidth) return {};
+    const float budget = maxWidth - ellipsisWidth;
 
     size_t keep = 0;
     for (size_t i = 1; i <= source.size(); ++i) {
-        if ((source[i - 1] & 0xC0) == 0x80) {
+        if (i < source.size() && (source[i] & 0xC0) == 0x80) {
             continue;  // don't measure mid-code-point
         }
         if (TextSize(role, source.c_str(), source.c_str() + i).x > budget) {
@@ -203,7 +204,7 @@ std::string Truncate(type::Role role, const char* text, float maxWidth) {
 
 void TextIn(ImDrawList* dl, type::Role role, const ImRect& box, ImU32 color, const char* text,
             Align align, bool verticalCenter, bool ellipsis) {
-    if (text == nullptr || *text == '\0') {
+    if (text == nullptr || *text == '\0' || box.GetWidth() <= 0.0f) {
         return;
     }
     const float available = box.GetWidth();

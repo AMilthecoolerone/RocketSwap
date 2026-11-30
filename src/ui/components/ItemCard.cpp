@@ -66,11 +66,12 @@ ItemCardResult ItemCard(const char* id, const ImRect& bounds, const ItemCardData
 
     const float scale = theme::Active().scale();
     const ImRect box = state.bounds;
-    const float rounding = m.radiusMd;
+    const float rounding = m.radiusLg;
     const float alpha = data.disabled ? 0.45f : 1.0f;
 
-    // Keep the catalogue neutral; rarity lives in the caption's colored dot.
-    draw::Rect(dl, box, theme::Mix(c.surface, c.surfaceHover, state.hover * 0.55f), rounding);
+    const ImU32 captionFill = theme::Mix(theme::Mix(c.surface, c.surfaceHover, state.hover),
+                                         c.navSelected, selected);
+    draw::Rect(dl, box, captionFill, rounding);
 
     // --- artwork, flush with the card's top edge --------------------------
     const float art = box.GetWidth();
@@ -105,11 +106,6 @@ ItemCardResult ItemCard(const char* id, const ImRect& bounds, const ItemCardData
 
     // --- caption strip ----------------------------------------------------
     const ImRect strip(box.Min.x, artBox.Max.y, box.Max.x, box.Max.y);
-    if (selected > 0.02f) {
-        draw::Rect(dl, strip, theme::WithAlpha(c.accent, selected * 0.14f), rounding,
-                   ImDrawFlags_RoundCornersBottom);
-    }
-
     float y = strip.Min.y + m.lg;
     const ImRect nameBox(box.Min.x + m.lg, y, box.Max.x - m.lg,
                          y + type::LineHeight(type::Role::CardTitle));
@@ -159,11 +155,11 @@ ItemCardResult ItemRow(const char* id, const ImRect& bounds, const ItemCardData&
     const ImRect box = state.bounds;
     const float rounding = m.radiusXs;
 
-    const ImU32 fill = theme::Mix(theme::WithAlpha(c.surfaceHover, state.hover * 0.65f),
-                                  theme::WithAlpha(c.textPrimary, 0.09f), selected);
+    const ImU32 fill = theme::Mix(theme::Mix(c.surface, c.surfaceHover, state.hover),
+                                 c.navSelected, selected);
     draw::Rect(dl, box, fill, rounding);
     draw::RectOutline(dl, box, theme::Mix(theme::Mix(c.borderSubtle,
-        c.borderStrong, state.hover), theme::WithAlpha(c.textPrimary, 0.78f), selected), rounding,
+        c.borderStrong, state.hover), c.accent, selected), rounding,
         data.selected ? std::max(1.5f, 1.75f * theme::Active().scale()) : m.borderWidth);
     draw::FocusRing(dl, box, rounding, state.focus);
 

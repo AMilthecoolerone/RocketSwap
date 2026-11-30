@@ -55,14 +55,14 @@ Colors ResolveColors(const ButtonOptions& options, float hover, float press) {
             const ImU32 active = options.primaryColor != 0
                 ? theme::Mix(base, c.canvas, 0.15f) : c.accentActive;
             out.fill = theme::Mix(theme::Mix(base, over, hover), active, press);
-            out.border = theme::Mix(out.fill, c.textPrimary, 0.15f);
+            out.border = 0;
             out.content = options.primaryColor != 0
                 ? (theme::RelativeLuminance(base) > 0.45f ? c.canvasDeep : theme::Hex(0xFFFFFF))
                 : c.onAccent;
             break;
         }
         case ButtonVariant::Secondary:
-            out.fill = theme::Mix(c.surfaceRaised, c.surfaceHover, std::max(hover, press * 0.6f));
+            out.fill = theme::Mix(c.surface, c.surfaceHover, std::max(hover, press * 0.6f));
             out.border = theme::Mix(c.border, c.borderStrong, hover * 0.75f);
             out.content = c.textPrimary;
             break;
@@ -140,24 +140,27 @@ bool Button(const char* id, const ImRect& bounds, const char* label,
     if ((colors.border & IM_COL32_A_MASK) != 0) {
         draw::RectOutline(dl, box, colors.border, spec.rounding);
     }
-    if (state.hover > 0.01f && !options.disabled) {
-        draw::HDivider(dl, box.Min.x + spec.rounding, box.Max.x - spec.rounding,
-                       box.Min.y + theme::M().borderWidth,
-                       theme::WithAlpha(theme::C().textPrimary, state.hover * 0.055f));
-    }
     draw::FocusRing(dl, box, spec.rounding, state.focus);
 
-    // Content is laid out as a centred row of [icon] [label] [icon].
+    const int iconCount = (options.leadingIcon != icons::Icon::None) +
+                          (options.trailingIcon != icons::Icon::None);
     const bool hasLabel = label != nullptr && *label != '\0';
-    const float labelWidth = hasLabel ? draw::TextSize(spec.role, label).x : 0.0f;
-    float contentWidth = labelWidth;
-    if (options.leadingIcon != icons::Icon::None) {
-        contentWidth += spec.iconSize + (hasLabel ? spec.iconGap : 0.0f);
+    const float iconWidth = spec.iconSize * iconCount;
+    const float gapWidth = hasLabel ? spec.iconGap * iconCount : 0.0f;
+    const float maxLabelWidth = std::max(0.0f, box.GetWidth() - iconWidth - gapWidth -
+                                                    spec.paddingX * 2.0f);
+    std::string truncated;
+    float labelWidth = hasLabel ? draw::TextSize(spec.role, label).x : 0.0f;
+    // Allow a pixel for the snapping applied to the button bounds.
+    if (labelWidth > maxLabelWidth + 1.0f) {
+        truncated = draw::Truncate(spec.role, label, maxLabelWidth);
+        label = truncated.c_str();
+        labelWidth = draw::TextSize(spec.role, label).x;
     }
-    if (options.trailingIcon != icons::Icon::None) {
-        contentWidth += spec.iconSize + (hasLabel ? spec.iconGap : 0.0f);
-    }
+    const bool showLabel = labelWidth > 0.0f;
+    const float contentWidth = iconWidth + (showLabel ? labelWidth + gapWidth : 0.0f);
 
+    dl->PushClipRect(box.Min, box.Max, true);
     float cursorX = std::round(box.GetCenter().x - contentWidth * 0.5f);
     const float centerY = box.GetCenter().y;
 
@@ -165,9 +168,9 @@ bool Button(const char* id, const ImRect& bounds, const char* label,
         icons::DrawCentered(dl, options.leadingIcon,
                             ImVec2(cursorX + spec.iconSize * 0.5f, centerY), spec.iconSize,
                             colors.content);
-        cursorX += spec.iconSize + (hasLabel ? spec.iconGap : 0.0f);
+        cursorX += spec.iconSize + (showLabel ? spec.iconGap : 0.0f);
     }
-    if (hasLabel) {
+    if (showLabel) {
         draw::Text(dl, spec.role, ImVec2(cursorX, draw::TextBaselineY(spec.role, box)),
                    colors.content, label);
         cursorX += labelWidth + (options.trailingIcon != icons::Icon::None ? spec.iconGap : 0.0f);
@@ -177,6 +180,7 @@ bool Button(const char* id, const ImRect& bounds, const char* label,
                             ImVec2(cursorX + spec.iconSize * 0.5f, centerY), spec.iconSize,
                             colors.content);
     }
+    dl->PopClipRect();
 
     return state.pressed;
 }

@@ -38,6 +38,12 @@ ImRect PageColumn(float availableWidth, float maxWidth) {
     return PageContentRect(full, maxWidth);
 }
 
+ImRect MiscToolColumn(float availableWidth) {
+    ImRect area = PageColumn(availableWidth);
+    area.Min.y += theme::M().xl - theme::M().pagePadY;
+    return area;
+}
+
 float PageBottomPadding() {
     return theme::M().x5l;
 }

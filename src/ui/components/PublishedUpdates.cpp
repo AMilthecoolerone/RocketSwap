@@ -58,21 +58,32 @@ PublishedFeed& Feed() {
     return feed;
 }
 
+float SummaryHeight(const app::ChangelogEntry& entry, float width) {
+    const auto& m = theme::M();
+    float height = 0.0f;
+    int shown = 0;
+    for (const auto& line : entry.lines) {
+        if (line.note) continue;
+        if (shown == 3) break;
+        height += (shown > 0 ? m.sm : 0.0f) +
+                  draw::TextWrappedHeight(type::Role::Body, width, line.text.c_str());
+        ++shown;
+    }
+    return height;
+}
+
 bool UpdateCard(const ImRect& card, const app::ChangelogEntry& u, int index) {
     const theme::Palette& c = theme::C();
     const theme::Metrics& m = theme::M();
-    const float scale = theme::Active().scale();
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
     char id[48];
     std::snprintf(id, sizeof(id), "##update%d", index);
     const Interaction s = Interactive(id, Snap(card));
 
-    // A near-black "document" surface; the border lights up on hover.
-    draw::Rect(dl, s.bounds, c.canvasDeep, m.radiusMd);
-    draw::RectOutline(dl, s.bounds, theme::Mix(c.borderSubtle, c.accentBorder, s.hover),
-                      m.radiusMd);
-    draw::FocusRing(dl, s.bounds, m.radiusMd, s.focus);
+    draw::Panel(dl, s.bounds, theme::Mix(c.surface, c.surfaceHover, s.hover),
+                theme::Mix(c.borderSubtle, c.accentBorder, s.hover), m.radiusLg);
+    draw::FocusRing(dl, s.bounds, m.radiusLg, s.focus);
 
     ImRect in = Inset(s.bounds, m.xl, m.lg);
 
@@ -119,7 +130,6 @@ bool UpdateCard(const ImRect& card, const app::ChangelogEntry& u, int index) {
         ++shown;
     }
     dl->PopClipRect();
-    (void)scale;
     return s.pressed;
 }
 
@@ -178,7 +188,12 @@ void PublishedUpdates::DrawCards(ImRect& area, std::size_t maximumEntries, bool 
     const int columns = count > 1 && area.GetWidth() >= 720.0f * scale ? 2 : 1;
     const float gap = m.md;
     const float cardWidth = (area.GetWidth() - gap * (columns - 1)) / columns;
-    const float cardHeight = std::round(206.0f * scale);
+    const float chromeHeight = m.lg * 2.0f + m.md * 2.0f + type::LineHeight(type::Role::Body) +
+        std::max(type::LineHeight(type::Role::CardTitle), BadgeHeight(BadgeOptions{.compact = true}));
+    float tallest = 0.0f;
+    for (std::size_t i = 0; i < count; ++i)
+        tallest = std::max(tallest, SummaryHeight(feed.entries[i], cardWidth - m.xl * 2.0f));
+    const float cardHeight = std::round(std::clamp(tallest + chromeHeight, 140.0f * scale, 206.0f * scale));
     const std::size_t rows = (count + columns - 1) / columns;
     ImRect grid = TakeTop(area, cardHeight * rows + gap * (rows - 1));
     for (std::size_t i = 0; i < count; ++i) {

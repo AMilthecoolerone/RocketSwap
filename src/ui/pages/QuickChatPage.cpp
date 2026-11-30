@@ -76,7 +76,7 @@ void QuickChatPage::Draw(const ImRect &content, PageContext &) {
         EndScrollArea();
         return;
     }
-    ImRect area = PageColumn(content.GetWidth(), 1100 * s);
+    ImRect area = MiscToolColumn(content.GetWidth());
     auto *dl = ImGui::GetWindowDrawList();
     ImRect top = TakeTop(area, 68 * s);
     auto toggle = TakeRight(top, ToggleSize().x);

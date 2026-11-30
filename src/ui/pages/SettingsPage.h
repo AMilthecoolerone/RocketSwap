@@ -23,7 +23,6 @@ private:
     unsigned long long reportsRefreshAt_ = 0;
     struct InstallationResult { std::string name, detail; bool good; };
     std::vector<InstallationResult> installationResults_;
-    void DrawSectionNav(const ImRect& bounds, PageContext& context);
     void DrawSettings(ImRect& area, PageContext& context);
     void DrawHealth(ImRect& area, PageContext& context);
     void DrawLanguageSettings(ImRect& area, PageContext& context);

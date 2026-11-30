@@ -73,15 +73,15 @@ FieldPaint PaintFrame(const char* id, const ImRect& bounds, bool disabled) {
                                     theme::Active().motion().hover);
 
     const ImU32 fill = disabled ? c.surface
-                                : theme::Mix(c.surfaceInset, c.surfaceRaised, hover * 0.45f);
+                                : theme::Mix(c.surfaceInset, c.surfaceRaised, hover * 0.34f);
     const ImU32 border = disabled
                              ? c.borderSubtle
                              : theme::Mix(theme::Mix(c.border, c.borderStrong, hover), c.accent,
-                                          focus * 0.68f);
+                                          focus);
 
     draw::Rect(dl, bounds, fill, rounding);
     draw::RectOutline(dl, bounds, border, rounding);
-    draw::FocusRing(dl, bounds, rounding, focus * 0.55f);
+    draw::FocusRing(dl, bounds, rounding, focus);
 
     FieldPaint paint;
     paint.box = bounds;

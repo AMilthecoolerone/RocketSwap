@@ -1,7 +1,6 @@
 // Navigation model.
 //
-// One table describes the sidebar, the keyboard shortcuts and the dashboard's
-// quick links, so the three can never disagree about what exists.
+// Navigation entries supply the labels and icons for the sidebar and dashboard.
 #pragma once
 
 #include <vector>
@@ -23,8 +22,7 @@ struct NavEntry {
 const std::vector<NavEntry>& NavEntries();
 const NavEntry& NavEntryFor(app::PageId page);
 
-// Applies Ctrl+1..9 and Ctrl+, shortcuts. No effect while a text field has
-// keyboard focus.
+// Applies Ctrl+1 through Ctrl+8, Ctrl+L and Ctrl+, outside text fields.
 void ApplyNavigationShortcuts(app::AppState& state);
 
 }  // namespace rs::ui

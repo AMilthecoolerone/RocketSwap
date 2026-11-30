@@ -14,9 +14,9 @@
 #include <string>
 #include <vector>
 #include <windows.h>
+#include <shellapi.h>
 #include <commdlg.h>
 #include <shlobj.h>
-#include <shellapi.h>
 #include <miniz.h>
 #include <nlohmann/json.hpp>
 
@@ -25,12 +25,11 @@
 #include "ui/components/PageHeader.h"
 #include "ui/components/Modal.h"
 #include "ui/components/Panel.h"
-#include "ui/components/SegmentedControl.h"
+#include "ui/components/Tabs.h"
 #include "ui/components/StatusBadge.h"
 #include "ui/components/Toast.h"
 #include "ui/components/Toggle.h"
 #include "ui/components/Tooltip.h"
-#include "ui/core/Anim.h"
 #include "ui/core/AnimatedBackground.h"
 #include "ui/core/Draw.h"
 #include "ui/core/Layout.h"
@@ -44,16 +43,7 @@
 namespace rs::ui {
 namespace {
 
-struct Section {
-    const char* label;
-};
-
-constexpr std::array<Section, 4> kSections{{
-    {"Settings"},
-    {"Language"},
-    {"Feature checks"},
-    {"Backgrounds"},
-}};
+constexpr std::array kSections{"General", "Language", "Feature checks", "Appearance"};
 
 std::filesystem::path DataRoot() {
     wchar_t local[MAX_PATH]{};
@@ -117,42 +107,6 @@ bool ExportPresetArchive(const std::filesystem::path& path, PageContext& context
 bool ImportPresetArchive(const std::filesystem::path& path, PageContext& context,
                          std::string& error) { return ImportPreset(path, context, error); }
 
-void SettingsPage::DrawSectionNav(const ImRect& bounds, PageContext& context) {
-    app::SettingsState& s = context.state->settings;
-    const theme::Palette& c = theme::C();
-    const theme::Metrics& m = theme::M();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-
-    for (size_t i = 0; i < kSections.size(); ++i) {
-        const ImRect row(bounds.Min.x, bounds.Min.y + (m.navItemHeight + m.xxs) * i,
-                         bounds.Max.x,
-                         bounds.Min.y + (m.navItemHeight + m.xxs) * i + m.navItemHeight);
-        char id[48];
-        std::snprintf(id, sizeof(id), "##settingsSection%zu", i);
-        const Interaction state = Interactive(id, Snap(row));
-        const bool selected = static_cast<int>(i) == s.sectionIndex;
-        const float on = anim::Value(state.id, 24, selected ? 1.0f : 0.0f,
-                                     theme::Active().motion().selection);
-
-        draw::Rect(dl, state.bounds,
-                   theme::Mix(theme::WithAlpha(c.surfaceHover, state.hover * 0.85f),
-                              c.navSelected, on),
-                   m.radiusSm + 1.0f);
-        draw::FocusRing(dl, state.bounds, m.radiusSm + 1.0f, state.focus);
-
-        const ImU32 label = theme::Mix(theme::Mix(c.textSecondary, c.textPrimary, state.hover),
-                                       c.textPrimary, on);
-
-        ImRect text = state.bounds;
-        text.Min.x += m.lg;
-        draw::TextIn(dl, type::Role::NavItem, text, label, app::Tr(kSections[i].label), draw::Align::Left);
-
-        if (state.pressed) {
-            s.sectionIndex = static_cast<int>(i);
-        }
-    }
-}
-
 void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     if(repairing_ && repairTask_.valid() && repairTask_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
         const auto result=repairTask_.get(); repairing_=false; repairStatus_=result.second;
@@ -167,125 +121,107 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
                   repairStatus_.c_str());
         if(result.first)LogInfo("Repair",repairStatus_);else LogError("Repair",repairStatus_);
     }
-    app::Preferences& p = context.state->preferences;
-    const theme::Metrics& m = theme::M();
-    const float scale = theme::Active().scale();
+    auto& preferences = context.state->preferences;
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    auto* dl = ImGui::GetWindowDrawList();
+    context.services.game->Refresh();
+    const auto game = context.services.game->Status();
+    if (GetTickCount64() >= joyToKeyCheckAt_) {
+        context.services.launch->Refresh();
+        joyToKeyCheckAt_ = GetTickCount64() + 5000;
+    }
     const float width = area.GetWidth();
-    const auto& c=theme::C();
-    const auto game=context.services.game->Status();
-    SkipTop(area,m.xl);
+    const auto heading = [&](const char* label) {
+        SectionHeading(TakeTop(area, SectionHeadingHeight(label, nullptr, width) + m.md), label, nullptr);
+    };
+    const auto height = [&](const char* description, float controlWidth) {
+        return ListRowHeight(description, width - m.xl * 2.0f - m.x3l - controlWidth);
+    };
+    const auto row = [&](ImRect& group, float rowHeight, const char* label, const char* description,
+                         float controlWidth, float controlHeight, bool divider) {
+        const ImRect bounds = TakeTop(group, rowHeight);
+        if (divider) RowDivider(bounds, m.xl);
+        return ListRow(bounds, label, description, controlWidth, false, controlHeight);
+    };
+    const auto note = [&](const std::string& message) {
+        if (message.empty()) return;
+        SkipTop(area, m.md);
+        const ImRect text = Inset(area, m.xl, 0.0f);
+        SkipTop(area, draw::TextWrapped(dl, type::Role::Caption, text.Min, text.GetWidth(),
+                                        c.textSecondary, message.c_str()));
+    };
 
+    ButtonOptions action;
+    action.size = ButtonSize::Small;
+    action.variant = ButtonVariant::Secondary;
+    heading("Game setup");
+    const char* folder = game.installPath.empty() ? "Not selected" : game.installPath.c_str();
+    const float folderWidth = ButtonWidth("Change folder", action);
+    const float folderHeight = height(folder, folderWidth);
+    const bool joyDetected = context.services.launch->JoyToKeyInstalled();
+    const bool joyEnabled = context.services.launch->JoyToKeyEnabled();
+    const char* joyHelp = joyDetected ? "Restart JoyToKey automatically when launching Rocket League."
+                                     : "JoyToKey was not detected.";
+    const char* joyLabel = joyEnabled ? "Turn off" : "Turn on";
+    const float joyWidth = ButtonWidth(joyLabel, action);
+    const float joyHeight = height(joyHelp, joyWidth);
+    auto gameRows = BeginSettingsPanel(area, folderHeight + joyHeight);
+    if (Button("##selectRlFolder", row(gameRows, folderHeight, "Rocket League folder", folder,
+                                      folderWidth, ButtonHeight(action.size), false), "Change folder", action))
+        context.state->settings.folderSetupOpen = true;
+    auto companion = action;
+    companion.disabled = !joyDetected || game.running || repairing_;
+    if (Button("##joyToKeySetting", row(gameRows, joyHeight, "Launch with JoyToKey", joyHelp,
+                                       joyWidth, ButtonHeight(action.size), true), joyLabel, companion))
+        context.services.launch->SetJoyToKeyEnabled(!joyEnabled);
+    SkipTop(area, m.x3l);
 
-        {
-            const bool sideBySide=width>=760.f*scale;
-            const float cardHeight=m.rowHeight+m.md*2.0f;
-            const float cardWidth=sideBySide?(width-m.lg)*.5f:width;
-            ImRect playtime(area.Min.x,area.Min.y,area.Min.x+cardWidth,area.Min.y+cardHeight);
-            ImRect repairBox=sideBySide
-                ? ImRect(playtime.Max.x+m.lg,area.Min.y,area.Max.x,area.Min.y+cardHeight)
-                : ImRect(area.Min.x,playtime.Max.y+m.lg,area.Max.x,playtime.Max.y+m.lg+cardHeight);
-            Surface(playtime); auto play=Inset(playtime,m.xl,m.md);
-            draw::TextIn(ImGui::GetWindowDrawList(),type::Role::BodyStrong,play,c.textPrimary,"RocketSwap playtime");
-            draw::TextIn(ImGui::GetWindowDrawList(),type::Role::BodyStrong,
-                RightCenter(play,ImVec2(std::round(116.f*scale),play.GetHeight())),
-                c.accent,backend::PlaytimeLabel().c_str(),draw::Align::Right);
+    heading("Maintenance");
+    const char* repairLabel = repairing_ && !fixingItems_ ? "Repairing..." : "Repair";
+    const char* fixLabel = fixingItems_ ? "Fixing..." : "Fix connection";
+    const char* fixHelp = "Repair the item and title connection. Close Rocket League first.";
+    const float repairWidth = ButtonWidth(repairLabel, action);
+    const float fixWidth = ButtonWidth(fixLabel, action);
+    const float fixHeight = height(fixHelp, fixWidth);
+    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight);
+    action.disabled = game.running || repairing_;
+    if (Button("##repairLaunch", row(repairRows, m.rowHeight, "Repair RocketSwap", nullptr,
+                                    repairWidth, ButtonHeight(action.size), false), repairLabel, action)) {
+        repairing_ = true;
+        repairTask_ = std::async(std::launch::async, backend::RepairLaunchFiles);
+    }
+    if (Button("##fixItemsAndTitles", row(repairRows, fixHeight, "Fix items and titles", fixHelp,
+                                         fixWidth, ButtonHeight(action.size), true), fixLabel, action)) {
+        repairing_ = true;
+        fixingItems_ = true;
+        itemsFixStatus_.clear();
+        auto* titles = context.services.titles;
+        repairTask_ = std::async(std::launch::async, [titles]{ return titles->FixItemsAndTitles(); });
+    }
+    const std::string playtime = backend::PlaytimeLabel();
+    const float playtimeWidth = draw::TextSize(type::Role::BodyStrong, playtime.c_str()).x + m.sm;
+    draw::TextIn(dl, type::Role::BodyStrong,
+                 row(repairRows, m.rowHeight, "RocketSwap playtime", nullptr, playtimeWidth, m.controlSm, true),
+                 c.textSecondary, playtime.c_str(), draw::Align::Right);
+    note(itemsFixStatus_);
+    SkipTop(area, m.x3l);
 
-            Surface(repairBox); auto repairInner=Inset(repairBox,m.xl,m.md);
-            ButtonOptions repair;repair.variant=ButtonVariant::Secondary;repair.size=ButtonSize::Small;
-            repair.disabled=game.running||repairing_;
-            const auto button=RightCenter(repairInner,ImVec2(112.f*scale,ButtonHeight(repair.size))); repairInner.Max.x=button.Min.x-m.lg;
-            draw::TextIn(ImGui::GetWindowDrawList(),type::Role::BodyStrong,repairInner,c.textPrimary,"Repair RocketSwap");
-            if(Button("##repairLaunch",button,repairing_&&!fixingItems_?"Repairing...":"Repair",repair)) {
-                repairing_=true;repairTask_=std::async(std::launch::async,backend::RepairLaunchFiles);
-            }
-            SkipTop(area,sideBySide?cardHeight:cardHeight*2+m.lg);
-        }
-    SkipTop(area,m.lg);
-    {
-        const char* description = "Repair the item and title connection. Close Rocket League first.";
-        const float textWidth=width-m.xl*2.0f-120.f*scale-m.lg;
-        const float textHeight=type::LineHeight(type::Role::BodyStrong)+m.sm+
-            draw::TextWrappedHeight(type::Role::Secondary,textWidth,description);
-        auto box=TakeTop(area,std::max(m.rowHeight,textHeight)+m.md*2.0f); Surface(box); auto inner=Inset(box,m.xl,m.md);
-        ButtonOptions fix; fix.size=ButtonSize::Small; fix.disabled=game.running||repairing_;
-        const auto button=RightCenter(inner,ImVec2(120.f*scale,ButtonHeight(fix.size)));
-        inner.Max.x=button.Min.x-m.lg;
-        draw::TextIn(ImGui::GetWindowDrawList(),type::Role::BodyStrong,TakeTop(inner,type::LineHeight(type::Role::BodyStrong)+m.sm),c.textPrimary,"Fix items and titles");
-        draw::TextWrapped(ImGui::GetWindowDrawList(),type::Role::Secondary,inner.Min,inner.GetWidth(),c.textSecondary,description);
-        if(Button("##fixItemsAndTitles",button,fixingItems_?"Fixing...":"Fix connection",fix)) {
-            repairing_=true; fixingItems_=true; itemsFixStatus_.clear();
-            auto* titles=context.services.titles;
-            repairTask_=std::async(std::launch::async,[titles]{return titles->FixItemsAndTitles();});
-        }
-        if (!itemsFixStatus_.empty()) {
-            SkipTop(area,m.md);
-            const float height=draw::TextWrappedHeight(type::Role::Secondary,width,itemsFixStatus_.c_str());
-            draw::TextWrapped(ImGui::GetWindowDrawList(),type::Role::Secondary,area.Min,width,c.textSecondary,itemsFixStatus_.c_str());
-            SkipTop(area,height);
-        }
-    }
-    SkipTop(area,m.xl);
-
-    {
-        SectionHeading(TakeTop(area,SectionHeadingHeight("JoyToKey",nullptr,width)+m.lg),"JoyToKey",nullptr);
-        if(GetTickCount64()>=joyToKeyCheckAt_){context.services.launch->Refresh();joyToKeyCheckAt_=GetTickCount64()+5000;}
-        const bool detected=context.services.launch->JoyToKeyInstalled();
-        const bool enabled=context.services.launch->JoyToKeyEnabled();
-        ImRect panel=TakeTop(area,88.f*scale);Surface(panel);ImRect inner=Inset(panel,m.xl,m.md);
-        ButtonOptions companion;companion.variant=enabled?ButtonVariant::Primary:ButtonVariant::Secondary;
-        companion.disabled=!detected||game.running||repairing_;
-        const char* label=enabled?"Launch with JoyToKey: On":"Launch with JoyToKey: Off";
-        const auto button=RightCenter(inner,ImVec2(ButtonWidth(label,companion),ButtonHeight(companion.size)));inner.Max.x=button.Min.x-m.lg;
-        draw::TextIn(ImGui::GetWindowDrawList(),type::Role::BodyStrong,TakeTop(inner,26.f*scale),detected?c.success:c.textSecondary,detected?"Detected":"Not detected");
-        draw::TextIn(ImGui::GetWindowDrawList(),type::Role::Caption,inner,c.textSecondary,"Restart JoyToKey automatically when launching Rocket League.");
-        if(Button("##joyToKeySetting",button,label,companion))context.services.launch->SetJoyToKeyEnabled(!enabled);
-        SkipTop(area,m.x4l);
-    }
-
-    // Linear Dark is the single authored interface. Keep installation details
-    // here instead of presenting appearance controls that no longer vary.
-    {
-        context.services.game->Refresh();
-        SectionHeading(TakeTop(area, SectionHeadingHeight("Rocket League location", nullptr, width) + m.lg),
-                       "Rocket League location", nullptr);
-        ImRect panel = TakeTop(area, m.rowHeight + m.md * 2.0f);
-        Surface(panel);
-        ImRect row = Inset(panel, 0.0f, m.md);
-        ButtonOptions pick;
-        pick.variant = ButtonVariant::Secondary;
-        pick.leadingIcon = icons::Icon::Folder;
-        const float buttonWidth = ButtonWidth("Change folder", pick);
-        if (Button("##selectRlFolder",
-                   ListRow(row, "Rocket League folder",
-                           game.installPath.empty() ? "Not selected" : game.installPath.c_str(),
-                           buttonWidth),
-                   "Change folder", pick))
-            context.state->settings.folderSetupOpen = true;
-        SkipTop(area, m.x4l);
-    }
-    {
-        SectionHeading(TakeTop(area, SectionHeadingHeight("Certificate", nullptr, width) + m.lg),
-                       "Certificate", nullptr);
-        const char* description = "Off: approve once and keep it installed. On: remove it when the game closes; Windows asks again next launch.";
-        const float textWidth = width - std::round(240.0f * scale);
-        const float height = ListRowHeight(description, textWidth);
-        ImRect cursor = BeginSettingsPanel(area, height);
-        const ImRect row = TakeTop(cursor, height);
-        Toggle("##automaticCertificateRemoval",
-               ListRow(row, "Automatic certificate removal", description, ToggleSize().x),
-               p.automaticCertificateRemoval);
-        SkipTop(area, m.x4l);
-    }
-    {
-        SectionHeading(TakeTop(area, SectionHeadingHeight("Discord", nullptr, width) + m.lg),
-                       "Discord", nullptr);
-        ImRect cursor = BeginSettingsPanel(area, m.rowHeight);
-        const ImRect row = TakeTop(cursor, m.rowHeight);
-        Toggle("##discordPresence", ListRow(row, "Rich Presence", nullptr, ToggleSize().x),
-               p.discordRichPresence);
-        SkipTop(area, m.x4l);
-    }
+    heading("Privacy");
+    const float toggleWidth = ToggleSize().x;
+    const char* certificateHelp = "Off: approve once and keep it installed. On: remove it when the game closes; Windows asks again next launch.";
+    const float certificateHeight = height(certificateHelp, toggleWidth);
+    const char* presenceHelp = "Show RocketSwap activity on your Discord profile.";
+    const float presenceHeight = height(presenceHelp, toggleWidth);
+    auto privacyRows = BeginSettingsPanel(area, certificateHeight + presenceHeight);
+    Toggle("##automaticCertificateRemoval",
+           row(privacyRows, certificateHeight, "Automatic certificate removal", certificateHelp,
+               toggleWidth, ToggleSize().y, false), preferences.automaticCertificateRemoval);
+    Toggle("##discordPresence", row(privacyRows, presenceHeight, "Discord Rich Presence", presenceHelp,
+                                    toggleWidth, ToggleSize().y, true), preferences.discordRichPresence);
+    SkipTop(area, m.x3l);
     DrawErrorReports(area);
+    SkipTop(area, PageBottomPadding());
 }
 
 namespace {
@@ -641,39 +577,21 @@ void SettingsPage::DrawAbout(ImRect& area, PageContext& context) {
 }
 
 void SettingsPage::Draw(const ImRect& content, PageContext& context) {
-    app::SettingsState& s = context.state->settings;
-    const theme::Metrics& m = theme::M();
-    const float scale = theme::Active().scale();
-
+    auto& s = context.state->settings;
+    const auto& m = theme::M();
     ImRect area = PageContentRect(content);
-    const float width = area.GetWidth();
-
-    {
-        const ImRect header =
-            TakeTop(area, PageHeaderHeight(app::PageDescription(app::PageId::Settings), width));
-        PageHeader(header, app::Tr("Settings"), app::PageDescription(app::PageId::Settings));
-    }
-
     area.Max.y = content.Max.y - m.pagePadY;
+    PageHeader(TakeTop(area, PageHeaderHeight(nullptr, area.GetWidth())), "Settings", nullptr);
 
-    if(s.sectionIndex<0 || s.sectionIndex>=static_cast<int>(kSections.size()))s.sectionIndex=0;
-    const bool wide = width > std::round(760.0f * scale);
-    if (wide) {
-        const ImRect nav = TakeLeft(area, std::round(200.0f * scale));
-        area.Min.x += m.x4l;
-        DrawSectionNav(nav, context);
-    } else {
-        std::vector<std::string> labels;
-        for (const Section& section : kSections) {
-            labels.push_back(app::Tr(section.label));
-        }
-        SegmentedOptions options;
-        options.compact = true;
-        SegmentedControl("##settingsTabs", TakeTop(area, SegmentedHeight(options)), labels,
-                         s.sectionIndex, options);
-        SkipTop(area, m.xl);
-    }
+    const int sectionCount = static_cast<int>(kSections.size());
+    if (s.sectionIndex < 0 || s.sectionIndex >= sectionCount) s.sectionIndex = 0;
+    std::vector<TabItem> sections;
+    for (int index = 0; index < sectionCount; ++index)
+        sections.push_back({kSections[index], -1});
+    Tabs("##settingsTabs", TakeTop(area, TabsHeight()), sections, s.sectionIndex);
+    SkipTop(area, m.xl);
 
+    ImGui::PushID(s.sectionIndex);
     ImGui::SetCursorScreenPos(area.Min);
     if (BeginScrollArea("##settingsScroll", area.GetSize())) {
         const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -689,6 +607,7 @@ void SettingsPage::Draw(const ImRect& content, PageContext& context) {
         ReserveTo(body.Min.y);
     }
     EndScrollArea();
+    ImGui::PopID();
     DrawFolderSetup(context);
 }
 
@@ -717,19 +636,80 @@ void SettingsPage::DrawLanguageSettings(ImRect& area, PageContext& context) {
 
 void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
     const auto& m = theme::M();
-    SectionHeading(TakeTop(area, SectionHeadingHeight("Backgrounds", nullptr, area.GetWidth()) + m.lg),
-                   "Backgrounds", nullptr);
-    ImRect panel = TakeTop(area, m.rowHeight + m.md * 2.0f);
-    Surface(panel);
-    ImRect row = Inset(panel, 0.0f, m.md);
+    const auto& c = theme::C();
+    const float scale = theme::Active().scale();
+    const float width = area.GetWidth();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    auto& accent = context.state->preferences.accentId;
+    const auto& accents = theme::AccentOptions();
+
+    const char* themeDesc = "Choose the accent color used across navigation, highlights, and controls.";
+    SectionHeading(TakeTop(area, SectionHeadingHeight("Theme", themeDesc, width) + m.md),
+                   "Theme", themeDesc);
+
+    const float innerW = width - m.xl * 2.0f;
+    const auto grid = ComputeGrid(innerW, 180.0f * scale, m.md, 2, 4);
+    const float tileH = std::round(48.0f * scale);
+    const int count = static_cast<int>(accents.size());
+    const int rows = (count + grid.columns - 1) / grid.columns;
+    const float gridH = rows * tileH + std::max(0, rows - 1) * grid.gap;
+
+    const ImRect themePanel = TakeTop(area, gridH + m.xl * 2.0f);
+    Surface(themePanel);
+    const ImRect tiles = Inset(themePanel, m.xl, m.xl);
+
+    for (int i = 0; i < count; ++i) {
+        const auto& option = accents[i];
+        const float x = tiles.Min.x + (i % grid.columns) * (grid.cellWidth + grid.gap);
+        const float y = tiles.Min.y + (i / grid.columns) * (tileH + grid.gap);
+        const ImRect tile = Snap(ImRect(x, y, x + grid.cellWidth, y + tileH));
+        const auto hit = Interactive(option.id, tile);
+        if (!hit.visible) continue;
+        if (hit.pressed) accent = option.id;
+        const bool selected = accent == option.id;
+
+        const ImU32 swatchColor = theme::Hex(option.rgb);
+        const ImU32 baseFill = selected
+            ? theme::Flatten(c.surface, theme::WithAlpha(swatchColor, 0.14f))
+            : theme::Mix(c.surfaceInset, c.surfaceHover, hit.hover);
+        const ImU32 borderColor = selected
+            ? swatchColor
+            : theme::Mix(c.border, c.borderStrong, hit.hover);
+        draw::Panel(dl, tile, baseFill, borderColor, m.radiusMd);
+        draw::FocusRing(dl, tile, m.radiusMd, hit.focus);
+
+        ImRect inner = Inset(tile, m.lg, m.sm);
+        const float dotR = std::round(8.0f * scale);
+        const ImVec2 dotCenter(std::round(inner.Min.x + dotR + m.xxs), std::round(inner.GetCenter().y));
+        if (selected) {
+            dl->AddCircleFilled(dotCenter, dotR + std::round(3.0f * scale),
+                                theme::WithAlpha(swatchColor, 0.25f), 24);
+        }
+        dl->AddCircleFilled(dotCenter, dotR, swatchColor, 24);
+        dl->AddCircle(dotCenter, dotR, theme::WithAlpha(IM_COL32(255, 255, 255, 255), selected ? 0.35f : 0.16f), 24, 1.0f);
+
+        inner.Min.x = dotCenter.x + dotR + m.md;
+        if (selected) {
+            const ImRect check = TakeRight(inner, m.iconMd);
+            icons::DrawCentered(dl, icons::Icon::Check, check.GetCenter(), m.iconSm, swatchColor);
+            inner.Max.x -= m.xs;
+        }
+        draw::TextIn(dl, selected ? type::Role::BodyStrong : type::Role::Body,
+                     inner, selected ? c.textPrimary : c.textSecondary, option.label);
+    }
+
+    SkipTop(area, m.x3l);
+    const char* bgDesc = "Choose the animated background shown behind RocketSwap pages.";
+    SectionHeading(TakeTop(area, SectionHeadingHeight("Background", bgDesc, width) + m.md),
+                   "Background", bgDesc);
+    ImRect panel = BeginSettingsPanel(area, m.rowHeight);
     const auto& choices = AnimatedBackgroundNames();
     DropdownOptions options;
-    options.maxMenuHeight = std::round(300.0f * theme::Active().scale());
+    options.maxMenuHeight = std::round(300.0f * scale);
     Dropdown("##animatedBackground",
-             ListRow(row, "Page background", nullptr, std::round(250.0f * theme::Active().scale())),
+             ListRow(TakeTop(panel, m.rowHeight), "Page background", nullptr, std::round(250.0f * scale)),
              choices, context.state->preferences.animatedBackground, options);
-    SkipTop(area, m.xl);
-    SkipTop(area, m.x4l);
+    SkipTop(area, PageBottomPadding());
 }
 
 }  // namespace rs::ui

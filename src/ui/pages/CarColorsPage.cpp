@@ -460,7 +460,8 @@ void CarColorsPage::DrawContent(const ImRect& content, PageContext& context,
     return;
   }
 
-  ImRect area = PageColumn(content.GetWidth(), std::round(1080.f * scale));
+  ImRect area = showHeader ? PageColumn(content.GetWidth(), std::round(1080.f * scale)) :
+                            MiscToolColumn(content.GetWidth());
 
   auto* dl = ImGui::GetWindowDrawList();
 

@@ -40,6 +40,7 @@ Win32Window::~Win32Window() {
 bool Win32Window::Create(const WindowConfig& config) {
     config_ = config;
     className_ = config.className;
+    RefreshAnimationPreference();
 
     // Per-monitor v2 keeps the non-client area, cursor and DPI changes coherent
     // when the window is dragged between displays with different scaling.
@@ -103,6 +104,12 @@ void Win32Window::ApplyFrameAttributes() {
 
     SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+}
+
+void Win32Window::RefreshAnimationPreference() {
+    BOOL enabled = TRUE;
+    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
+        animationsEnabled_ = enabled != FALSE;
 }
 
 void Win32Window::Destroy() {
@@ -367,6 +374,10 @@ LRESULT Win32Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             }
             break;
         }
+
+        case WM_SETTINGCHANGE:
+            RefreshAnimationPreference();
+            break;
 
         case WM_GETMINMAXINFO: {
             auto* info = reinterpret_cast<MINMAXINFO*>(lParam);

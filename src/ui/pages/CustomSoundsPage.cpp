@@ -91,7 +91,7 @@ void CustomSoundsPage::Draw(const ImRect &content, PageContext &context) {
         EndScrollArea();
         return;
     }
-    ImRect area = PageColumn(content.GetWidth(), 1100.f * scale);
+    ImRect area = MiscToolColumn(content.GetWidth());
     auto *dl = ImGui::GetWindowDrawList();
     draw::TextIn(dl, type::Role::SectionTitle, TakeTop(area, type::LineHeight(type::Role::SectionTitle)),
                  c.textPrimary, "Custom Sounds");

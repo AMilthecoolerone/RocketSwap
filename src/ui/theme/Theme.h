@@ -13,6 +13,8 @@
 
 namespace rs::theme {
 
+inline constexpr unsigned int kWorkspaceAccent = 0xB4A1E5;
+
 // ---------------------------------------------------------------------------
 // Colour helpers
 // ---------------------------------------------------------------------------
@@ -101,19 +103,19 @@ struct Metrics {
     float x6l = 56.0f;
 
     // Corner radii.
-    float radiusXs = 4.0f;
-    float radiusSm = 6.0f;
-    float radiusMd = 8.0f;
-    float radiusLg = 10.0f;
-    float radiusXl = 12.0f;
+    float radiusXs = 3.0f;
+    float radiusSm = 5.0f;
+    float radiusMd = 7.0f;
+    float radiusLg = 9.0f;
+    float radiusXl = 14.0f;
     float radiusPill = 999.0f;
 
     // Shell.
-    float sidebarWidth = 224.0f;
-    float sidebarCollapsedWidth = 64.0f;
-    float topBarHeight = 38.0f;
-    float pagePadX = 28.0f;
-    float pagePadY = 24.0f;
+    float sidebarWidth = 216.0f;
+    float sidebarCollapsedWidth = 56.0f;
+    float topBarHeight = 36.0f;
+    float pagePadX = 32.0f;
+    float pagePadY = 28.0f;
     // Reading measure for prose and settings rows.
     float pageMaxWidth = 1180.0f;
     // Grid pages get a wider column: a catalogue benefits from more columns,
@@ -125,7 +127,7 @@ struct Metrics {
     float controlMd = 36.0f;
     float controlLg = 42.0f;
     float rowHeight = 50.0f;
-    float navItemHeight = 40.0f;
+    float navItemHeight = 32.0f;
     float iconSm = 14.0f;
     float iconMd = 16.0f;
     float iconLg = 18.0f;
@@ -192,6 +194,7 @@ struct SurfaceOption {
     Surface value;
     const char* id;
     const char* label;
+    unsigned int accent;
 };
 
 const std::vector<SurfaceOption>& SurfaceOptions();
@@ -224,7 +227,7 @@ private:
     Metrics metrics_{};
     Motion motion_{};
     Surface surfaceVariant_ = Surface::Charcoal;
-    unsigned int accentRgb_ = 0x5E6AD2;
+    unsigned int accentRgb_ = kWorkspaceAccent;
     float scale_ = 1.0f;
 };
 

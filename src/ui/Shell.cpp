@@ -42,8 +42,6 @@
 namespace rs::ui {
 namespace {
 
-constexpr float kPageTransitionSeconds = 0.18f;
-
 // Window buttons follow the platform's proportions so muscle memory still
 // works, but take our colours and stroke weight.
 struct ChromeButton {
@@ -126,9 +124,10 @@ void Shell::Draw() {
     const ImRect sidebarRect = TakeLeft(layout, SidebarWidth(state));
     Sidebar(sidebarRect, context_);
 
-    if (state.preferences.animatedBackground > 0)
+    const int background = state.preferences.animatedBackground;
+    if (background > 0)
         DrawAnimatedBackground(ImGui::GetWindowDrawList(), layout, ImGui::GetTime(),
-                               state.preferences.animatedBackground);
+                               background);
 
     if (!state.availableUpdateVersion.empty()) {
         const ImRect banner = TakeTop(layout, std::round(62.0f * theme::Active().scale()));
@@ -179,35 +178,28 @@ void Shell::Draw() {
 }
 
 void Shell::DrawWindowChrome(const ImRect& bounds) {
-    if (window_ == nullptr) {
-        return;
-    }
     const theme::Palette& c = theme::C();
+    const theme::Metrics& m = theme::M();
     const float scale = theme::Active().scale();
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
     draw::Rect(dl, bounds, c.canvasDeep, 0.0f);
-    draw::HDivider(dl, bounds.Min.x, bounds.Max.x, bounds.Max.y - theme::M().borderWidth,
-                   c.borderSubtle);
+    draw::HDivider(dl, bounds.Min.x, bounds.Max.x, bounds.Max.y - m.borderWidth, c.borderSubtle);
 
-    const char* appTitle = "RocketSwap";
-    const float logoSize = std::round(15.0f * scale);
-    const float titleGap = std::round(7.0f * scale);
-    const ImVec2 titleSize = draw::TextSize(type::Role::Label, appTitle);
-    const float titleGroupWidth = logoSize + titleGap + titleSize.x;
-    const float titleX = std::round(bounds.GetCenter().x - titleGroupWidth * 0.5f);
-    const ImRect logoBox(titleX, std::round(bounds.GetCenter().y - logoSize * 0.5f),
-                         titleX + logoSize, std::round(bounds.GetCenter().y + logoSize * 0.5f));
-    const platform::Texture logo = context_.Image("images/logo.png");
-    if (logo.valid()) {
-        draw::ImageCover(dl, logo.id, logo.size, logoBox, theme::M().radiusXs);
+    {
+        const float textX = bounds.Min.x + m.lg;
+        const float rocketW = type::Measure(type::Role::BodyStrong, "Rocket").x;
+        draw::TextIn(dl, type::Role::BodyStrong,
+                     ImRect(textX, bounds.Min.y, textX + rocketW, bounds.Max.y),
+                     c.textPrimary, "Rocket", draw::Align::Left);
+        draw::TextIn(dl, type::Role::BodyStrong,
+                     ImRect(textX + rocketW, bounds.Min.y, bounds.Max.x, bounds.Max.y),
+                     c.accent, "Swap", draw::Align::Left);
     }
-    const ImRect titleBox(logoBox.Max.x + titleGap, bounds.Min.y,
-                          logoBox.Max.x + titleGap + titleSize.x, bounds.Max.y);
-    draw::TextIn(dl, type::Role::Label, titleBox, c.textPrimary, appTitle, draw::Align::Left);
 
-    const float buttonWidth = std::round(46.0f * scale);
-    const float height = bounds.GetHeight();
+    const float buttonWidth = std::round(42.0f * scale);
+
+    if (window_ == nullptr) return;
 
     const bool maximized = window_->maximized();
     const ChromeButton buttons[] = {
@@ -248,6 +240,7 @@ void Shell::DrawWindowChrome(const ImRect& bounds) {
                 : theme::Mix(c.textTertiary, c.textPrimary, hover);
         icons::DrawCentered(dl, button.icon, box.GetCenter(), std::round(16.0f * scale), glyph,
                             std::max(1.1f, 1.15f * scale));
+        draw::FocusRing(dl, Inset(box, m.xs), m.radiusSm, state.focus);
 
         if (isMaximize) {
             maximizeRect = {static_cast<LONG>(box.Min.x), static_cast<LONG>(box.Min.y),
@@ -259,40 +252,18 @@ void Shell::DrawWindowChrome(const ImRect& bounds) {
                 window_->Close();
             }
         }
-        (void)height;
+        if (!isMaximize) Tooltip(state, button.tooltip);
     }
     window_->SetMaximizeButtonRect(maximizeRect);
 }
 
 void Shell::DrawPage(const ImRect& bounds) {
     app::AppState& state = *context_.state;
-    const theme::Palette& c = theme::C();
-
-    const float dt = ImGui::GetIO().DeltaTime;
-    if (state.pageTransition < 1.0f) {
-        state.pageTransition =
-            theme::Active().motion().reduced
-                ? 1.0f
-                : std::min(1.0f, state.pageTransition + dt / kPageTransitionSeconds);
-    }
-    const float eased = anim::EaseOutQuint(state.pageTransition);
-    const float direction = static_cast<int>(state.page) >= static_cast<int>(state.previousPage)
-                                ? 1.0f
-                                : -1.0f;
-    const float slide = direction * (1.0f - eased) * 12.0f * theme::Active().scale();
-    const float rise = (1.0f - eased) * 2.0f * theme::Active().scale();
 
     const size_t index = static_cast<size_t>(state.page);
     IPage* page = index < pages_.size() ? pages_[index].get() : nullptr;
     if (page != nullptr) {
-        page->Draw(Offset(bounds, slide, rise), context_);
-    }
-
-    if (eased < 0.999f) {
-        // Cross-fade from the page background. Drawn on the foreground list so
-        // it covers the scroll areas, which are separate ImGui windows.
-        ImGui::GetForegroundDrawList()->AddRectFilled(
-            bounds.Min, bounds.Max, theme::WithAlpha(c.canvas, (1.0f - eased) * 0.48f));
+        page->Draw(bounds, context_);
     }
 }
 

@@ -19,7 +19,7 @@ float Hash(int seed) {
 void DrawBase(ImDrawList* dl, const ImRect& bounds, const theme::Palette& c) {
     dl->AddRectFilledMultiColor(bounds.Min, bounds.Max,
         theme::Mix(c.canvas, c.surface, 0.16f),
-        theme::Mix(c.canvas, c.accent, 0.035f),
+        theme::Mix(c.canvas, c.surfaceRaised, 0.10f),
         theme::Mix(c.canvasDeep, c.canvas, 0.92f), c.canvas);
 }
 
@@ -42,12 +42,49 @@ void DrawStarfield(ImDrawList* dl, const ImRect& b, float time,
     }
 }
 
+void DrawSnow(ImDrawList* dl, const ImRect& bounds, double time, float scale) {
+    const float width = bounds.GetWidth();
+    const float height = bounds.GetHeight();
+    const float margin = 12.0f * scale;
+    const float travel = height + margin * 2.0f;
+    constexpr int count = 96;
+    for (int i = 0; i < count; ++i) {
+        const float depth = Hash(i * 11 + 97);
+        const float speed = (34.0f + depth * 44.0f) * scale;
+        const float x = Hash(i * 17 + 7) * width +
+            static_cast<float>(std::sin(time * 0.58 + i * 1.2)) * (5.0f + depth * 13.0f) * scale;
+        const float y = static_cast<float>(std::fmod(time * speed + Hash(i * 13 + 31) * travel, travel));
+        const ImVec2 center(bounds.Min.x + x, bounds.Min.y + y - margin);
+        const ImU32 color = theme::Hex(0xEDF4FF, 0.20f + depth * 0.36f);
+        if (i % 4 == 0) {
+            DrawSnowflake(dl, center, (2.8f + depth * 3.2f) * scale, color);
+        } else {
+            dl->AddCircleFilled(center, (0.60f + depth * 1.10f) * scale, color, 8);
+        }
+    }
+}
+
 }  // namespace
 
 const std::vector<std::string>& AnimatedBackgroundNames() {
     static const std::vector<std::string> names{
-        "Default", "Constellation", "Starfield"};
+        "Off", "Constellation", "Starfield", "Christmas Snow"};
     return names;
+}
+
+void DrawSnowflake(ImDrawList* dl, const ImVec2& center, float radius, ImU32 color) {
+    const std::array<ImVec2, 6> arms{
+        ImVec2(0.0f, -1.0f), ImVec2(0.866f, -0.5f), ImVec2(0.866f, 0.5f),
+        ImVec2(0.0f, 1.0f), ImVec2(-0.866f, 0.5f), ImVec2(-0.866f, -0.5f)};
+    const float thickness = std::max(1.0f, radius * 0.12f);
+    for (const auto& arm : arms) {
+        const ImVec2 side(-arm.y, arm.x);
+        const ImVec2 branch = center + arm * (radius * 0.55f);
+        const ImVec2 tips = center + arm * (radius * 0.79f);
+        dl->AddLine(center, center + arm * radius, color, thickness);
+        dl->AddLine(branch, tips + side * (radius * 0.24f), color, thickness);
+        dl->AddLine(branch, tips - side * (radius * 0.24f), color, thickness);
+    }
 }
 
 void DrawAnimatedBackground(ImDrawList* dl, const ImRect& bounds, double elapsedSeconds, int style) {
@@ -63,6 +100,11 @@ void DrawAnimatedBackground(ImDrawList* dl, const ImRect& bounds, double elapsed
         return;
     }
     DrawBase(dl, bounds, c);
+    if (style == kSnowBackground) {
+        DrawSnow(dl, bounds, elapsedSeconds, scale);
+        dl->PopClipRect();
+        return;
+    }
     if (style == 2) { DrawStarfield(dl, bounds, time, c, scale); dl->PopClipRect(); return; }
 
     constexpr int particles = 58;

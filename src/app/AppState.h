@@ -47,11 +47,11 @@ enum class PageId {
 struct Preferences {
     // Four authored dark presets share the same component system; arbitrary
     // accent/surface editing stays disabled so contrast remains intentional.
-    std::string accentId = "steel";
-    theme::Surface surface = theme::Surface::Charcoal;
+    std::string accentId = "lavender";
+    theme::Surface surface = theme::Surface::Midnight;
     int uiScaleIndex = 1;  // 0: 90%, 1: 100%, 2: 110%, 3: 125%
     int languageIndex = 0;
-    int animatedBackground = 0;  // persisted index in AnimatedBackgroundNames()
+    int animatedBackground = 3;  // persisted index in AnimatedBackgroundNames()
     bool reduceMotion = false;
     bool showTooltips = true;
     bool confirmDestructive = true;
@@ -161,9 +161,6 @@ struct SettingsState {
 
 struct AppState {
     PageId page = PageId::Dashboard;
-    PageId previousPage = PageId::Dashboard;
-    // Rises from 0 to 1 after every navigation; drives the content transition.
-    float pageTransition = 1.0f;
     bool inventoryLaunchPromptSeen = false;
     bool inventoryGameSeenRunning = false;
     std::string availableUpdateVersion;

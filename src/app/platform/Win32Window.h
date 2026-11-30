@@ -42,6 +42,7 @@ public:
     HWND handle() const { return hwnd_; }
     ImVec2 clientSize() const;
     float dpiScale() const { return dpiScale_; }
+    bool animationsEnabled() const { return animationsEnabled_; }
     bool maximized() const;
     bool minimized() const;
 
@@ -73,6 +74,7 @@ private:
     LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HitTest(POINT screenPoint) const;
     void ApplyFrameAttributes();
+    void RefreshAnimationPreference();
     bool AddTrayIcon();
     void RemoveTrayIcon();
     void RestoreFromTray();
@@ -82,6 +84,7 @@ private:
     std::wstring className_;
     WindowConfig config_;
     float dpiScale_ = 1.0f;
+    bool animationsEnabled_ = true;
     bool running_ = false;
     bool trayIcon_ = false;
     bool captionHit_ = false;

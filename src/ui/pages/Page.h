@@ -43,6 +43,7 @@ ImRect PageContentRect(const ImRect& content, float maxWidth = 0.0f);
 // width-limited column anchored at the current scroll position, which pages
 // then slice from the top down.
 ImRect PageColumn(float availableWidth, float maxWidth = 0.0f);
+ImRect MiscToolColumn(float availableWidth);
 
 // Bottom padding reserved under the last element of a scrolling page.
 float PageBottomPadding();

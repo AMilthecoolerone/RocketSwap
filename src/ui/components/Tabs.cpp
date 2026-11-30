@@ -59,6 +59,7 @@ bool Tabs(const char* id, const ImRect& bounds, const std::vector<TabItem>& tabs
     const float countGap = m.sm;
 
     std::vector<float> widths(tabs.size());
+    float totalWidth = 0.0f;
     for (size_t i = 0; i < tabs.size(); ++i) {
         float width = draw::TextSize(type::Role::BodyStrong, app::Tr(tabs[i].label.c_str())).x + m.xl;
         if (tabs[i].count >= 0) {
@@ -68,7 +69,12 @@ bool Tabs(const char* id, const ImRect& bounds, const std::vector<TabItem>& tabs
                      m.lg;
         }
         widths[i] = std::round(width);
+        totalWidth += widths[i];
     }
+    const float gaps = gap * static_cast<float>(tabs.size() - 1);
+    const float fit = std::clamp((box.GetWidth() - gaps) / totalWidth, 0.0f, 1.0f);
+    const float baseline = box.Max.y - m.borderWidth;
+    draw::HDivider(dl, box.Min.x, box.Max.x, baseline, c.borderSubtle);
 
     ImGui::PushID(id);
 
@@ -76,34 +82,36 @@ bool Tabs(const char* id, const ImRect& bounds, const std::vector<TabItem>& tabs
     bool changed = false;
 
     for (int i = 0; i < static_cast<int>(tabs.size()); ++i) {
-        const ImRect tab(x, box.Min.y, x + widths[i], box.Max.y);
-        // Extend the hit box over the gap so the strip has no dead zones.
-        const ImRect hit(x - gap * 0.5f, box.Min.y, x + widths[i] + gap * 0.5f, box.Max.y);
+        const float width = widths[i] * fit;
+        const ImRect tab(x, box.Min.y, x + width, box.Max.y);
 
         ImGui::PushID(i);
-        const Interaction state = Interactive("##tab", hit);
+        const Interaction state = Interactive("##tab", tab);
         ImGui::PopID();
 
         const bool isSelected = i == selected;
-        const ImRect tile = Inset(tab, 0.0f, m.xs);
-        draw::Rect(dl, tile, isSelected ? c.surfaceRaised :
-                   theme::WithAlpha(c.surfaceHover, state.hover * 0.65f), m.radiusSm);
-        if (isSelected) draw::RectOutline(dl, tile, c.borderSubtle, m.radiusSm);
+        const ImRect tile = Inset(tab, m.xxs, m.xxs, m.xxs, m.xs);
+        draw::Rect(dl, tile, theme::WithAlpha(c.surfaceHover, state.hover), m.radiusSm);
+        if (isSelected && width > m.md * 2.0f)
+            draw::Rect(dl, ImRect(tab.Min.x + m.md, baseline - m.borderWidth,
+                                  tab.Max.x - m.md, box.Max.y), c.accent);
         draw::FocusRing(dl, tile, m.radiusSm, state.focus);
 
         const ImU32 label =
-            isSelected ? c.textPrimary : theme::Mix(c.textSecondary, c.textPrimary, state.hover);
+            isSelected ? c.accent : theme::Mix(c.textSecondary, c.textPrimary, state.hover);
 
         ImRect labelBox = Inset(tab, m.md, 0.0f);
         if (tabs[i].count >= 0) {
             const std::string count = CountLabel(tabs[i].count);
             const float countWidth =
                 draw::TextSize(type::Role::Caption, count.c_str()).x + m.lg;
-            const ImRect chip = RightCenter(labelBox, ImVec2(countWidth, std::round(18.0f * theme::Active().scale())));
-            draw::Rect(dl, chip, isSelected ? c.surfaceActive : c.surface, m.radiusXs);
-            draw::TextIn(dl, type::Role::Caption, chip, isSelected ? c.accent : c.textTertiary,
-                         count.c_str(), draw::Align::Center);
-            labelBox.Max.x = chip.Min.x - countGap;
+            if (labelBox.GetWidth() > countWidth + m.xxl) {
+                const ImRect chip = RightCenter(labelBox, ImVec2(countWidth, m.iconLg));
+                draw::Rect(dl, chip, isSelected ? c.accentSubtle : c.surface, m.radiusXs);
+                draw::TextIn(dl, type::Role::Caption, chip, isSelected ? c.accent : c.textTertiary,
+                             count.c_str(), draw::Align::Center);
+                labelBox.Max.x = chip.Min.x - countGap;
+            }
         }
         draw::TextIn(dl, type::Role::BodyStrong, labelBox, label, app::Tr(tabs[i].label.c_str()),
                      draw::Align::Left);
@@ -112,7 +120,7 @@ bool Tabs(const char* id, const ImRect& bounds, const std::vector<TabItem>& tabs
             selected = i;
             changed = true;
         }
-        x += widths[i] + gap;
+        x += width + gap;
     }
 
     ImGui::PopID();

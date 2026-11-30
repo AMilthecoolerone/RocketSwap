@@ -544,7 +544,7 @@ void DrawProfilePictures(const ImRect& content, PageContext& context) {
     const auto& m = theme::M();
     ImGui::SetCursorScreenPos(content.Min);
     if (!BeginScrollArea("##profilePictureScroll", content.GetSize())) { EndScrollArea(); return; }
-    const auto area = PageColumn(content.GetWidth(), 900.f * theme::Active().scale());
+    const auto area = MiscToolColumn(content.GetWidth());
     const float height = ProfileCardHeight();
     DrawProfilePictureCard(RectFrom(area.Min, ImVec2(area.GetWidth(), height)), context);
     ReserveSpace(ImVec2(area.GetWidth(), height + m.xl));

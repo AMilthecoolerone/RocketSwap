@@ -248,6 +248,17 @@ private:
     }
 
     void CloseSubPath() {
+        while (active_.points.size() > 1) {
+            const ImVec2& a = active_.points.front();
+            const ImVec2& b = active_.points.back();
+            const float dx = b.x - a.x;
+            const float dy = b.y - a.y;
+            if (dx * dx + dy * dy < 1e-4f) {
+                active_.points.pop_back();
+            } else {
+                break;
+            }
+        }
         if (!active_.points.empty()) {
             active_.closed = true;
             glyph_.subPaths.push_back(std::move(active_));
@@ -607,8 +618,42 @@ void Draw(ImDrawList* drawList, Icon icon, const ImVec2& topLeft, float size, Im
     if (drawList == nullptr || icon == Icon::None) {
         return;
     }
-    const Glyph* glyph = Lookup(icon);
-    if (glyph == nullptr || glyph->subPaths.empty()) {
+    if (icon == Icon::WindowMinimize || icon == Icon::WindowMaximize ||
+        icon == Icon::WindowRestore || icon == Icon::WindowClose) {
+        const float side = std::max(8.0f, std::round(size * 0.625f));
+        const float weight = std::max(1.0f, std::round(thickness > 0.0f ? thickness : 1.0f));
+        const float x = std::round(topLeft.x + (size - side) * 0.5f);
+        const float y = std::round(topLeft.y + (size - side) * 0.5f);
+        if (icon == Icon::WindowMinimize) {
+            const float cy = std::round(y + (side - weight) * 0.5f);
+            drawList->AddRectFilled(ImVec2(x, cy), ImVec2(x + side, cy + weight), color);
+        } else if (icon == Icon::WindowMaximize) {
+            drawList->AddRectFilled(ImVec2(x, y), ImVec2(x + side, y + weight), color);
+            drawList->AddRectFilled(ImVec2(x, y + side - weight), ImVec2(x + side, y + side), color);
+            drawList->AddRectFilled(ImVec2(x, y + weight), ImVec2(x + weight, y + side - weight), color);
+            drawList->AddRectFilled(ImVec2(x + side - weight, y + weight),
+                                    ImVec2(x + side, y + side - weight), color);
+        } else if (icon == Icon::WindowRestore) {
+            const float gap = std::max(2.0f, std::round(side * 0.22f));
+            const float box = side - gap;
+            // Back top-right window frame
+            const float bx = x + gap;
+            const float by = y;
+            drawList->AddRectFilled(ImVec2(bx, by), ImVec2(bx + box, by + weight), color);
+            drawList->AddRectFilled(ImVec2(bx + box - weight, by + weight), ImVec2(bx + box, by + box), color);
+            drawList->AddRectFilled(ImVec2(bx, by + weight), ImVec2(bx + weight, by + gap), color);
+            drawList->AddRectFilled(ImVec2(bx + box - gap, by + box - weight), ImVec2(bx + box - weight, by + box), color);
+            // Front bottom-left window frame
+            const float fx = x;
+            const float fy = y + gap;
+            drawList->AddRectFilled(ImVec2(fx, fy), ImVec2(fx + box, fy + weight), color);
+            drawList->AddRectFilled(ImVec2(fx, fy + box - weight), ImVec2(fx + box, fy + box), color);
+            drawList->AddRectFilled(ImVec2(fx, fy + weight), ImVec2(fx + weight, fy + box - weight), color);
+            drawList->AddRectFilled(ImVec2(fx + box - weight, fy + weight), ImVec2(fx + box, fy + box - weight), color);
+        } else {
+            drawList->AddLine(ImVec2(x + 0.5f, y + 0.5f), ImVec2(x + side - 0.5f, y + side - 0.5f), color, weight);
+            drawList->AddLine(ImVec2(x + side - 0.5f, y + 0.5f), ImVec2(x + 0.5f, y + side - 0.5f), color, weight);
+        }
         return;
     }
 
@@ -616,6 +661,42 @@ void Draw(ImDrawList* drawList, Icon icon, const ImVec2& topLeft, float size, Im
     if (thickness <= 0.0f) {
         const float sourceStroke = icon == Icon::Presets ? 2.3f : icon == Icon::Misc ? 2.0f : 1.5f;
         thickness = std::max(1.15f, sourceStroke * scale);
+    }
+
+    if (icon == Icon::Launch) {
+        // Crisp, optically centered play triangle with clean mitered vertices.
+        const auto pt = [&](float px, float py) {
+            return ImVec2(topLeft.x + px * scale, topLeft.y + py * scale);
+        };
+        const ImVec2 tri[3] = {pt(6.5f, 4.75f), pt(19.25f, 12.0f), pt(6.5f, 19.25f)};
+        drawList->AddPolyline(tri, 3, color, thickness, ImDrawFlags_Closed);
+        return;
+    }
+
+    if (icon == Icon::ConsoleNav) {
+        // Crisp terminal frame with clean >_ prompt proportions.
+        const float padX = std::round(3.25f * scale);
+        const float padY = std::round(4.25f * scale);
+        const ImVec2 rMin(std::round(topLeft.x + padX) + 0.5f, std::round(topLeft.y + padY) + 0.5f);
+        const ImVec2 rMax(std::round(topLeft.x + size - padX) - 0.5f, std::round(topLeft.y + size - padY) - 0.5f);
+        const float rounding = std::max(2.0f, std::round(2.5f * scale));
+        drawList->PathRect(rMin, rMax, rounding);
+        drawList->PathStroke(color, thickness, ImDrawFlags_Closed);
+
+        const auto pt = [&](float px, float py) {
+            return ImVec2(topLeft.x + px * scale, topLeft.y + py * scale);
+        };
+        const ImVec2 chev[3] = {pt(7.5f, 9.25f), pt(10.5f, 12.0f), pt(7.5f, 14.75f)};
+        drawList->AddPolyline(chev, 3, color, thickness, 0);
+        const float cy = std::round(topLeft.y + 14.75f * scale) + 0.5f;
+        drawList->AddLine(ImVec2(std::round(topLeft.x + 12.0f * scale), cy),
+                          ImVec2(std::round(topLeft.x + 16.5f * scale), cy), color, thickness);
+        return;
+    }
+
+    const Glyph* glyph = Lookup(icon);
+    if (glyph == nullptr || glyph->subPaths.empty()) {
+        return;
     }
     const float radius = thickness * 0.5f;
 

@@ -60,17 +60,19 @@ std::filesystem::path PreferencesPath() {
 void LoadPreferences(Preferences& p) {
     try {
         std::ifstream input(PreferencesPath(), std::ios::binary); nlohmann::json j; input >> j;
-        p.accentId = "steel";
-        // Linear Dark is the fixed application interface.
-        p.surface = theme::Surface::Charcoal;
+        const int backgroundVersion = j.value("backgroundOptionsVersion", 0);
+        if (backgroundVersion < 6) {
+            p.accentId = "lavender";
+            p.animatedBackground = ui::kSnowBackground;
+        } else {
+            if (const auto accent = j.find("accentColor"); accent != j.end() && accent->is_string())
+                p.accentId = theme::AccentById(accent->get<std::string>()).id;
+            const int storedBackground = j.value("animatedBackground", p.animatedBackground);
+            p.animatedBackground = (storedBackground >= 0 && storedBackground < ui::kAnimatedBackgroundCount)
+                ? storedBackground : ui::kSnowBackground;
+        }
         p.uiScaleIndex = 1;
         p.reduceMotion = false;
-        const int storedBackground = j.value("animatedBackground", 0);
-        const int backgroundVersion = j.value("backgroundOptionsVersion", 0);
-        p.animatedBackground = backgroundVersion >= 3
-            ? (storedBackground >= 0 && storedBackground < ui::kAnimatedBackgroundCount ? storedBackground : 0)
-            : backgroundVersion == 2 ? std::clamp(storedBackground, 0, 2)
-            : (storedBackground == 4 ? 2 : std::clamp(storedBackground, 0, 1));
         p.showTooltips = true;
         p.discordRichPresence = j.value("discordRichPresence", p.discordRichPresence);
         p.automaticCertificateRemoval = j.value("automaticCertificateRemoval", false);
@@ -83,11 +85,12 @@ void SavePreferences(const Preferences& p) {
     try {
         const auto path = PreferencesPath(); if (path.empty()) return;
         std::filesystem::create_directories(path.parent_path());
-        nlohmann::json j{{"appearanceStyleVersion",1},{"accent","steel"},{"surface",static_cast<int>(theme::Surface::Charcoal)},
+        nlohmann::json j{{"appearanceStyleVersion",1},{"accent",p.accentId},
+            {"accentColor",p.accentId},{"surface",static_cast<int>(p.surface)},{"themePreset","deep-dark"},
             {"uiScale",1},{"reduceMotion",false},{"showTooltips",true},
             {"language",p.languageIndex},
             {"animatedBackground",p.animatedBackground},
-            {"backgroundOptionsVersion",4},
+            {"backgroundOptionsVersion",6},
             {"ownedInventorySynced",p.ownedInventorySynced},
             {"discordRichPresence",p.discordRichPresence},
             {"automaticCertificateRemoval",p.automaticCertificateRemoval}};
@@ -648,7 +651,6 @@ void Application::MonitorUpdateCheck() {
 }
 
 void Application::SyncThemeWithPreferences(bool force) {
-    state_.preferences.accentId = "steel";
     const float scale = window_.dpiScale() * state_.preferences.ScaleFactor();
     if (!force && state_.preferences.accentId == appliedAccent_ &&
         state_.preferences.surface == appliedSurface_ && scale == appliedScale_) {
@@ -658,9 +660,9 @@ void Application::SyncThemeWithPreferences(bool force) {
     appliedSurface_ = state_.preferences.surface;
     appliedScale_ = scale;
 
-    const unsigned int presetAccent = theme::AccentForSurface(state_.preferences.surface);
+    const unsigned int presetAccent = theme::AccentById(state_.preferences.accentId).rgb;
     theme::Active().Rebuild(state_.preferences.surface, presetAccent, scale);
-    theme::Active().motion().reduced = state_.preferences.reduceMotion;
+    theme::Active().motion().reduced = state_.preferences.reduceMotion || !window_.animationsEnabled();
 
     // Fonts are rasterised on demand at the scaled size, so changing the scale
     // needs no atlas rebuild.
@@ -683,7 +685,7 @@ void Application::RenderFrame() {
         ~RenderGuard() { active = false; }
     } renderGuard{rendering_};
 
-    theme::Active().motion().reduced = state_.preferences.reduceMotion;
+    theme::Active().motion().reduced = state_.preferences.reduceMotion || !window_.animationsEnabled();
     SyncThemeWithPreferences(/*force=*/false);
 
     ImGui_ImplDX11_NewFrame();
@@ -712,6 +714,8 @@ int Application::Run() {
         return 1;
     }
     backend::InstallDiagnosticContextProviders();
+    std::string savedAccent = state_.preferences.accentId;
+    int savedBackground = state_.preferences.animatedBackground;
     bool savedPresencePreference=state_.preferences.discordRichPresence;
     bool savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
     while (window_.PumpMessages()) {
@@ -721,8 +725,12 @@ int Application::Run() {
         // minimized or minimizing after toggling it must not skip activation.
         discordPresence_.SetEnabled(state_.preferences.discordRichPresence);
         if(savedPresencePreference!=state_.preferences.discordRichPresence
-            || savedCertificatePreference!=state_.preferences.automaticCertificateRemoval) {
+            || savedCertificatePreference!=state_.preferences.automaticCertificateRemoval
+            || savedAccent != state_.preferences.accentId
+            || savedBackground != state_.preferences.animatedBackground) {
             SavePreferences(state_.preferences);
+            savedAccent = state_.preferences.accentId;
+            savedBackground = state_.preferences.animatedBackground;
             savedPresencePreference=state_.preferences.discordRichPresence;
             savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
         }

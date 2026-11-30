@@ -13,21 +13,23 @@
 namespace rs::ui {
 namespace {
 
-// Actions sit on the title's optical centre line, not the block centre, so a
-// two-line header keeps its buttons aligned with the title.
-constexpr float kDescriptionWidthFactor = 0.62f;
+constexpr float kDescriptionWidthFactor = 0.78f;
+
+float TitleRowHeight() {
+    return std::max(type::LineHeight(type::Role::PageTitle), ButtonHeight(ButtonSize::Medium));
+}
 
 }  // namespace
 
 float PageHeaderHeight(const char* description, float width) {
     description = app::Tr(description);
     const theme::Metrics& m = theme::M();
-    float height = type::LineHeight(type::Role::PageTitle);
+    float height = TitleRowHeight();
     if (description != nullptr && *description != '\0') {
         height += m.sm + draw::TextWrappedHeight(type::Role::Secondary,
                                                   width * kDescriptionWidthFactor, description);
     }
-    return std::round(std::max(height, ButtonHeight(ButtonSize::Medium)) + m.x4l);
+    return std::ceil(height + m.x4l);
 }
 
 int PageHeader(const ImRect& bounds, const char* title, const char* description,
@@ -37,31 +39,37 @@ int PageHeader(const ImRect& bounds, const char* title, const char* description,
     const theme::Metrics& m = theme::M();
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    const float dividerY = bounds.Max.y - m.lg;
-    draw::HDivider(dl, bounds.Min.x, bounds.Max.x, dividerY, c.borderSubtle);
-
-    const float titleHeight = type::LineHeight(type::Role::PageTitle);
+    const float titleHeight = TitleRowHeight();
     const float titleCenterY = bounds.Min.y + titleHeight * 0.5f;
-
-    // --- actions, laid out right to left ---------------------------------
-    int clicked = -1;
-    float rightEdge = bounds.Max.x;
     const float actionHeight = ButtonHeight(ButtonSize::Medium);
     const float actionTop = std::round(titleCenterY - actionHeight * 0.5f);
-
-    for (int i = static_cast<int>(actions.size()) - 1; i >= 0; --i) {
-        const PageAction& action = actions[i];
-        const bool iconOnly = action.label == nullptr || *action.label == '\0';
-
-        float width;
-        if (iconOnly) {
-            width = actionHeight;
-        } else {
+    std::vector<float> widths;
+    widths.reserve(actions.size());
+    float fixedWidth = 0.0f;
+    float labelWidth = 0.0f;
+    for (const PageAction& action : actions) {
+        if (action.label != nullptr && *action.label != '\0') {
             ButtonOptions options;
             options.variant = action.variant;
             options.leadingIcon = action.icon;
-            width = ButtonWidth(action.label, options);
+            const float width = ButtonWidth(action.label, options);
+            widths.push_back(width);
+            labelWidth += width;
+        } else {
+            widths.push_back(actionHeight);
+            fixedWidth += actionHeight;
         }
+        fixedWidth += m.md;
+    }
+    const float fitting = labelWidth > 0.0f ?
+        std::clamp((bounds.GetWidth() * 0.60f - fixedWidth) / labelWidth, 0.0f, 1.0f) : 1.0f;
+
+    int clicked = -1;
+    float rightEdge = bounds.Max.x;
+    for (int i = static_cast<int>(actions.size()) - 1; i >= 0; --i) {
+        const PageAction& action = actions[i];
+        const bool iconOnly = action.label == nullptr || *action.label == '\0';
+        const float width = iconOnly ? actionHeight : std::max(actionHeight, widths[i] * fitting);
 
         const ImRect box(std::round(rightEdge - width), actionTop, std::round(rightEdge),
                          actionTop + actionHeight);
@@ -86,18 +94,17 @@ int PageHeader(const ImRect& bounds, const char* title, const char* description,
         rightEdge = box.Min.x - m.md;
     }
 
-    // --- title block ------------------------------------------------------
-    const float textLimit = std::max(120.0f, rightEdge - bounds.Min.x - m.x3l);
-
-    draw::Text(dl, type::Role::PageTitle, ImVec2(bounds.Min.x, bounds.Min.y), c.textPrimary,
-               draw::Truncate(type::Role::PageTitle, title, textLimit).c_str());
+    draw::TextIn(dl, type::Role::PageTitle,
+                 ImRect(bounds.Min.x, bounds.Min.y, rightEdge, bounds.Min.y + titleHeight),
+                 c.textPrimary, title);
 
     if (description != nullptr && *description != '\0') {
-        const float width = std::min(textLimit, bounds.GetWidth() * kDescriptionWidthFactor);
         draw::TextWrapped(dl, type::Role::Secondary,
-                          ImVec2(bounds.Min.x, bounds.Min.y + titleHeight + m.sm), width,
+                          ImVec2(bounds.Min.x, bounds.Min.y + titleHeight + m.sm),
+                          bounds.GetWidth() * kDescriptionWidthFactor,
                           c.textSecondary, description);
     }
+    draw::HDivider(dl, bounds.Min.x, bounds.Max.x, bounds.Max.y - m.lg, c.borderSubtle);
     return clicked;
 }
 

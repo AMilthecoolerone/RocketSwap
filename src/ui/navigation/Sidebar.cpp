@@ -17,6 +17,7 @@
 #include <shellapi.h>
 #include <windows.h>
 
+#include "app/Localization.h"
 #include "ui/components/IconButton.h"
 #include "ui/components/Toast.h"
 #include "ui/components/Tooltip.h"
@@ -40,19 +41,6 @@ struct RowResult {
     ImRect bounds;
 };
 
-bool DividerBefore(app::PageId page) {
-    using app::PageId;
-    switch (page) {
-        case PageId::ItemSwapping:
-        case PageId::WorkshopMaps:
-        case PageId::Miscellaneous:
-        case PageId::Launch:
-            return true;
-        default:
-            return false;
-    }
-}
-
 RowResult NavRow(const char* id, const ImRect& bounds, const NavEntry& entry, bool selected,
                  bool collapsed, PageContext& context) {
     const theme::Palette& c = theme::C();
@@ -67,7 +55,7 @@ RowResult NavRow(const char* id, const ImRect& bounds, const NavEntry& entry, bo
     result.pressed = state.pressed;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float rounding = m.radiusMd;
+    const float rounding = m.radiusSm;
 
     // Selected rows are painted by the shared indicator so the fill can slide;
     // rows only draw their own hover wash.
@@ -81,19 +69,22 @@ RowResult NavRow(const char* id, const ImRect& bounds, const NavEntry& entry, bo
     const ImU32 textColor = theme::Mix(theme::Mix(c.textSecondary, c.textPrimary, state.hover),
                                        c.textPrimary, on);
     const char* translatedLabel = app::PageTitle(entry.page);
-    const ImVec2 iconCenter=collapsed ? state.bounds.GetCenter() : ImVec2(state.bounds.Min.x+m.lg+m.iconLg*.5f,state.bounds.GetCenter().y);
-    const auto artwork=entry.imagePath ? context.Image(entry.imagePath) : platform::Texture{};
-    const auto iconColor=selected ? c.accent : c.textSecondary;
-    if(artwork.valid()) {
-        const ImRect iconBox(iconCenter.x-m.iconLg*.5f,iconCenter.y-m.iconLg*.5f,iconCenter.x+m.iconLg*.5f,iconCenter.y+m.iconLg*.5f);
-        draw::ImageContain(dl,artwork.id,artwork.size,iconBox,iconColor);
-    } else icons::DrawCentered(dl,entry.icon,iconCenter,m.iconLg,iconColor);
+    const ImVec2 iconCenter = collapsed ? state.bounds.GetCenter() :
+        ImVec2(state.bounds.Min.x + m.lg + m.iconMd * 0.5f, state.bounds.GetCenter().y);
+    const auto artwork = entry.imagePath ? context.Image(entry.imagePath) : platform::Texture{};
+    const ImU32 iconColor = theme::Mix(c.textTertiary, c.accent, on);
+    if (artwork.valid()) {
+        const ImVec2 half(m.iconMd * 0.5f, m.iconMd * 0.5f);
+        draw::ImageContain(dl, artwork.id, artwork.size, ImRect(iconCenter - half, iconCenter + half));
+    } else {
+        icons::DrawCentered(dl, entry.icon, iconCenter, m.iconMd, iconColor);
+    }
     if (collapsed) {
         Tooltip(state, translatedLabel, entry.shortcut);
     } else {
         ImRect label = state.bounds;
-        label.Min.x += m.lg+m.iconLg+m.lg;
-        label.Max.x -= m.md;
+        label.Min.x = iconCenter.x + m.iconMd * 0.5f + m.md;
+        label.Max.x -= m.xl;
         draw::TextIn(dl, type::Role::NavItem, label, textColor, translatedLabel, draw::Align::Left);
     }
     return result;
@@ -112,50 +103,15 @@ void Sidebar(const ImRect& bounds, PageContext& context) {
     const theme::Metrics& m = theme::M();
     const float scale = theme::Active().scale();
     const bool collapsed = state.preferences.sidebarCollapsed;
-    const bool compactNavigation = bounds.GetHeight() < 680.0f * scale;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     draw::Rect(dl, bounds, c.canvasDeep, 0.0f);
     draw::VDivider(dl, bounds.Max.x - m.borderWidth, bounds.Min.y, bounds.Max.y, c.borderSubtle);
 
-    ImRect area = Inset(bounds, collapsed ? m.md : m.md, 0.0f, m.md, 0.0f);
-
-    // --- brand ------------------------------------------------------------
-    const float brandHeight = bounds.GetHeight() < 730.0f * scale ? 64.0f : 72.0f;
-    const ImRect brand = TakeTop(area, std::round(brandHeight * scale));
-    {
-        const float mark = std::round(30.0f * scale);
-        const float markWidth = mark;
-        const ImRect markBox = collapsed
-                                   ? CenterIn(brand, ImVec2(markWidth, mark))
-                                   : LeftCenter(brand, ImVec2(markWidth, mark), m.lg);
-        const platform::Texture logo = context.Image("images/logo.png");
-        if (logo.valid()) {
-            draw::ImageCover(dl, logo.id, logo.size, markBox, m.radiusSm);
-        } else {
-            draw::Rect(dl, markBox, c.accent, m.radiusSm);
-            draw::TextIn(dl, type::Role::BodyStrong, markBox, c.textPrimary, "R", draw::Align::Center);
-        }
-
-        if (!collapsed) {
-            ImRect nameBox = brand;
-            nameBox.Min.x = markBox.Max.x + m.md;
-            nameBox.Max.x -= m.md;
-            const float nameH = type::LineHeight(type::Role::BodyStrong);
-            const float ty = std::round(nameBox.GetCenter().y - nameH * 0.5f);
-            draw::TextIn(dl, type::Role::BodyStrong,
-                         ImRect(nameBox.Min.x, ty, nameBox.Max.x, ty + nameH), c.textPrimary,
-                         "rocketswap.dev", draw::Align::Left);
-            draw::HDivider(dl, brand.Min.x + m.sm, brand.Max.x - m.sm,
-                           brand.Max.y - m.borderWidth, c.borderSubtle);
-        }
-    }
-
-    // Reserve the version label above the game status row.
-    const float versionHeight = collapsed ? 0.0f : m.controlSm;
-    const float footerHeight = std::round(versionHeight + m.sm + m.controlSm + m.xl);
+    ImRect area = Inset(bounds, m.md, m.md, m.md, m.md);
+    const float creditsHeight = collapsed ? 0.0f : (type::LineHeight(type::Role::Caption) + m.xs);
+    const float footerHeight = m.controlSm + creditsHeight + m.lg;
     ImRect footer = TakeBottom(area, footerHeight);
-    SkipTop(area, m.sm);
 
     // --- primary navigation ------------------------------------------------
     // Compress rows first, then scroll only when the minimum window size
@@ -170,27 +126,13 @@ void Sidebar(const ImRect& bounds, PageContext& context) {
     ImRect selectedRow;
     bool haveSelectedRow = false;
 
-    const float dividerSpace = std::round(9.0f * scale);
-    const float systemDividerSpace = std::round(17.0f * scale);
+    const float groupHeight = collapsed ? m.lg : m.lg + type::LineHeight(type::Role::Caption) + m.xxs;
     float fixedSpace = 0.0f;
-    const char* measuredGroup = nullptr;
-    for (size_t i = 0; i < entries.size(); ++i) {
-        if (i > 0 && DividerBefore(entries[i].page))
-            fixedSpace += entries[i].page == app::PageId::Launch
-                ? systemDividerSpace : dividerSpace;
-        if (entries[i].group != nullptr && entries[i].group != measuredGroup) {
-            measuredGroup = entries[i].group;
-            if (collapsed || compactNavigation) {
-                if (i > 0) fixedSpace += m.md;
-            } else {
-                if (i > 0) fixedSpace += m.sm;
-                fixedSpace += type::LineHeight(type::Role::Overline) + m.xxs;
-            }
-        }
-    }
+    for (const NavEntry& entry : entries)
+        if (entry.group != nullptr) fixedSpace += groupHeight;
     const float gaps = m.xxs * static_cast<float>(entries.size());
     const float rowHeight = std::min(m.navItemHeight,
-        std::max(std::round(22.0f * scale),
+        std::max(std::round(27.0f * scale),
                  std::floor((area.GetHeight() - fixedSpace - gaps) /
                             static_cast<float>(entries.size()))));
 
@@ -216,29 +158,18 @@ void Sidebar(const ImRect& bounds, PageContext& context) {
     ImRect cursor = area;
     cursor.Min.y -= navigationScroll;
     cursor.Max.y = cursor.Min.y + navigationHeight;
-    const char* lastGroup = nullptr;
     for (size_t i = 0; i < entries.size(); ++i) {
         const NavEntry& entry = entries[i];
-        if (i > 0 && DividerBefore(entry.page)) {
-            const float space = entry.page == app::PageId::Launch
-                ? systemDividerSpace : dividerSpace;
-            const float y = cursor.Min.y + space * 0.5f;
-            if (!collapsed)
-                draw::HDivider(dl, cursor.Min.x + m.lg, cursor.Max.x - m.lg, y,
-                               theme::WithAlpha(c.borderSubtle, 0.72f));
-            SkipTop(cursor, space);
-        }
-        if (entry.group != nullptr && entry.group != lastGroup) {
-            lastGroup = entry.group;
-            if (collapsed || compactNavigation) {
-                if (i > 0) SkipTop(cursor, m.md);
+        if (entry.group != nullptr) {
+            ImRect heading = TakeTop(cursor, groupHeight);
+            if (collapsed) {
+                draw::HDivider(dl, heading.Min.x + m.md, heading.Max.x - m.md,
+                               heading.GetCenter().y, c.borderSubtle);
             } else {
-                if (i > 0) SkipTop(cursor, m.sm);
-                const ImRect header = TakeTop(cursor, type::LineHeight(type::Role::Overline));
-                draw::TextIn(dl, type::Role::Overline,
-                             ImRect(header.Min.x + m.lg, header.Min.y, header.Max.x - m.md, header.Max.y),
-                             c.textTertiary, entry.group, draw::Align::Left);
-                SkipTop(cursor, m.xxs);
+                heading.Min.y += m.lg;
+                heading.Min.x += m.lg;
+                draw::TextIn(dl, type::Role::Caption, heading, c.textTertiary,
+                             app::Tr(entry.group), draw::Align::Left);
             }
         }
 
@@ -282,18 +213,11 @@ void Sidebar(const ImRect& bounds, PageContext& context) {
         navigationScroll = std::clamp(static_cast<float>(offset), 0.0f, scrollLimit);
     }
 
-    // --- footer: version, status and collapse ---------------------
+    // Sidebar controls stay visible while the links scroll.
     {
         draw::HDivider(dl, footer.Min.x + m.lg, footer.Max.x - m.lg,
                        footer.Min.y, c.borderSubtle);
-        SkipTop(footer, m.sm);
-        if (!collapsed) {
-            const ImRect versionBox = TakeTop(footer, versionHeight);
-            const std::string version = std::string("v") + ROCKETSWAP_DISPLAY_VERSION;
-            draw::TextIn(dl, type::Role::Caption, versionBox, c.textDisabled,
-                         version.c_str(), draw::Align::Center);
-        }
-        SkipTop(footer, m.sm);
+        SkipTop(footer, m.lg);
         const ImRect collapseRow = TakeTop(footer, m.controlSm);
         IconButtonOptions options;
         options.size = ButtonSize::Small;
@@ -308,19 +232,16 @@ void Sidebar(const ImRect& bounds, PageContext& context) {
             state.preferences.sidebarCollapsed = !state.preferences.sidebarCollapsed;
         }
         if (!collapsed) {
-            const backend::GameStatus& status = context.services.game->Status();
             ImRect label = collapseRow;
             label.Min.x += m.lg;
             label.Max.x = button.Min.x - m.md;
-            const float dot = std::round(6.0f * scale);
-            const ImU32 tint = status.running ? c.success : status.installed ? c.warning : c.textDisabled;
-            dl->AddCircleFilled(ImVec2(label.Min.x + dot * 0.5f, label.GetCenter().y), dot * 0.5f,
-                                tint, 12);
-            label.Min.x += dot + m.sm;
             draw::TextIn(dl, type::Role::Caption, label, c.textTertiary,
-                         status.running ? "Game running"
-                                        : status.installed ? "Game idle" : "Game not detected",
-                         draw::Align::Left);
+                         "v" ROCKETSWAP_DISPLAY_VERSION, draw::Align::Left);
+            SkipTop(footer, m.xs);
+            ImRect creditsRow = TakeTop(footer, type::LineHeight(type::Role::Caption));
+            creditsRow.Min.x += m.lg;
+            draw::TextIn(dl, type::Role::Caption, creditsRow, c.textTertiary,
+                         "Made by nata & Storm", draw::Align::Left);
         }
     }
 
@@ -332,15 +253,13 @@ void Sidebar(const ImRect& bounds, PageContext& context) {
         const float motion = scrollLimit > 0.0f ? 1000000.0f : theme::Active().motion().selection;
         const float y = anim::Value(id, 16, selectedRow.Min.y, motion);
         const float h = anim::Value(id, 17, selectedRow.GetHeight(), motion);
-        const ImRect pill(selectedRow.Min.x, std::round(y), selectedRow.Max.x,
-                          std::round(y + h));
-
-        draw::Rect(dl, pill, c.navSelected, m.radiusSm);
-        draw::RectOutline(dl, pill, theme::Mix(c.borderSubtle, c.accentBorder, 0.22f), m.radiusSm);
-        const float rail = std::max(2.0f, std::round(2.0f * scale));
-        dl->AddRectFilled(ImVec2(pill.Min.x + m.xs, pill.Min.y + pill.GetHeight() * 0.28f),
-                          ImVec2(pill.Min.x + m.xs + rail, pill.Max.y - pill.GetHeight() * 0.28f), c.accent,
-                          rail * 0.5f);
+        const ImRect plate(selectedRow.Min.x, std::round(y), selectedRow.Max.x, std::round(y + h));
+        dl->PushClipRect(navigationArea.Min, navigationArea.Max, true);
+        draw::Rect(dl, plate, c.navSelected, m.radiusSm);
+        const ImRect marker(plate.Min.x, plate.Min.y + m.sm,
+                            plate.Min.x + m.focusRingWidth, plate.Max.y - m.sm);
+        draw::Rect(dl, marker, c.navIndicator, m.radiusXs);
+        dl->PopClipRect();
     }
     layers.Merge(dl);
 }

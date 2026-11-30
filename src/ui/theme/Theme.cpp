@@ -27,30 +27,27 @@ struct NeutralRamp {
 };
 
 constexpr NeutralRamp kMidnight{
-    0x0C0D0F, 0x111315, 0x1A1D20, 0x22262A, 0x2A2F34, 0x202326, 0x0D0F11,
-    0x25282C, 0x353A40, 0x4A5159,
-    0xECEFF1, 0xB7BCC1, 0x858C93, 0x585F66,
+    0x0B0B0B, 0x101010, 0x171717, 0x202020, 0x292929, 0x1D1D1D, 0x0D0D0D,
+    0x282828, 0x383838, 0x515151,
+    0xEFEFEF, 0xBFBFBF, 0x979797, 0x666666,
 };
 
 constexpr NeutralRamp kCharcoal{
-    // Linear-inspired neutral hierarchy: the canvas is almost black, panels
-    // separate through small luminance steps, and borders stay deliberately
-    // quiet until a control is hovered or focused.
-    0x0B0C0F, 0x111216, 0x191B20, 0x22252B, 0x2C3038, 0x202228, 0x0E1013,
-    0x2B2E35, 0x3A3E48, 0x545B68,
-    0xF2F3F6, 0xBEC2CC, 0x969DAA, 0x676E7A,
+    0x141414, 0x1D1D1D, 0x232323, 0x2D2D2D, 0x353535, 0x282828, 0x191919,
+    0x333333, 0x434343, 0x606060,
+    0xF1F1F1, 0xCBCBCB, 0xA5A5A5, 0x777777,
 };
 
 constexpr NeutralRamp kGraphite{
-    0x101214, 0x16191C, 0x202428, 0x282D32, 0x31373D, 0x25292D, 0x111315,
-    0x2B3035, 0x3B4249, 0x515B64,
-    0xEEF0F2, 0xB7BDC3, 0x858E96, 0x596169,
+    0x212121, 0x282828, 0x303030, 0x393939, 0x424242, 0x353535, 0x242424,
+    0x414141, 0x505050, 0x696969,
+    0xF5F5F5, 0xD0D0D0, 0xACACAC, 0x777777,
 };
 
 constexpr NeutralRamp kBlackout{
-    0x000000, 0x080808, 0x151515, 0x1E1E1E, 0x272727, 0x1B1B1B, 0x050505,
-    0x232323, 0x333333, 0x484848,
-    0xF0F0F0, 0xB8B8B8, 0x848484, 0x555555,
+    0x080808, 0x000000, 0x101010, 0x191919, 0x232323, 0x161616, 0x080808,
+    0x252525, 0x363636, 0x4D4D4D,
+    0xF0F0F0, 0xBDBDBD, 0x929292, 0x606060,
 };
 
 const NeutralRamp& RampFor(Surface surface) {
@@ -64,17 +61,17 @@ const NeutralRamp& RampFor(Surface surface) {
         case Surface::Ocean:
         case Surface::Ice:
         case Surface::Carbon:
+        case Surface::Steel:
         case Surface::Glacier: return kGraphite;
         case Surface::Blackout:
         case Surface::CyanCircuit:
         case Surface::NeonCyan:
+        case Surface::Harbor:
+        case Surface::Gunmetal:
         case Surface::MidnightTeal: return kBlackout;
         case Surface::Charcoal:
         case Surface::Slate:
         case Surface::Storm:
-        case Surface::Harbor:
-        case Surface::Steel:
-        case Surface::Gunmetal:
         default: return kCharcoal;
     }
 }
@@ -96,50 +93,6 @@ unsigned int Shift(unsigned int rgb, float amount) {
         return static_cast<unsigned int>(std::clamp(c + (target - c) * t, 0.0f, 255.0f));
     };
     return (blend(r) << 16) | (blend(g) << 8) | blend(b);
-}
-
-unsigned int BlendRgb(unsigned int a, unsigned int b, float t) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    const auto blend = [&](int shift) {
-        const float av = static_cast<float>((a >> shift) & 0xFF);
-        const float bv = static_cast<float>((b >> shift) & 0xFF);
-        return static_cast<unsigned int>(av + (bv - av) * t + 0.5f);
-    };
-    return (blend(16) << 16) | (blend(8) << 8) | blend(0);
-}
-
-unsigned int SurfaceTint(Surface surface) {
-    switch (surface) {
-        case Surface::Midnight: return 0x244C75;
-        case Surface::Charcoal: return 0x3E566B;
-        case Surface::Graphite: return 0x356D89;
-        case Surface::Blackout: return 0x176074;
-        case Surface::Arctic: return 0x759BBC;
-        case Surface::Cobalt: return 0x2457A6;
-        case Surface::CyanCircuit: return 0x0B879C;
-        case Surface::Slate: return 0x52677D;
-        case Surface::Ocean: return 0x176A91;
-        case Surface::Storm: return 0x3B5268;
-        case Surface::Ice: return 0x6A9DB0;
-        case Surface::Abyss: return 0x12395D;
-        case Surface::Carbon: return 0x344A5A;
-        case Surface::NeonCyan: return 0x00A5B8;
-        case Surface::Harbor: return 0x2F6675;
-        case Surface::Steel: return 0x57748A;
-        case Surface::Glacier: return 0x4E8FA8;
-        case Surface::DeepSpace: return 0x303E75;
-        case Surface::MidnightTeal: return 0x145E63;
-        case Surface::Gunmetal: return 0x465566;
-        default: return 0x3E566B;
-    }
-}
-
-float SurfaceTintAmount(Surface surface) {
-    switch (surface) {
-        case Surface::Charcoal:
-        case Surface::Blackout: return 0.0f;
-        default: return 0.006f;
-    }
 }
 
 }  // namespace
@@ -224,16 +177,14 @@ void Metrics::ApplyScale(float scale) {
 
 const std::vector<AccentOption>& AccentOptions() {
     static const std::vector<AccentOption> options = {
-        {"steel", "Steel Blue", 0x5B9FC9},
-        // RocketSwap's brand accent leads; the azure alternative stays available
-        // for anyone who prefers the system-blue look.
-        {"cyan", "Cyan", 0x18C7C0},
-        {"azure", "Azure", 0x19A7F2},
-        {"indigo", "Indigo", 0x6E7BFF},
-        {"violet", "Violet", 0xA277FF},
-        {"emerald", "Emerald", 0x35C77F},
-        {"amber", "Amber", 0xE0A244},
-        {"rose", "Rose", 0xF2617A},
+        {"lavender", "Lavender", 0xAD9BE6},
+        {"emerald", "Green", 0x63CC98},
+        {"azure", "Blue", 0x84B7F6},
+        {"cyan", "Teal", 0x6DCDC8},
+        {"violet", "Violet", 0xBC94F5},
+        {"amber", "Amber", 0xE5B366},
+        {"rose", "Rose", 0xEC97AA},
+        {"silver", "Silver", 0xC7CAD1},
     };
     return options;
 }
@@ -250,34 +201,22 @@ const AccentOption& AccentById(const std::string& id) {
 
 const std::vector<SurfaceOption>& SurfaceOptions() {
     static const std::vector<SurfaceOption> options = {
-        {Surface::Midnight, "eclipse", "Eclipse"},
-        {Surface::Charcoal, "linear-dark", "Linear Dark"},
-        {Surface::Graphite, "graphite", "Graphite"},
-        {Surface::Blackout, "oled", "OLED"},
-        {Surface::Arctic, "arctic", "Arctic Night"},
-        {Surface::Cobalt, "cobalt", "Cobalt"},
-        {Surface::CyanCircuit, "cyan-circuit", "Cyan Circuit"},
-        {Surface::Slate, "slate", "Slate Blue"},
-        {Surface::Ocean, "ocean", "Oceanic"},
-        {Surface::Storm, "storm", "Storm"},
-        {Surface::Ice, "ice", "Ice"},
-        {Surface::Abyss, "abyss", "Abyss"},
-        {Surface::Carbon, "carbon", "Carbon Blue"},
-        {Surface::NeonCyan, "neon-cyan", "Neon Cyan"},
-        {Surface::Harbor, "harbor", "Harbor"},
-        {Surface::Steel, "steel", "Steel"},
-        {Surface::Glacier, "glacier", "Glacier"},
-        {Surface::DeepSpace, "deep-space", "Deep Space"},
-        {Surface::MidnightTeal, "midnight-teal", "Midnight Teal"},
-        {Surface::Gunmetal, "gunmetal", "Gunmetal"},
+        {Surface::Midnight, "deep-dark", "Deep Dark", 0xAD9BE6},
     };
     return options;
 }
 
+namespace {
+const SurfaceOption& OptionForSurface(Surface surface) {
+    const auto& options = SurfaceOptions();
+    const auto option = std::find_if(options.begin(), options.end(),
+        [surface](const SurfaceOption& candidate) { return candidate.value == surface; });
+    return option == options.end() ? options.front() : *option;
+}
+}  // namespace
+
 unsigned int AccentForSurface(Surface surface) {
-    // Original indigo accent for the neutral RocketSwap interface.
-    (void)surface;
-    return 0x5E6AD2;
+    return OptionForSurface(surface).accent;
 }
 
 // ---------------------------------------------------------------------------
@@ -292,22 +231,17 @@ void Theme::Rebuild(Surface surface, unsigned int accentRgb, float displayScale)
     const NeutralRamp& ramp = RampFor(surface);
     Palette p{};
 
-    const unsigned int tint = SurfaceTint(surface);
-    const float tintAmount = SurfaceTintAmount(surface);
-    const auto tinted = [&](unsigned int rgb, float multiplier = 1.0f) {
-        return Hex(BlendRgb(rgb, tint, tintAmount * multiplier));
-    };
-    p.canvasDeep = tinted(ramp.canvasDeep, 0.65f);
-    p.canvas = tinted(ramp.canvas, 0.8f);
-    p.surface = tinted(ramp.surface);
-    p.surfaceHover = tinted(ramp.surfaceHover, 1.08f);
-    p.surfaceActive = tinted(ramp.surfaceActive, 1.12f);
-    p.surfaceRaised = tinted(ramp.surfaceRaised, 1.0f);
-    p.surfaceInset = tinted(ramp.surfaceInset, 0.7f);
+    p.canvasDeep = Hex(ramp.canvasDeep);
+    p.canvas = Hex(ramp.canvas);
+    p.surface = Hex(ramp.surface);
+    p.surfaceHover = Hex(ramp.surfaceHover);
+    p.surfaceActive = Hex(ramp.surfaceActive);
+    p.surfaceRaised = Hex(ramp.surfaceRaised);
+    p.surfaceInset = Hex(ramp.surfaceInset);
 
-    p.borderSubtle = tinted(ramp.borderSubtle, 0.75f);
-    p.border = tinted(ramp.border, 0.85f);
-    p.borderStrong = tinted(ramp.borderStrong, 0.95f);
+    p.borderSubtle = Hex(ramp.borderSubtle);
+    p.border = Hex(ramp.border);
+    p.borderStrong = Hex(ramp.borderStrong);
 
     p.textPrimary = Hex(ramp.textPrimary);
     p.textSecondary = Hex(ramp.textSecondary);
@@ -328,8 +262,8 @@ void Theme::Rebuild(Surface surface, unsigned int accentRgb, float displayScale)
     const float lightContrast = 1.05f / (accentLuminance + 0.05f);
     p.onAccent = darkContrast >= lightContrast ? darkLabel : Hex(0xFFFFFF);
 
-    p.navHover = Flatten(p.canvasDeep, Hex(0xFFFFFF, 0.035f));
-    p.navSelected = Flatten(p.canvasDeep, Hex(accentRgb, 0.12f));
+    p.navHover = Mix(p.canvasDeep, p.surfaceHover, 0.82f);
+    p.navSelected = p.surfaceActive;
     p.navIndicator = p.accent;
 
     const auto status = [&](unsigned int rgb) {
@@ -345,7 +279,7 @@ void Theme::Rebuild(Surface surface, unsigned int accentRgb, float displayScale)
     p.error = error[0]; p.errorSubtle = error[1]; p.errorBorder = error[2];
     p.info = info[0]; p.infoSubtle = info[1]; p.infoBorder = info[2];
 
-    p.focusRing = Hex(accentRgb, 0.62f);
+    p.focusRing = p.accentHover;
     p.scrim = Hex(0x04060A, 0.62f);
     p.shadow = Hex(0x000000, 0.55f);
     p.scrollbar = Hex(ramp.borderStrong, 0.75f);
