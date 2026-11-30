@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in RocketSwap doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. One problem per issue, please. Remove personal details (Windows username, account IDs) from anything you paste.
+  - type: input
+    id: version
+    attributes:
+      label: RocketSwap version
+      description: Shown at the bottom of the sidebar.
+      placeholder: "2.7.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: launcher
+    attributes:
+      label: Launcher
+      options:
+        - Epic Games
+        - Steam
+        - Heroic
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Items page
+        2. Swap ...
+        3. Launch the game
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected and what happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Error report
+      description: If RocketSwap showed an error, copy the report from the Console page and paste it here.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else

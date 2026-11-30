@@ -1,0 +1,11 @@
+<Window x:Class="RLInputOverlay.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Rocket Swap Input Overlay"
+        Width="500" Height="400"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize">
+    <Grid Margin="10">
+        <ContentControl x:Name="Host"/>
+    </Grid>
+</Window>

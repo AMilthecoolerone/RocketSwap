@@ -1,0 +1,245 @@
+"""RS-R02 regression: stale recovery records, verified stock and unknown bytes.
+
+The in-process cases use disposable fixture bytes whose hashes are registered
+as verified stock only for the test. The end-to-end cases copy verified stock
+packages from ROCKETSWAP_STOCK_PACKAGES (a CookedPCConsole folder; read only)
+into a temporary game folder and run the real helper or a frozen build named by
+ROCKETSWAP_RECOVERY_TEST_RUNTIME. Installed game files are never written.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import native_avatar as avatar  # noqa: E402
+
+STOCK_PACKAGES = os.environ.get('ROCKETSWAP_STOCK_PACKAGES')
+RUNTIME = os.environ.get('ROCKETSWAP_RECOVERY_TEST_RUNTIME')
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Session:
+    """A fake game folder plus a recovery journal over it."""
+    def __init__(self, root, files):
+        self.cooked = root/'game/TAGame/CookedPCConsole'
+        self.cooked.mkdir(parents=True)
+        self.state = root/'NativeUnderglow'
+        (self.state/'backups').mkdir(parents=True)
+        self.records = dict(cooked=str(self.cooked), token='old-session', files={})
+        for name, (original, applied, current) in files.items():
+            (self.state/'backups'/(sha(original)+'.upk')).write_bytes(original)
+            (self.cooked/name).write_bytes(current)
+            self.records['files'][name] = dict(original=sha(original), before=sha(original), applied=sha(applied))
+        self.journal = self.state/'session.json'
+        self.journal.write_text(json.dumps(self.records), encoding='utf-8')
+
+    def live(self, name):
+        return sha((self.cooked/name).read_bytes())
+
+    def backups(self):
+        return sorted(path.name for path in (self.state/'backups').iterdir())
+
+
+class InProcess(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='recovery-')
+        self.root = Path(self.temp.name)
+        self.saved = (dict(avatar.STOCK), {k: set(v) for k, v in avatar.VERIFIED_STOCK.items()}, avatar.closed)
+        avatar.closed = lambda: None
+        # TAGame: an old and a newer verified stock revision. Garage: one stock.
+        self.old, self.new = b'tagame stock old', b'tagame stock new'
+        self.garage = b'garage stock'
+        avatar.STOCK.update({'TAGame.upk': sha(self.old), 'GFx_GarageMenu_SF.upk': sha(self.garage)})
+        avatar.VERIFIED_STOCK['TAGame.upk'] = {sha(self.new)}
+
+    def tearDown(self):
+        stock, verified, closed = self.saved
+        avatar.STOCK.clear(); avatar.STOCK.update(stock)
+        avatar.VERIFIED_STOCK.clear(); avatar.VERIFIED_STOCK.update(verified)
+        avatar.closed = closed
+        self.temp.cleanup()
+
+    def session(self, tagame_current, garage_current=b'garage applied'):
+        return Session(self.root, {'TAGame.upk': (self.old, b'tagame applied', tagame_current),
+                                   'GFx_GarageMenu_SF.upk': (self.garage, b'garage applied', garage_current)})
+
+    def test_stale_record_retired_on_verified_stock_mixed_with_owned_file(self):
+        s = self.session(self.new)
+        backups = s.backups()
+        avatar.restore(s.state)
+        self.assertFalse(s.journal.exists())
+        self.assertEqual(s.live('TAGame.upk'), sha(self.new))        # no write over the update
+        self.assertEqual(s.live('GFx_GarageMenu_SF.upk'), sha(self.garage))  # owned file restored
+        self.assertEqual(s.backups(), backups)
+
+    def test_unknown_bytes_preserved_and_repeat_recovery_is_stable(self):
+        unknown = b'tagame unknown bytes'
+        s = self.session(unknown)
+        for attempt in range(2):
+            with self.assertRaises(avatar.RecoveryError) as caught:
+                avatar.restore(s.state)
+            self.assertIn('changed outside avatar preparation; it was preserved: TAGame.upk', str(caught.exception))
+            reason = caught.exception.technical_reason
+            self.assertTrue(reason.startswith('stage=recovery_check package=TAGame.upk observed_sha256=' + sha(unknown)), reason)
+            self.assertIn('session=NativeUnderglow', reason)
+            self.assertIn('unresolved=TAGame.upk', reason)
+            self.assertEqual(json.loads(s.journal.read_text('utf-8')), s.records)
+            self.assertEqual((s.cooked/'TAGame.upk').read_bytes(), unknown)
+            self.assertEqual(s.live('GFx_GarageMenu_SF.upk'), sha(self.garage))
+        # Once the launcher verifies the file to a stock revision, recovery finishes.
+        (s.cooked/'TAGame.upk').write_bytes(self.new)
+        avatar.restore(s.state)
+        self.assertFalse(s.journal.exists())
+        self.assertEqual(len(s.backups()), 2)
+
+    def test_layered_session_is_not_retired(self):
+        s = self.session(self.new, self.garage)
+        s.records['files']['TAGame.upk']['before'] = sha(b'another layer')
+        s.journal.write_text(json.dumps(s.records), encoding='utf-8')
+        with self.assertRaises(avatar.RecoveryError):
+            avatar.restore(s.state)
+        self.assertTrue(s.journal.exists())
+
+    def test_game_updated_shell_over_rocketswap_menu_patch_is_retired(self):
+        # Report 27: the session started from RocketSwap's menu-ticker shell over
+        # the 10897 stock shell; the Nov 6 update replaced it with new stock.
+        updated, update60 = avatar.UPDATED_STOCK['GFxShell_SF.upk'], avatar.UPDATE60_STOCK['GFxShell_SF.upk']
+        s = Session(self.root, {'GFxShell_SF.upk': (b'shell original fixture', b'shell applied', b'shell update60 fixture')})
+        record = s.records['files']['GFxShell_SF.upk']
+        record.update(original=updated, before=avatar.UPDATED_SHELL)
+        s.journal.write_text(json.dumps(s.records), encoding='utf-8')
+        real = avatar.digest
+        live = s.cooked/'GFxShell_SF.upk'
+        avatar.digest = lambda path: update60 if Path(path) == live else real(path)
+        try:
+            avatar.restore(s.state)
+        finally:
+            avatar.digest = real
+        self.assertFalse(s.journal.exists())
+        self.assertEqual(live.read_bytes(), b'shell update60 fixture')   # never written
+
+    def test_shell_over_an_unknown_layer_is_not_retired(self):
+        updated, update60 = avatar.UPDATED_STOCK['GFxShell_SF.upk'], avatar.UPDATE60_STOCK['GFxShell_SF.upk']
+        s = Session(self.root, {'GFxShell_SF.upk': (b'shell original fixture', b'shell applied', b'shell update60 fixture')})
+        s.records['files']['GFxShell_SF.upk'].update(original=updated, before=sha(b'another tool shell'))
+        s.journal.write_text(json.dumps(s.records), encoding='utf-8')
+        real = avatar.digest
+        live = s.cooked/'GFxShell_SF.upk'
+        avatar.digest = lambda path: update60 if Path(path) == live else real(path)
+        try:
+            with self.assertRaises(avatar.RecoveryError) as caught:
+                avatar.restore(s.state)
+        finally:
+            avatar.digest = real
+        self.assertIn('recorded_before=', caught.exception.technical_reason)
+        self.assertTrue(s.journal.exists())
+
+    def test_unverified_original_is_not_retired(self):
+        avatar.STOCK['TAGame.upk'] = sha(b'some other stock')
+        s = self.session(self.new, self.garage)
+        with self.assertRaises(avatar.RecoveryError):
+            avatar.restore(s.state)
+        self.assertTrue(s.journal.exists())
+
+    def test_missing_backup_reports_stage_without_writing(self):
+        s = self.session(self.old, b'garage applied')
+        (s.state/'backups'/(sha(self.garage)+'.upk')).unlink()
+        with self.assertRaises(avatar.RecoveryError) as caught:
+            avatar.restore(s.state)
+        self.assertTrue(caught.exception.technical_reason.startswith(
+            'stage=recovery_backup_check package=GFx_GarageMenu_SF.upk observed_sha256=' + sha(b'garage applied')))
+        self.assertIn('backup=missing', caught.exception.technical_reason)
+        self.assertEqual(s.live('GFx_GarageMenu_SF.upk'), sha(b'garage applied'))
+        self.assertTrue(s.journal.exists())
+
+    def test_inventory_only_unknown_keeps_inventory_stage(self):
+        avatar.STOCK['ProjectX.upk'] = '860325bd64cbbfd9094c21518f19ff20058a6d06544cb58f9b91353d0f88094d'
+        s = Session(self.root, {'ProjectX.upk': (b'projectx original', b'projectx applied', b'projectx unknown')})
+        s.records['files']['ProjectX.upk'].update(original=avatar.STOCK['ProjectX.upk'], before=avatar.STOCK['ProjectX.upk'])
+        s.journal.write_text(json.dumps(s.records), encoding='utf-8')
+        from inventory_package import InventoryPackageError
+        with self.assertRaises(InventoryPackageError) as caught:
+            avatar.restore(s.state)
+        self.assertEqual(caught.exception.technical_reason,
+                         'stage=inventory_recovery_check package=ProjectX.upk observed_sha256=' + sha(b'projectx unknown'))
+        self.assertTrue(s.journal.exists())
+
+
+@unittest.skipUnless(STOCK_PACKAGES, 'set ROCKETSWAP_STOCK_PACKAGES to a verified stock CookedPCConsole folder')
+class EndToEnd(unittest.TestCase):
+    """Report 16: an underglow journal from an older TAGame over a verified newer stock copy."""
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='recovery-e2e-')
+        root = Path(self.temp.name)
+        source = Path(STOCK_PACKAGES)
+        self.cooked = root/'game/TAGame/CookedPCConsole'
+        self.cooked.mkdir(parents=True)
+        for name in ('TAGame.upk', 'GFx_GarageMenu_SF.upk', 'ProjectX.upk'):
+            shutil.copyfile(source/name, self.cooked/name)
+        self.stock = {name: avatar.digest(self.cooked/name) for name in ('TAGame.upk', 'GFx_GarageMenu_SF.upk', 'ProjectX.upk')}
+        import native_underglow
+        assert self.stock['TAGame.upk'] in native_underglow.UPDATED_TAGAME, 'TAGame copy is not a newer verified stock revision'
+        assert self.stock['GFx_GarageMenu_SF.upk'] == native_underglow.STOCK['GFx_GarageMenu_SF.upk']
+        self.root = root
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def helper(self, *args):
+        command = [RUNTIME] if RUNTIME else [sys.executable, str(HERE/'native_avatar.py')]
+        result = subprocess.run(command+[*map(str, args)], capture_output=True, text=True, encoding='utf-8',
+                                timeout=180, creationflags=0x08000000)
+        return result.returncode, json.loads(result.stdout.strip().splitlines()[-1])
+
+    def journal(self, folder, files):
+        state = self.root/folder
+        state.mkdir()
+        (state/'session.json').write_text(json.dumps(dict(cooked=str(self.cooked), token='old', files=files)), encoding='utf-8')
+        return state
+
+    def test_stale_underglow_journal_on_verified_stock_tagame(self):
+        old = 'ceda0affb4986cfa6600d35276f6663cbedfc4d18212474b45e3a335d0e44972'
+        state = self.journal('NativeUnderglow', {
+            'TAGame.upk': dict(original=old, before=old, applied='a'*64),
+            'GFx_GarageMenu_SF.upk': dict(original=self.stock['GFx_GarageMenu_SF.upk'],
+                                          before=self.stock['GFx_GarageMenu_SF.upk'], applied='b'*64)})
+        code, value = self.helper('--underglow', '--restore', '--state', state)
+        self.assertEqual((code, value['success']), (0, True), value)
+        self.assertFalse((state/'session.json').exists())
+        self.assertEqual({n: avatar.digest(self.cooked/n) for n in self.stock}, self.stock)
+
+    def test_unknown_tagame_reports_stage_and_hash(self):
+        data = bytearray((self.cooked/'TAGame.upk').read_bytes()); data[-1] ^= 1
+        (self.cooked/'TAGame.upk').write_bytes(data)
+        bad = sha(bytes(data))
+        record = dict(original=self.stock['TAGame.upk'], before=self.stock['TAGame.upk'], applied='a'*64)
+        state = self.journal('NativeUnderglow', {'TAGame.upk': record})
+        for _ in range(2):
+            code, value = self.helper('--underglow', '--restore', '--state', state)
+            self.assertEqual(code, 1)
+            self.assertTrue(value['technicalReason'].startswith(
+                'stage=recovery_check package=TAGame.upk observed_sha256=' + bad), value)
+            self.assertEqual(json.loads((state/'session.json').read_text('utf-8'))['files']['TAGame.upk'], record)
+            self.assertEqual(avatar.digest(self.cooked/'TAGame.upk'), bad)
+
+    def test_inventory_journal_retired_on_verified_projectx(self):
+        old = '860325bd64cbbfd9094c21518f19ff20058a6d06544cb58f9b91353d0f88094d'
+        if self.stock['ProjectX.upk'] == old: self.skipTest('ProjectX copy matches the recorded original')
+        state = self.journal('NativeInventory', {'ProjectX.upk': dict(original=old, before=old, applied='a'*64)})
+        code, value = self.helper('--inventory', '--restore', '--state', state)
+        self.assertEqual((code, value['success']), (0, True), value)
+        self.assertFalse((state/'session.json').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

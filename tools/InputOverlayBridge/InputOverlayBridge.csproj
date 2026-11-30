@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>RocketSwap.InputOverlayBridge</AssemblyName>
+    <RootNamespace>RLInputOverlay</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Controller skin PNGs are referenced by pack:// URIs at
+         /Integrated/InputOverlay/Assets/... so they must ship as WPF Resources
+         at that exact logical path. -->
+    <None Remove="Integrated\InputOverlay\Assets\**\*.png" />
+    <Resource Include="Integrated\InputOverlay\Assets\**\*.png" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,44 @@
+#include <windows.h>
+
+#ifndef ROCKETSWAP_DISPLAY_VERSION
+#define ROCKETSWAP_DISPLAY_VERSION "2.6.0"
+#endif
+#ifndef ROCKETSWAP_PRIVATE_BUILD
+#define ROCKETSWAP_PRIVATE_BUILD 0
+#endif
+
+#ifndef ROCKETSWAP_FILE_VERSION
+#define ROCKETSWAP_FILE_VERSION 2, 6, 0, 0
+#endif
+
+1 ICON "images/app.ico"
+
+1 VERSIONINFO
+FILEVERSION ROCKETSWAP_FILE_VERSION
+PRODUCTVERSION ROCKETSWAP_FILE_VERSION
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+#if ROCKETSWAP_PRIVATE_BUILD
+FILEFLAGS VS_FF_PRERELEASE
+#else
+FILEFLAGS 0
+#endif
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "RocketSwap"
+            VALUE "FileVersion", ROCKETSWAP_DISPLAY_VERSION
+            VALUE "InternalName", "RocketSwap"
+            VALUE "OriginalFilename", "RocketSwap.exe"
+            VALUE "ProductName", "RocketSwap"
+            VALUE "ProductVersion", ROCKETSWAP_DISPLAY_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

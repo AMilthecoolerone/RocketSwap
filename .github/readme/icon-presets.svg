@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-32 -32 64 64" width="64" height="64" role="presentation">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1d3a"/><stop offset="1" stop-color="#101a24"/>
+    </linearGradient>
+    <linearGradient id="hue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff5f7e"/><stop offset=".33" stop-color="#ffd166"/>
+      <stop offset=".66" stop-color="#18C7C0"/><stop offset="1" stop-color="#A277FF"/>
+    </linearGradient>
+    <style>
+      .spin { animation: spin 8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .bob { animation: bob 2.2s ease-in-out infinite; }
+      @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+      .b1 { animation: bar 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: bottom; }
+      .b2 { animation: bar 1.6s ease-in-out -.5s infinite; transform-box: fill-box; transform-origin: bottom; }
+      .b3 { animation: bar 1.6s ease-in-out -1s infinite; transform-box: fill-box; transform-origin: bottom; }
+      @keyframes bar { 0%,100% { transform: scaleY(.45); } 50% { transform: scaleY(1); } }
+      .c1 { animation: fanL 3s ease-in-out infinite; transform-origin: 0 16px; }
+      .c2 { animation: fanR 3s ease-in-out infinite; transform-origin: 0 16px; }
+      @keyframes fanL { 0%,100% { transform: rotate(0); } 50% { transform: rotate(-12deg); } }
+      @keyframes fanR { 0%,100% { transform: rotate(0); } 50% { transform: rotate(9deg); } }
+      .zap { animation: zap 2s ease-in-out infinite; }
+      @keyframes zap { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+      @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+    </style>
+  </defs>
+  <rect x="-31" y="-31" width="62" height="62" rx="15" fill="url(#tile)" stroke="#5E6AD2" stroke-opacity=".55" stroke-width="1.5"/>
+  <rect class="c1" x="-14" y="-16" width="26" height="32" rx="4" fill="#14152a" stroke="#A277FF" stroke-width="2.4"/>
+      <rect class="c2" x="-12" y="-16" width="26" height="32" rx="4" fill="#14152a" stroke="#18C7C0" stroke-width="2.4"/>
+      <path class="c2" d="M-6-6H8M-6 0H8M-6 6H3" stroke="#18C7C0" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>RocketSwap.SwapperBridge</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Rocket Redirect Safe">
+      <HintPath>lib\Rocket Redirect Safe.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <None Update="items.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(RocketSwapKeys)" Link="keys.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- Rocket League package keys are not stored in git. They come from the
+       helper pack: run tools\get-helpers.ps1 once before building. -->
+  <PropertyGroup>
+    <RocketSwapKeys>$(MSBuildThisFileDirectory)..\..\assets\tools\custom-textures\keys.txt</RocketSwapKeys>
+  </PropertyGroup>
+  <Target Name="RequireRocketSwapKeys" BeforeTargets="BeforeBuild" Condition="!Exists('$(RocketSwapKeys)')">
+    <Error Text="assets\tools\custom-textures\keys.txt is missing. Run tools\get-helpers.ps1 first." />
+  </Target>
+  <!-- lib\Rocket Redirect Safe.dll is a third-party library that is not stored in git
+       (it contains package keys). Ask a maintainer for it to build this helper. -->
+  <Target Name="RequireRedirectLibrary" BeforeTargets="BeforeBuild" Condition="!Exists('$(MSBuildThisFileDirectory)lib\Rocket Redirect Safe.dll')">
+    <Error Text="tools\SwapperBridge\lib\Rocket Redirect Safe.dll is missing. It is not stored in git; ask a maintainer for it." />
+  </Target>
+</Project>

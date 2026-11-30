@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ball Speed</title>
+<style>
+  :root { --accent:#ff8a4f; --primary:#f2f5fa; --muted:rgba(233,238,247,.55); }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; background:transparent; overflow:hidden;
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif; -webkit-font-smoothing:antialiased;
+    user-select:none; cursor:default; }
+  /* Boxless: no panel, just text with a legibility shadow over the game. */
+  #wrap { position:absolute; inset:0; display:flex; align-items:center;
+    justify-content:center; padding:4%; text-align:center;
+    text-shadow:0 2px 9px rgba(0,0,0,.92), 0 0 2px rgba(0,0,0,.8);
+    transition:opacity 120ms ease; }
+  #value { display:flex; align-items:baseline; gap:.14em; line-height:.9; }
+  #num { font-size:62vh; font-weight:800; color:var(--primary); letter-spacing:-.02em;
+    font-variant-numeric:tabular-nums; }
+  #unit { font-size:20vh; font-weight:700; color:var(--accent); }
+  .dim { opacity:.4; }
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="value"><span id="num">0</span><span id="unit">km/h</span></div>
+  </div>
+<script>
+(function () {
+  var wrap=document.getElementById('wrap'), num=document.getElementById('num'),
+      unit=document.getElementById('unit');
+
+  var params=new URLSearchParams(location.search), o=parseFloat(params.get('o'));
+  wrap.style.opacity=isFinite(o)?Math.min(1,Math.max(.2,o)):0.9;
+  window.__setOpacity=function(v){ v=parseFloat(v); if(isFinite(v)) wrap.style.opacity=Math.min(1,Math.max(.2,v)); };
+
+  function render(speed, active, sUnit) {
+    var s=Math.max(0,Math.round(speed||0));
+    num.textContent=s;
+    if(sUnit) unit.textContent=sUnit;
+    wrap.classList.toggle('dim', !active);
+  }
+
+  var ws;
+  function connect(){
+    try { ws=new WebSocket('ws://127.0.0.1:8765/ws'); } catch(e){ setTimeout(connect,1500); return; }
+    ws.onmessage=function(ev){ try {
+      var msg=JSON.parse(ev.data), d=msg&&msg.data?msg.data:msg, m=d&&d.match?d.match:{};
+      render(m.ball_speed, !!m.active, d&&d.speed_unit);
+    } catch(e){} };
+    ws.onclose=function(){ setTimeout(connect,1500); };
+    ws.onerror=function(){ try{ws.close();}catch(e){} };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

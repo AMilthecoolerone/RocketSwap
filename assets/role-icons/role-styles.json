@@ -1,0 +1,122 @@
+{
+  "1511600519259357254": {
+    "name": "Founder",
+    "color": "#FFFFFF",
+    "secondaryColor": "#F59E0B",
+    "style": "gradient",
+    "icon": "assets/role-icons/1511600519259357254.png",
+    "position": 140
+  },
+  "1518825534300094546": {
+    "name": "Developer",
+    "color": "#6366F1",
+    "secondaryColor": "#EC4899",
+    "style": "gradient",
+    "icon": "assets/role-icons/1518825534300094546.png",
+    "position": 130
+  },
+  "1503609552849993756": {
+    "name": "Admin",
+    "color": "#FF5F6D",
+    "secondaryColor": "#C81D25",
+    "style": "gradient",
+    "icon": "",
+    "position": 120
+  },
+  "1554299125326028850": {
+    "name": "Community Manager",
+    "color": "#44002D",
+    "secondaryColor": "#FF86D5",
+    "style": "gradient",
+    "icon": "assets/role-icons/1554299125326028850.png",
+    "position": 110
+  },
+  "1554657492401659914": {
+    "name": "QA Tester",
+    "color": "#FFD56C",
+    "secondaryColor": "#FFEAC0",
+    "style": "gradient",
+    "icon": "assets/role-icons/1554657492401659914.png",
+    "position": 100
+  },
+  "1553122370607251586": {
+    "name": "Senior Support",
+    "color": "#FF5DD6",
+    "secondaryColor": "#FF9CBF",
+    "style": "gradient",
+    "icon": "assets/role-icons/1553122370607251586.png",
+    "position": 90
+  },
+  "1553122311857504387": {
+    "name": "Tier 2 Support",
+    "color": "#2BEDFF",
+    "secondaryColor": "#FFDD94",
+    "style": "gradient",
+    "icon": "assets/role-icons/1553122311857504387.png",
+    "position": 80
+  },
+  "1503609552841740363": {
+    "name": "Tier 1 Support",
+    "color": "#FF6B6B",
+    "secondaryColor": "#FFF3BF",
+    "style": "gradient",
+    "icon": "assets/role-icons/1503609552841740363.png",
+    "position": 70
+  },
+  "1552053038536073306": {
+    "name": "VIP Supporter",
+    "color": "#FF3F7F",
+    "secondaryColor": "#FF9BC3",
+    "style": "gradient",
+    "icon": "assets/role-icons/1552053038536073306.gif",
+    "position": 60
+  },
+  "1552052676345331904": {
+    "name": "Elite Supporter",
+    "color": "#1F4E8C",
+    "secondaryColor": "#6FAEFF",
+    "style": "gradient",
+    "icon": "assets/role-icons/1552052676345331904.gif",
+    "position": 50
+  },
+  "1552051991528611911": {
+    "name": "Supporter",
+    "color": "#FFF04A",
+    "secondaryColor": "#FFB800",
+    "style": "gradient",
+    "icon": "assets/role-icons/1552051991528611911.png",
+    "position": 40
+  },
+  "1546409906721136670": {
+    "name": "Content Creator",
+    "color": "#FF00CC",
+    "secondaryColor": "#000000",
+    "style": "gradient",
+    "icon": "",
+    "position": 30
+  },
+  "1504942348357079100": {
+    "name": "Server Booster",
+    "color": "#FF73FA",
+    "secondaryColor": "#A855F7",
+    "style": "gradient",
+    "icon": "assets/role-icons/1504942348357079100.png",
+    "position": 20
+  },
+  "1537242343995084870": {
+    "name": "Early Access",
+    "color": "#5E6AD2",
+    "secondaryColor": "#9B6FE8",
+    "style": "gradient",
+    "icon": "",
+    "position": 10
+  },
+  "1503609552841740362": {
+    "name": "Guests",
+    "color": "#5E6AD2",
+    "secondaryColor": "#9B6FE8",
+    "style": "gradient",
+    "icon": "",
+    "position": 0
+  }
+}

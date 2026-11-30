@@ -1,0 +1,56 @@
+build/
+release/
+build-*.log
+out/
+.vs/
+.vscode/
+**/bin/
+**/obj/
+**/__pycache__/
+**/pyi-work/
+**/work/
+assets/repair/helpers.zip
+NEW INSTALLER/*.exe
+*.obj
+*.pdb
+*.ilk
+*.user
+CMakeUserPresets.json
+imgui.ini
+nuitka-crash-report.xml
+qa-*.png
+native-*-qa*.png
+tracker-*-qa*.png
+
+# Local dependencies, authentication files and private signing material.
+**/node_modules/
+**/.venv/
+**/.wrangler/
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pfx
+*.p12
+*.pem
+*.key
+*.pyc
+*.tmp
+*.log
+*.dpapi
+*.save
+*.pcap
+*.pcapng
+*.har
+*.iobj
+*.ipdb
+
+# Prebuilt helper programs: shipped in each release, fetched with tools/get-helpers.ps1.
+assets/tools/
+
+# Rocket League package keys and original game files never go in git.
+keys.txt
+upk_keys.txt
+*.upk
+tools/SwapperBridge/lib/Rocket Redirect Safe.dll

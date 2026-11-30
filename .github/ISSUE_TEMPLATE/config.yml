@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Help and questions
+    url: https://discord.gg/Gfdvwjdwz4
+    about: Ask for help or talk about RocketSwap on Discord.
+  - name: Website
+    url: https://rocketswap.dev/
+    about: Download RocketSwap and read the guides.

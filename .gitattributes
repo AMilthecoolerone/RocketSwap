@@ -1,0 +1,5 @@
+# Executables and archives use the share repository's Git LFS convention.
+*.exe filter=lfs diff=lfs merge=lfs -text
+*.zip filter=lfs diff=lfs merge=lfs -text
+# Preserve exact handoff bytes, including the verification manifest.
+* -text

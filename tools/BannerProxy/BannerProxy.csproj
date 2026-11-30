@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup><Compile Include="../Shared/PublicErrors.cs" Link="PublicErrors.cs" /></ItemGroup>
+  <PropertyGroup><DebugType>none</DebugType><DebugSymbols>false</DebugSymbols></PropertyGroup>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>RocketSwap.BannerProxy</AssemblyName>
+  </PropertyGroup>
+</Project>
