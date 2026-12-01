@@ -1,0 +1,102 @@
+// Backend pipeline for the native 3D Decal Studio:
+// car/skin catalog, local UModel preparation, WIC RGBA image I/O, and
+// RocketSwap decal pack ZIP / Custom Textures library export.
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace rs::backend {
+
+struct RgbaImage {
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> pixels;  // width * height * 4 (RGBA)
+
+    bool valid() const {
+        return width > 0 && height > 0 &&
+               pixels.size() == static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
+    }
+};
+
+struct StudioSkin {
+    int id = 0;
+    std::string name;
+    std::string skinUpk;
+};
+
+struct StudioCar {
+    int id = 0;
+    std::string name;
+    std::string bodyUpk;
+    bool available = false;
+    bool popular = false;
+    std::vector<StudioSkin> skins;
+};
+
+struct PreparedCarAssets {
+    int bodyId = 0;
+    std::string carName;
+    std::filesystem::path modelGltf;
+    std::filesystem::path wheelsGltf;
+    std::filesystem::path bodyTexture;
+    std::filesystem::path chassisTexture;
+    std::filesystem::path maskTexture;
+    std::filesystem::path wheelTexture;
+    std::filesystem::path decalTexture;
+    std::vector<int> materialRoles{0, 1};
+    std::string warning;
+};
+
+// Monotonic revision bumped whenever Decal Studio saves a pack to the
+// Custom Decals library so CustomTexturesPage refreshes automatically.
+uint64_t CustomTexturesLibraryRevision();
+void BumpCustomTexturesLibraryRevision();
+
+// Loads all cars from bodies_catalog.json & skins_catalog.json, marking which
+// packages exist in |installRoot|/TAGame/CookedPCConsole.
+bool LoadStudioCatalog(const std::filesystem::path& assetsDir,
+                       const std::filesystem::path& installRoot,
+                       std::vector<StudioCar>& outCars,
+                       std::string& outError);
+
+// Locates umodel_64.exe / umodel.exe if installed on disk.
+std::filesystem::path FindUModelExecutable(const std::filesystem::path& assetsDir);
+
+// Downloads UE Viewer (umodel_win32.zip) into %LOCALAPPDATA%\RocketSwapRS\Tools\umodel.
+bool DownloadUModelExecutable(std::filesystem::path& outExecutable, std::string& outError);
+
+// Exports glTF meshes and PNG textures for |car| into %LOCALAPPDATA%\RocketSwapRS\GarageCache.
+// Never modifies the Rocket League installation.
+bool PrepareCarAssets(const std::filesystem::path& assetsDir,
+                      const std::filesystem::path& installRoot,
+                      const std::filesystem::path& umodelExe,
+                      const StudioCar& car,
+                      int decalId,
+                      PreparedCarAssets& outAssets,
+                      std::string& outError);
+
+// Image helpers (WIC-backed).
+bool LoadRgbaImage(const std::filesystem::path& path, RgbaImage& outImage, std::string& outError);
+bool SaveRgbaPng(const std::filesystem::path& path, const RgbaImage& image,
+                 bool forceOpaqueAlpha, std::string& outError);
+RgbaImage ResizeRgbaImage(const RgbaImage& source, int targetWidth, int targetHeight);
+
+// Creates a RocketSwap-importable decal pack ZIP containing decal.json + diffuse.png.
+bool ExportDecalZip(const std::filesystem::path& outZipPath,
+                    int bodyId,
+                    const std::string& decalName,
+                    const RgbaImage& diffuse,
+                    std::string& outError);
+
+// Saves a decal directly into %LOCALAPPDATA%\RocketSwapRS\CustomTextures\Mods\Custom Decals.
+bool SaveDecalToLibrary(int bodyId,
+                        const std::string& carName,
+                        const std::string& decalName,
+                        const RgbaImage& diffuse,
+                        std::filesystem::path& outFolder,
+                        std::string& outError);
+
+}  // namespace rs::backend
