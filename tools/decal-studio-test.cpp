@@ -186,6 +186,26 @@ void TestResizeAndExportDecalZip(const fs::path& scratch) {
     assert(reloaded.pixels[3] == 255);  // opaque alpha enforced for Body.Diffuse
 }
 
+void TestFileSha256Verification(const fs::path& scratch) {
+    const fs::path sampleFile = scratch / "sample.bin";
+    {
+        std::ofstream out(sampleFile, std::ios::binary | std::ios::trunc);
+        out << "abc";
+    }
+    std::string error = "stale";
+    const bool exactOk = rs::backend::VerifyFileSha256(
+        sampleFile, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", error);
+    assert(exactOk && error.empty());
+
+    const bool badHash = rs::backend::VerifyFileSha256(
+        sampleFile, rs::backend::kPinnedUModelArchiveSha256, error);
+    assert(!badHash && !error.empty());
+
+    const bool missingOk = rs::backend::VerifyFileSha256(
+        scratch / "missing.zip", rs::backend::kPinnedUModelArchiveSha256, error);
+    assert(!missingOk && !error.empty());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -197,6 +217,7 @@ int main(int argc, char** argv) {
 
     TestGltfRaycast(baseScratch);
     TestResizeAndExportDecalZip(baseScratch);
+    TestFileSha256Verification(baseScratch);
 
     if (argc > 2) {
         std::vector<rs::backend::StudioCar> cars;

@@ -17,6 +17,7 @@
 #include <unordered_set>
 
 #include "backend/ZipArchive.h"
+#include "update/UpdateSignature.h"
 
 namespace rs::backend {
 namespace {
@@ -492,6 +493,22 @@ std::filesystem::path FindUModelExecutable(const std::filesystem::path& assetsDi
     return {};
 }
 
+bool VerifyFileSha256(const std::filesystem::path& filePath,
+                      std::string_view expectedSha256Hex,
+                      std::string& outError) {
+    outError.clear();
+    const std::string actual = update::Sha256FileHex(filePath);
+    if (actual.empty()) {
+        outError = "Could not hash downloaded UE Viewer archive for verification.";
+        return false;
+    }
+    if (actual != expectedSha256Hex) {
+        outError = "Downloaded UE Viewer archive failed SHA-256 verification and was rejected.";
+        return false;
+    }
+    return true;
+}
+
 bool DownloadUModelExecutable(std::filesystem::path& outExecutable, std::string& outError) {
     outExecutable.clear();
     outError.clear();
@@ -514,10 +531,16 @@ bool DownloadUModelExecutable(std::filesystem::path& outExecutable, std::string&
                                               nullptr, L"https://www.gildor.org/en/projects/umodel",
                                               WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
                          : nullptr;
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    const bool policySet =
+        req != nullptr &&
+        WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy,
+                         sizeof(redirectPolicy)) != FALSE;
     bool ok = false;
     std::vector<uint8_t> bytes;
-    if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-                                  WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+    if (policySet &&
+        WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                           WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
         WinHttpReceiveResponse(req, nullptr)) {
         DWORD status = 0, sz = sizeof(status);
         WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
@@ -545,14 +568,29 @@ bool DownloadUModelExecutable(std::filesystem::path& outExecutable, std::string&
         return false;
     }
 
-    const auto tmpZip = std::filesystem::temp_directory_path() / L"rs-umodel-download.zip";
+    const auto stamp = static_cast<unsigned long long>(
+        std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto tmpZip = std::filesystem::temp_directory_path() /
+                        (L"rs-umodel-download-" + std::to_wstring(stamp) + L".zip");
+    std::error_code ec;
     {
         std::ofstream out(tmpZip, std::ios::binary | std::ios::trunc);
         out.write(reinterpret_cast<const char*>(bytes.data()),
                   static_cast<std::streamsize>(bytes.size()));
+        out.flush();
+        if (!out) {
+            out.close();
+            std::filesystem::remove(tmpZip, ec);
+            outError = "Could not write downloaded UE Viewer archive to temporary folder.";
+            return false;
+        }
     }
+    if (!VerifyFileSha256(tmpZip, kPinnedUModelArchiveSha256, outError)) {
+        std::filesystem::remove(tmpZip, ec);
+        return false;
+    }
+
     const auto dest = root / L"Tools" / L"umodel";
-    std::error_code ec;
     std::filesystem::create_directories(dest, ec);
     const bool extracted = ExtractZipSafely(tmpZip, dest, outError);
     std::filesystem::remove(tmpZip, ec);

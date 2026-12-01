@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rs::backend {
@@ -64,6 +65,15 @@ bool LoadStudioCatalog(const std::filesystem::path& assetsDir,
 
 // Locates umodel_64.exe / umodel.exe if installed on disk.
 std::filesystem::path FindUModelExecutable(const std::filesystem::path& assetsDir);
+
+// Pinned SHA-256 of the verified gildor.org umodel_win32.zip archive.
+inline constexpr const char* kPinnedUModelArchiveSha256 =
+    "2cead261b360dbcc3e703f091837b415f868250dd6a73a154f4232d09e226ef8";
+
+// Verifies |filePath| against |expectedSha256Hex| (64 lowercase hex digits).
+bool VerifyFileSha256(const std::filesystem::path& filePath,
+                      std::string_view expectedSha256Hex,
+                      std::string& outError);
 
 // Downloads UE Viewer (umodel_win32.zip) into %LOCALAPPDATA%\RocketSwapRS\Tools\umodel.
 bool DownloadUModelExecutable(std::filesystem::path& outExecutable, std::string& outError);
