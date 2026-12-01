@@ -89,7 +89,10 @@ if (-not $?) { throw 'Visual Studio developer environment setup failed.' }
 & (Join-Path $PSScriptRoot 'build-feature-runtime.ps1')
 if (-not $?) { throw 'Feature runtime build failed.' }
 
+# -U drops values cached by an earlier configure, so the version and the public
+# release, changelog and issue links always come from CMakeLists.txt.
 & $cmake -S $root -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+    -U ROCKETSWAP_BUILD_VERSION -U ROCKETSWAP_RELEASES_REPO -U ROCKETSWAP_CHANGELOG_URL -U ROCKETSWAP_ISSUES_URL `
     "-DCMAKE_MAKE_PROGRAM=$ninja" "-DROCKETSWAP_PRIVATE_BUILD_ID:STRING=$PrivateBuildId"
 if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
 & $cmake --build $build --target RocketSwap RocketSwapUpdateBootstrap RocketSwapLegacyLauncher RocketSwapOverlayContracts RocketSwapLaunchContracts RocketSwapUpdateBootstrapContracts RocketSwapUpdateSignatureContracts RocketSwapPublicErrorContracts
@@ -122,6 +125,23 @@ if ($LASTEXITCODE -ne 0) { throw 'Packaged season reward contract failed.' }
 dotnet run --project (Join-Path $PSScriptRoot 'spawn-release-contract-tests/Tests.csproj') -c Release -- `
     (Join-Path $stage 'bin/assets/tools/title-proxy/RocketSwap.TitleProxyHost.dll') (Join-Path $build 'packaged-spawn-contract-fixture')
 if ($LASTEXITCODE -ne 0) { throw 'Packaged inventory restore/replay contracts failed.' }
+
+# Rocket League package keys are not shipped. RocketSwap downloads them, signed,
+# from data.rocketswap.dev (src/update/GameKeys.cpp); the checks above were the
+# last step that needed them. Remove them before the repair archive is built so
+# Repair and the install check never expect them either.
+$stagedTools = Join-Path $stage 'bin/assets/tools'
+foreach ($keyFile in @('custom-textures/keys.txt', 'rank/backend/keys.txt', 'swapper/keys.txt',
+                       'swapper/Resources/keys.txt', 'rocketswap-textures/assets/upk_keys.txt',
+                       'rocketswap-textures/win-x64/assets/upk_keys.txt')) {
+    Remove-Item -LiteralPath (Join-Path $stagedTools $keyFile) -Force -ErrorAction SilentlyContinue
+}
+$shippedKeys = @(Get-ChildItem -LiteralPath $stage -Recurse -File |
+    Where-Object { @('keys.txt', 'upk_keys.txt') -contains $_.Name.ToLowerInvariant() })
+if ($shippedKeys.Count -gt 0) {
+    throw "Release audit found game key files that must not ship:`n" +
+        (($shippedKeys | ForEach-Object { $_.FullName.Substring($stage.Length + 1) }) -join [Environment]::NewLine)
+}
 
 $forbiddenExtensions = @('.pdb', '.map', '.ilk', '.iobj', '.ipdb', '.cpp', '.c', '.h', '.hpp', '.rc', '.cs', '.py', '.ps1')
 $leaks = @(Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object {

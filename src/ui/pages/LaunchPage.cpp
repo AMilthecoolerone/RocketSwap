@@ -12,6 +12,7 @@
 #include "backend/MatchMap.h"
 #include "backend/WheelTrim.h"
 #include "backend/Appearance.h"
+#include "update/GameKeys.h"
 #include <cmath>
 #include <cstdio>
 #include <chrono>
@@ -293,6 +294,9 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                             // it is the one this attempt will launch.
                             if (backend::SelectedSaveProfilePlatform() != platform)
                                 return std::make_pair(false, std::string("The selected launcher changed while RocketSwap was preparing. Retry Launch. [RS-L01]"));
+                            // The helpers need verified game keys before anything is prepared.
+                            if (const auto keys = update::EnsureGameKeys(assets); !keys.ok)
+                                return std::make_pair(false, keys.message);
                             gameService->Refresh();
                             const backend::GameStatus game = gameService->Status();
                             if (game.running)

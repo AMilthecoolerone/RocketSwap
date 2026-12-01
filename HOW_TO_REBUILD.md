@@ -187,7 +187,7 @@ the code you changed:
 - `RocketSwapSaveHelperVersionContracts`: run with a new empty folder as its argument.
 - `RocketSwapUpdateBootstrapContracts`: run with a new empty folder as its argument (also run by the pipeline).
 - `RocketSwapUpdateSignatureContracts`: run with a new empty folder as its argument (also run by the pipeline). Needs `powershell.exe`; it creates a throwaway key under `%TEMP%` and deletes it.
-- Installer: build `NEW INSTALLER` and run `"RocketSwap Installer 2.0.exe" --self-test <new folder>`; it writes `test-results.txt` (includes signature rejection).
+- Installer: build `installer` and run `"RocketSwap Installer 2.0.exe" --self-test <new folder>`; it writes `test-results.txt` (includes signature rejection).
 - `RocketSwapInventoryArmContracts`, `RocketSwapLaunchContracts` (also run by the pipeline), `RocketSwapSessionErrorContracts`, `RocketSwapPublicErrorContracts`.
 
 ## 10. After building (owner decisions, not part of the build)

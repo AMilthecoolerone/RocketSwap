@@ -65,7 +65,7 @@ supply its password through the release environment. This signs the portable
 or Obfuscar mapping files.
 
 Portable builds use the same updater UI as RocketSwap 1.x. The app asks GitHub
-for the latest published `RocketSwap_data` release, downloads its
+for the latest published `AC-Storm-YT/RocketSwap_data` release, downloads its
 `rocketswap.zip` and `rocketswap.zip.sig`, verifies the signature, then starts
 the bundled `updater.exe` through `RocketSwap.UpdateBootstrap.exe`. The bootstrap
 waits for the native app to finish shutting down before the updater replaces the
@@ -132,6 +132,14 @@ tools\sign-update.ps1 -GenerateKey -KeyPath D:\RocketSwapKeys\rocketswap-update.
 
 ### Each release: sign and upload
 
+**Where to publish:** while `RocketSwapDev/RocketSwap` is private, publish every
+release on the public **`AC-Storm-YT/RocketSwap_data`** repository (tag `vX.Y.Z`,
+with `rocketswap.zip` and `rocketswap.zip.sig`), and keep `changelog.txt` on its
+`main` branch. The app, the installer and `tools/get-helpers.ps1` read from
+there (`ROCKETSWAP_RELEASES_REPO` / `ROCKETSWAP_CHANGELOG_URL` in `CMakeLists.txt`).
+When the source repository goes public, switch those settings in a release and
+keep publishing to `RocketSwap_data` for a while so older installs still update.
+
 Pass the key to the release build. After the normal build it zips the portable
 folder (contents at the ZIP root) and signs it:
 
@@ -172,3 +180,30 @@ once; users of older builds then need a manual reinstall.
   side.
 - Versions before 2.6.7 do not check signatures; publishing the `.sig` does not
   affect them.
+
+## Publishing game keys
+
+RocketSwap downloads the Rocket League package keys from
+`https://data.rocketswap.dev/keys/v1/` (`keys.txt` and `keys.txt.sig`), a
+Cloudflare Pages project named `rocketswap-data`. The app accepts them only if
+`keys.txt.sig` is signed with the update key above, never moves back to an older
+keys version, and keeps a verified copy in `%LOCALAPPDATA%\RocketSwapRS\Keys`.
+The keys are never committed to this repository, and release packages no
+longer include them: `tools/build-production.ps1` removes them after the last
+package check and stops the build if a key file is left anywhere.
+
+After a Rocket League update adds keys:
+
+1. Put the new `keys.txt` in the upload folder (outside this repository), at
+   `keys\v1\keys.txt`, next to `_headers` and `robots.txt`.
+2. Sign it with a **higher** keys version than the current one (use the date):
+
+   ```powershell
+   tools\sign-update.ps1 -KeysFile <upload folder>\keys\v1\keys.txt -Version 2026.12.15 -KeyPath D:\keys\rocketswap-update.key
+   ```
+
+3. Upload the whole folder as a new deployment of the `rocketswap-data` Pages
+   project (dashboard: Workers & Pages > rocketswap-data > Create deployment,
+   or `wrangler pages deploy <upload folder> --project-name rocketswap-data --branch main`).
+4. Check `https://data.rocketswap.dev/keys/v1/keys.txt.sig` shows the new
+   version. Running apps pick it up within 30 minutes, or at their next launch.

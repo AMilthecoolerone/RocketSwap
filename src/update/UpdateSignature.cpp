@@ -105,7 +105,8 @@ bool IsVersion(std::string_view text) {
 
 // Reads "name: value" lines in a fixed order. Tolerates CRLF line endings and
 // a missing final newline; anything else is malformed.
-bool Parse(std::string_view text, std::string& version, std::string& sha256Hex, std::string& signatureHex) {
+bool Parse(const SignedFileFormat& format, std::string_view text, std::string& version,
+           std::string& sha256Hex, std::string& signatureHex) {
     std::vector<std::string_view> lines;
     while (!text.empty()) {
         const std::size_t end = text.find('\n');
@@ -116,7 +117,7 @@ bool Parse(std::string_view text, std::string& version, std::string& sha256Hex, 
         text.remove_prefix(end + 1);
     }
     while (!lines.empty() && lines.back().empty()) lines.pop_back();
-    if (lines.size() != 5 || lines[0] != kSignatureHeader) return false;
+    if (lines.size() != 5 || lines[0] != format.header) return false;
     const auto value = [&](std::size_t index, std::string_view name, std::string& out) {
         const std::string_view line = lines[index];
         if (line.size() <= name.size() + 2 || line.substr(0, name.size()) != name ||
@@ -126,7 +127,7 @@ bool Parse(std::string_view text, std::string& version, std::string& sha256Hex, 
         return true;
     };
     std::string file;
-    if (!value(1, "file", file) || file != kSignedFileName) return false;
+    if (!value(1, "file", file) || file != format.fileName) return false;
     if (!value(2, "version", version) || !IsVersion(version)) return false;
     std::vector<unsigned char> scratch;
     if (!value(3, "sha256", sha256Hex) || !FromHex(sha256Hex, 32, scratch)) return false;
@@ -158,9 +159,14 @@ bool VerifyWithKey(std::string_view publicKeyHex, const std::array<unsigned char
 }  // namespace
 
 std::string CanonicalSignedText(std::string_view version, std::string_view sha256Hex) {
-    std::string text = kSignatureHeader;
+    return CanonicalSignedText(kUpdatePackageFormat, version, sha256Hex);
+}
+
+std::string CanonicalSignedText(const SignedFileFormat& format, std::string_view version,
+                                std::string_view sha256Hex) {
+    std::string text(format.header);
     text += "\nfile: ";
-    text += kSignedFileName;
+    text += format.fileName;
     text += "\nversion: ";
     text += version;
     text += "\nsha256: ";
@@ -191,9 +197,39 @@ std::string Sha256FileHex(const std::filesystem::path& file) {
     return ToHex(digest.data(), digest.size());
 }
 
+bool ReadSignedVersion(const SignedFileFormat& format, std::string_view signatureText,
+                       std::string& version, std::string& sha256Hex) {
+    std::string signatureHex;
+    return signatureText.size() <= kMaxSignatureBytes &&
+           Parse(format, signatureText, version, sha256Hex, signatureHex);
+}
+
+int CompareVersions(std::string_view left, std::string_view right) {
+    while (!left.empty() || !right.empty()) {
+        const auto take = [](std::string_view& text) {
+            const std::size_t dot = text.find('.');
+            std::string_view part = text.substr(0, dot);
+            text = dot == std::string_view::npos ? std::string_view{} : text.substr(dot + 1);
+            while (part.size() > 1 && part.front() == '0') part.remove_prefix(1);
+            return part;
+        };
+        const std::string_view a = take(left), b = take(right);
+        if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
+        if (const int order = a.compare(b); order != 0) return order < 0 ? -1 : 1;
+    }
+    return 0;
+}
+
 SignatureVerification VerifyPackageSignature(const std::filesystem::path& package,
                                              std::string_view signatureText,
                                              const std::vector<std::string_view>& publicKeysHex) {
+    return VerifySignedFile(kUpdatePackageFormat, package, signatureText, publicKeysHex);
+}
+
+SignatureVerification VerifySignedFile(const SignedFileFormat& format,
+                                       const std::filesystem::path& package,
+                                       std::string_view signatureText,
+                                       const std::vector<std::string_view>& publicKeysHex) {
     SignatureVerification result;
     if (publicKeysHex.empty()) { result.error = kNoKeys; return result; }
     if (signatureText.find_first_not_of(" \t\r\n") == std::string_view::npos) {
@@ -201,14 +237,15 @@ SignatureVerification VerifyPackageSignature(const std::filesystem::path& packag
         return result;
     }
     std::string version, sha256Hex, signatureHex;
-    if (signatureText.size() > kMaxSignatureBytes || !Parse(signatureText, version, sha256Hex, signatureHex)) {
+    if (signatureText.size() > kMaxSignatureBytes ||
+        !Parse(format, signatureText, version, sha256Hex, signatureHex)) {
         result.error = kMalformed;
         return result;
     }
     const std::string actual = Sha256FileHex(package);
     if (actual.empty()) { result.error = kUnreadable; return result; }
     if (actual != sha256Hex) { result.error = kHashMismatch; return result; }
-    const std::string signedText = CanonicalSignedText(version, sha256Hex);
+    const std::string signedText = CanonicalSignedText(format, version, sha256Hex);
     std::array<unsigned char, 32> digest{};
     std::vector<unsigned char> signature;
     if (!Sha256(signedText.data(), signedText.size(), digest) || !FromHex(signatureHex, 64, signature)) {

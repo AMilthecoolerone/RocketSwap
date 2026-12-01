@@ -14,7 +14,7 @@
 namespace rs::update {
 
 inline constexpr const char* kUpdateSigningPublicKeys[] = {
-    nullptr,  // ROCKETSWAP-UPDATE-PUBLIC-KEYS (sign-update.ps1 replaces this line)
+    "bee4987087aaa9b254c117b4615334a483f6c28dd872ddd45f20466d6fbbeed0a5689f2e052615f9c0590d2b7be85171ce545248de9083c46057a4736e6ab491",  // added 2026-11-30
 };
 
 }  // namespace rs::update

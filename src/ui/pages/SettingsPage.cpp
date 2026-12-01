@@ -39,6 +39,7 @@
 #include "ui/theme/Typography.h"
 #include "app/Localization.h"
 #include "app/DiagnosticReporting.h"
+#include "update/GameKeys.h"
 
 namespace rs::ui {
 namespace {
@@ -378,7 +379,7 @@ void SettingsPage::DrawHealth(ImRect& area, PageContext& context) {
         const auto tools = ExeRoot() / L"assets" / L"tools";
         bool helpers = true;
         for (const auto* file : {L"save-data/RocketSwap.SaveDataBridge.exe", L"rank/RocketSwap.RankSpoofBridge.exe",
-             L"rank/backend/rank_spoof.exe", L"rank/backend/keys.txt", L"rank/backend/items.json", L"rank/backend/texconv.exe",
+             L"rank/backend/rank_spoof.exe", L"rank/backend/items.json", L"rank/backend/texconv.exe",
              L"rocketswap-textures/RocketSwap.Textures.exe", L"custom-textures/runtime/rocketswap_custom_texture_injector.exe"})
             helpers &= std::filesystem::is_regular_file(tools / file, ec);
         const bool saveHelperCurrent = !helpers ||
@@ -386,6 +387,8 @@ void SettingsPage::DrawHealth(ImRect& area, PageContext& context) {
         add("Feature helpers", helpers && saveHelperCurrent, "Required helper files found. [RS-D06]",
             helpers ? "Save helper is from a different version; use Repair. [RS-D06]"
                     : "Reinstall the complete RocketSwap update. [RS-D06]");
+        add("Game keys", update::HaveGameKeys(tools.parent_path()), "Game keys downloaded and verified. [RS-D06]",
+            "Game keys are not downloaded yet; check your internet connection and restart RocketSwap. [RS-D06]");
         bool runtimes = true;
         for (const auto* folder : {L"rank", L"rocketswap-textures", L"name-spoof"})
             for (const auto* file : {L"hostfxr.dll", L"hostpolicy.dll", L"coreclr.dll"})

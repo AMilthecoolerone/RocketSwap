@@ -8,9 +8,11 @@
 #include "backend/GameClose.h"
 #include "backend/LaunchPreparation.h"
 #include "backend/MatchMap.h"
+#include "update/GameKeys.h"
 
 #include <windows.h>
 #include <tlhelp32.h>
+#include <thread>
 #include <shellapi.h>
 
 #include <algorithm>
@@ -472,6 +474,9 @@ bool Application::Initialize() {
     shell_.Initialize(backend_->hub(), &state_, &textures_, &window_, assetsDir_);
     state_.availableUpdateVersion = UpdateService::CachedAvailableVersion();
     updateCheck_ = std::async(std::launch::async, UpdateService::Check);
+    // Fetch or refresh the signed game keys in the background. Detached so that
+    // closing RocketSwap never waits for the network; launch checks them again.
+    std::thread([assets = std::filesystem::path(assetsDir_)] { update::EnsureGameKeys(assets); }).detach();
 
     window_.onCloseRequested = [this]() {
         if (backend_) {

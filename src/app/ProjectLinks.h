@@ -11,7 +11,7 @@
 
 // Plain-text changelog (the "vX.Y.Z - Title - Date" format) served raw.
 #ifndef ROCKETSWAP_CHANGELOG_URL
-#define ROCKETSWAP_CHANGELOG_URL "https://raw.githubusercontent.com/AC-Storm-YT/RocketSwap-Changelogs/main/changelog.txt"
+#define ROCKETSWAP_CHANGELOG_URL "https://raw.githubusercontent.com/AC-Storm-YT/RocketSwap_data/main/changelog.txt"
 #endif
 
 // Page where users open a new issue with a copied error report.

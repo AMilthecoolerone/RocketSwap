@@ -17,6 +17,11 @@ losing it means users must reinstall manually after a key change.
   # Each release: sign the ZIP that will be uploaded (writes rocketswap.zip.sig).
   tools\sign-update.ps1 -Zip release\2.6.7\rocketswap.zip -Version 2.6.7 -KeyPath D:\keys\rocketswap-update.key
 
+  # Game keys: sign keys.txt with a keys version (writes keys.txt.sig).
+  # Use the date, and raise it every time you publish new keys.
+  tools\sign-update.ps1 -KeysFile D:\keys-upload\keys\v1\keys.txt -Version 2026.11.30 -KeyPath D:\keys\rocketswap-update.key
+ocketswap-update.key
+
   # Show the public key that belongs to a private key file.
   tools\sign-update.ps1 -ShowPublicKey -KeyPath D:\keys\rocketswap-update.key
 #>
@@ -26,14 +31,19 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Show')][switch]$ShowPublicKey,
     [Parameter(Mandatory)][string]$KeyPath,
     [Parameter(Mandatory, ParameterSetName = 'Sign')][string]$Zip,
-    [Parameter(Mandatory, ParameterSetName = 'Sign')][ValidatePattern('^\d+(\.\d+){0,3}$')][string]$Version,
-    # Defaults to <Zip>.sig, the name the app downloads.
-    [Parameter(ParameterSetName = 'Sign')][string]$Output = '',
+    # The game keys file (keys.txt) to sign instead of a release ZIP.
+    [Parameter(Mandatory, ParameterSetName = 'SignKeys')][string]$KeysFile,
+    [Parameter(Mandatory, ParameterSetName = 'Sign')]
+    [Parameter(Mandatory, ParameterSetName = 'SignKeys')][ValidatePattern('^\d+(\.\d+){0,3}$')][string]$Version,
+    # Defaults to <file>.sig, the name the app downloads.
+    [Parameter(ParameterSetName = 'Sign')]
+    [Parameter(ParameterSetName = 'SignKeys')][string]$Output = '',
     # Generate only: do not add the new public key to UpdateSigningKey.h.
     [Parameter(ParameterSetName = 'Generate')][switch]$NoSourceUpdate,
     # Sign only, for tests with a throwaway key: do not require the key to be
     # one compiled into the app.
-    [Parameter(ParameterSetName = 'Sign')][switch]$SkipEmbeddedKeyCheck
+    [Parameter(ParameterSetName = 'Sign')]
+    [Parameter(ParameterSetName = 'SignKeys')][switch]$SkipEmbeddedKeyCheck
 )
 
 $ErrorActionPreference = 'Stop'
@@ -139,10 +149,16 @@ try {
         throw "This key's public key is not in $keySource, so RocketSwap would reject the signature. " +
               'Run -GenerateKey (or add the key) and rebuild first.'
     }
-    $zipPath = (Resolve-Path -LiteralPath $Zip).ProviderPath
+    # Must match rs::update::CanonicalSignedText byte for byte (see SignedFileFormat).
+    if ($KeysFile) {
+        $zipPath = (Resolve-Path -LiteralPath $KeysFile).ProviderPath
+        $signedHeader = 'RocketSwap keys signature v1'; $signedName = 'keys.txt'
+    } else {
+        $zipPath = (Resolve-Path -LiteralPath $Zip).ProviderPath
+        $signedHeader = $header; $signedName = 'rocketswap.zip'
+    }
     $sha256 = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    # Must match rs::update::CanonicalSignedText byte for byte.
-    $signed = "$header`nfile: rocketswap.zip`nversion: $Version`nsha256: $sha256`n"
+    $signed = "$signedHeader`nfile: $signedName`nversion: $Version`nsha256: $sha256`n"
     $digest = Get-Sha256 ([Text.Encoding]::ASCII.GetBytes($signed))
     $ecdsa = New-Object System.Security.Cryptography.ECDsaCng($key)
     try {
@@ -155,5 +171,5 @@ try {
     [IO.File]::WriteAllText($Output,
         $signed + 'signature: ' + (ConvertTo-Hex $signature) + "`n", (New-Object Text.UTF8Encoding $false))
     Write-Host "Signed $zipPath for version $Version"
-    Write-Host "Signature: $Output (upload it beside rocketswap.zip)"
+    Write-Host "Signature: $Output (upload it beside $signedName)"
 } finally { $key.Dispose() }

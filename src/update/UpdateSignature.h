@@ -32,14 +32,40 @@ inline constexpr char kSignatureFileName[] = "rocketswap.zip.sig";
 // A real signature file is about 290 bytes.
 inline constexpr std::size_t kMaxSignatureBytes = 4096;
 
+// What a signature file names: its first line and the signed file's name.
+// Update packages and the game keys share the same signature layout and key,
+// but a signature for one can never be used for the other.
+struct SignedFileFormat {
+    std::string_view header;
+    std::string_view fileName;
+};
+inline constexpr SignedFileFormat kUpdatePackageFormat{kSignatureHeader, kSignedFileName};
+inline constexpr SignedFileFormat kGameKeysFormat{"RocketSwap keys signature v1", "keys.txt"};
+
 struct SignatureVerification {
     bool valid = false;
-    std::string version;  // The release version the owner signed.
+    std::string version;  // The version the owner signed.
     std::string error;    // A sentence for the user when !valid.
 };
 
 // The exact text whose SHA-256 is signed.
 std::string CanonicalSignedText(std::string_view version, std::string_view sha256Hex);
+std::string CanonicalSignedText(const SignedFileFormat& format, std::string_view version,
+                                std::string_view sha256Hex);
+
+// Reads the version and SHA-256 a signature file claims, without checking the
+// signature. Only for deciding whether to download; always verify afterwards.
+bool ReadSignedVersion(const SignedFileFormat& format, std::string_view signatureText,
+                       std::string& version, std::string& sha256Hex);
+
+// Checks a signature of |format| against |file| (any of |publicKeysHex|).
+SignatureVerification VerifySignedFile(const SignedFileFormat& format,
+                                       const std::filesystem::path& file,
+                                       std::string_view signatureText,
+                                       const std::vector<std::string_view>& publicKeysHex);
+
+// Compares dotted numeric versions ("2026.11.30" < "2026.12.1"): <0, 0 or >0.
+int CompareVersions(std::string_view left, std::string_view right);
 
 // SHA-256 of a file as 64 lowercase hex digits; empty if it cannot be read.
 std::string Sha256FileHex(const std::filesystem::path& file);

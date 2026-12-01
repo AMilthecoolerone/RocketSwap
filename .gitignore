@@ -10,7 +10,7 @@ out/
 **/pyi-work/
 **/work/
 assets/repair/helpers.zip
-NEW INSTALLER/*.exe
+installer/*.exe
 *.obj
 *.pdb
 *.ilk

@@ -118,6 +118,27 @@ void ScriptInterop(const fs::path& fixture) {
     Write(zip, Package() + "!");
     Expect(!VerifyPackageSignature(zip, signature, {publicKey}).valid,
            "the app rejects a package changed after sign-update.ps1 signed it");
+
+    // Game keys use the same key but their own signature format.
+    const fs::path keys = fixture / L"keys.txt";
+    Write(keys, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\n");
+    Expect(RunPowerShell(L"-KeysFile " + Quoted(keys) + L" -Version 2026.11.30 -SkipEmbeddedKeyCheck -KeyPath " +
+                         Quoted(key)) == 0,
+           "sign-update.ps1 signs a game keys file");
+    const std::string keysSignature = Read(fs::path(keys) += L".sig");
+    const auto keysCheck = rs::update::VerifySignedFile(rs::update::kGameKeysFormat, keys, keysSignature, {publicKey});
+    Expect(keysCheck.valid && keysCheck.version == "2026.11.30",
+           "the app accepts a keys signature made by sign-update.ps1");
+    Expect(!VerifyPackageSignature(keys, keysSignature, {publicKey}).valid,
+           "a keys signature is never accepted as an update signature");
+    Write(zip, Package());
+    RunPowerShell(L"-Zip " + Quoted(zip) + L" -Version 2.6.7 -SkipEmbeddedKeyCheck -KeyPath " + Quoted(key));
+    Expect(!rs::update::VerifySignedFile(rs::update::kGameKeysFormat, zip, Read(fs::path(zip) += L".sig"),
+                                         {publicKey}).valid,
+           "an update signature is never accepted as a keys signature");
+    Write(keys, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\nchanged\n");
+    Expect(!rs::update::VerifySignedFile(rs::update::kGameKeysFormat, keys, keysSignature, {publicKey}).valid,
+           "the app rejects keys changed after they were signed");
     fs::remove_all(keyDirectory, ec);
 }
 #endif
@@ -209,6 +230,14 @@ int main(int argc, char** argv) {
     Expect(rs::update::CanonicalSignedText("1.2.3", "ab") ==
                "RocketSwap update signature v1\nfile: rocketswap.zip\nversion: 1.2.3\nsha256: ab\n",
            "the signed text format is stable");
+    Expect(rs::update::CanonicalSignedText(rs::update::kGameKeysFormat, "2026.11.30", "ab") ==
+               "RocketSwap keys signature v1\nfile: keys.txt\nversion: 2026.11.30\nsha256: ab\n",
+           "the keys signed text format is stable");
+    using rs::update::CompareVersions;
+    Expect(CompareVersions("2026.12.1", "2026.11.30") > 0 && CompareVersions("2026.11.30", "2026.11.30") == 0 &&
+               CompareVersions("2026.9", "2026.10") < 0 && CompareVersions("2026.11", "2026.11.1") < 0 &&
+               CompareVersions("2026.011", "2026.11") == 0,
+           "keys versions compare numerically");
 
 #ifdef ROCKETSWAP_SIGN_SCRIPT
     ScriptInterop(fixture);

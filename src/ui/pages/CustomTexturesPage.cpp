@@ -37,6 +37,7 @@
 #include "ui/core/ScrollArea.h"
 #include "ui/core/Widget.h"
 #include "ui/theme/Theme.h"
+#include "update/GameKeys.h"
 
 namespace rs::ui {
 namespace {
@@ -962,6 +963,7 @@ bool CustomTexturesPage::RestoreSessionTextures(
       }
       if (!haveBackup && !std::filesystem::exists(marker)) continue;
       const auto tools = assets / L"tools" / L"custom-textures";
+      if (!update::HaveGameKeys(assets)) throw std::runtime_error(update::kGameKeysMissing);
       const bool python =
           category == Balls ||
           (category == Decals &&
@@ -1239,6 +1241,10 @@ void CustomTexturesPage::Start(const Pack& pack, bool restore,
       PushToast(ToastTone::Error, "Texture validation", issue.c_str());
       return;
     }
+  }
+  if (!update::HaveGameKeys(tools.parent_path().parent_path())) {
+    PushToast(ToastTone::Error, "Game keys", update::kGameKeysMissing);
+    return;
   }
   const auto backup = BackupFolder(pack.category);
   const auto configRoot = LocalRoot() / L"Configs";
