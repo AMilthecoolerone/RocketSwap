@@ -74,6 +74,8 @@ For visible changes.
 
 ## Tests
 
+[TESTING.md](TESTING.md) explains how to build and run each kind of test, how to try a build in the game safely, and what to put under **How I tested it**.
+
 - **Bug fixes:** add a test that fails before your fix and passes after it, when the bug can be tested without the game running.
 - **New behaviour:** add a test for the logic behind it.
 - **Docs, comments and pure renames** don't need tests.
@@ -114,4 +116,4 @@ One problem per issue, please. For ideas, use the **Feature request** form.
 
 ## Security
 
-Found a way to get around the update signature check, to run code through RocketSwap, or anything else that could put users at risk? **Don't open a public issue.** Report it privately through GitHub's **Report a vulnerability** button on the Security tab, or message a maintainer on [Discord](https://discord.gg/Gfdvwjdwz4). We'll reply as soon as we can and credit you in the fix if you'd like.
+Found a way to get around the update or keys signature checks, to run code through RocketSwap, or anything else that could put users at risk? **Don't open a public issue.** Follow **[SECURITY.md](SECURITY.md)** to report it privately.

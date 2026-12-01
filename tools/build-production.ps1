@@ -1,5 +1,5 @@
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = "2.6.7",
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = "2.7.1",
     [string]$PrivateBuildId = "",
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9.-]*$')][string]$OutputSuffix = "",
     [switch]$SkipManagedProtection,

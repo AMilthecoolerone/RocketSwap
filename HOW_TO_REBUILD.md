@@ -6,7 +6,7 @@ owner's Windows 11 PC. Read the whole file before running anything.
 
 ## Ground rules
 
-- **Work only inside this version folder** (`RS-V2.6.7`). Never modify older
+- **Work only inside this repository.** Never modify older
   snapshot folders such as `RS-V2.6.2` or `6.0 RocketSwap`. Reading or copying
   *from* them is fine.
 - **Building never publishes.** The build scripts do not upload anything.
@@ -50,11 +50,11 @@ For a new version, update `CMakeLists.txt` and the `$Version` defaults in
 `tools/build-production.ps1` and `tools/build-release.ps1`.
 
 A QA (private) build ID must be the version plus a suffix, for example
-`2.6.7-qa.1`.
+`2.7.1-qa.1`.
 
 ## 4. Build
 
-Run from the `RS-V2.6.7` folder in Windows PowerShell, with the build
+Run from the repository folder in Windows PowerShell, with the build
 environment first on `PATH`:
 
 ```powershell
@@ -62,10 +62,10 @@ $env:PATH = "C:\RocketSwapBuild\venv\Scripts;" + $env:PATH
 $env:VIRTUAL_ENV = "C:\RocketSwapBuild\venv"
 
 # Public release
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1 -Version 2.6.7 *> build-public.log
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1 -Version 2.7.1 *> build-public.log
 
 # QA build (run after the public one finishes, never at the same time)
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1 -Version 2.6.7 -PrivateBuildId 2.6.7-qa.1 *> build-qa.log
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1 -Version 2.7.1 -PrivateBuildId 2.7.1-qa.1 *> build-qa.log
 ```
 
 Each build takes about 5 to 10 minutes. Success ends with
@@ -110,7 +110,7 @@ harmless.
    runtime, and so on).
 6. Rebuilds `assets/repair/helpers.zip` from the staged helpers with
    `tools/build-release-repair.ps1`. It adds `repair-release.json`
-   (`{"schema":1,"version":"2.6.7","buildId":""}`, where `buildId` is the QA ID
+   (`{"schema":1,"version":"2.7.1","buildId":""}`, where `buildId` is the QA ID
    for private builds), then verifies every entry. Full Repair and title
    repair refuse an archive without this file or for another build.
 7. Writes the portable folder and manifests.
@@ -121,11 +121,11 @@ Each build is consistent with itself.
 ## 6. Outputs
 
 ```
-release/2.6.7/
-  RocketSwap-2.6.7/                  public portable folder (RocketSwap.exe + assets/)
-  RocketSwap-2.6.7-qa.1/             QA portable folder
-  portable-manifest-2.6.7.json       public manifest (version, channel, sha256, size)
-  portable-manifest-2.6.7-qa.1.json  QA manifest (channel "private")
+release/2.7.1/
+  RocketSwap-2.7.1/                  public portable folder (RocketSwap.exe + assets/)
+  RocketSwap-2.7.1-qa.1/             QA portable folder
+  portable-manifest-2.7.1.json       public manifest (version, channel, sha256, size)
+  portable-manifest-2.7.1-qa.1.json  QA manifest (channel "private")
   portable-manifest.json             always describes the public build
   upload-2.6.7/                      only with -UpdateSigningKeyPath:
     rocketswap.zip, rocketswap.zip.sig   the two GitHub release assets
@@ -137,7 +137,7 @@ Each build deletes only its own previous `build/` and `release/` targets.
 
 ## 7. Verify a build
 
-Run this for each portable folder (`python verify.py release\2.6.7\RocketSwap-2.6.7`):
+Run this for each portable folder (`python verify.py release\2.7.1\RocketSwap-2.7.1`):
 
 ```python
 import zipfile, hashlib, sys, os

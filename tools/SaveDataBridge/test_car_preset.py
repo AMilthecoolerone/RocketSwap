@@ -19,8 +19,10 @@ PALETTES=[[[f'{i:06X}' for _ in range(width)] for i in range(7)] for width in (1
 
 class CarPresetTests(unittest.TestCase):
     def setUp(self):
+        fixture=HERE/'preview-natural.save'
+        if not fixture.exists(): self.skipTest('Optional preview-natural.save fixture is not present')
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.root=Path(self.temp.name);self.save=self.root/'player.save';shutil.copy2(HERE/'preview-natural.save',self.save)
+        self.root=Path(self.temp.name);self.save=self.root/'player.save';shutil.copy2(fixture,self.save)
         self.env=patch.dict(os.environ,{'LOCALAPPDATA':str(self.root)});self.env.start();self.addCleanup(self.env.stop)
         self.game=patch.object(recovery,'game_running',return_value=False);self.game.start();self.addCleanup(self.game.stop)
         self.request={'palettes':PALETTES,'catalog':str(CATALOG)}
