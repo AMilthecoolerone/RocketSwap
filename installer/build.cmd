@@ -9,6 +9,6 @@ if not defined RS_VS (
 call "%RS_VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 set "RS_CMAKE=%RS_VS%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 set "RS_NINJA=%RS_VS%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
-"%RS_CMAKE%" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MAKE_PROGRAM="%RS_NINJA%"
+"%RS_CMAKE%" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_CONFIGURATION=Release -DCMAKE_MAKE_PROGRAM="%RS_NINJA%"
 if errorlevel 1 exit /b 1
 "%RS_CMAKE%" --build build

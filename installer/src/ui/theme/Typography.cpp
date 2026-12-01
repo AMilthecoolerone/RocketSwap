@@ -94,7 +94,7 @@ bool LoadFonts(const std::string& assetsDir, std::string* error) {
     Define(Role::Secondary,     g_faces.regular,    12.0f,  0.00f, 1.50f);
     Define(Role::Caption,       g_faces.regular,    11.0f,  0.05f, 1.45f);
     Define(Role::Overline,      g_faces.semibold,    9.5f,  0.72f, 1.30f, /*uppercase=*/true);
-    Define(Role::Button,        g_faces.medium,     12.5f,  0.00f, 1.20f);
+    Define(Role::Button,        g_faces.semibold,   13.5f,  0.00f, 1.20f);
     Define(Role::ButtonSmall,   g_faces.medium,     12.0f,  0.00f, 1.20f);
     Define(Role::NavItem,       g_faces.medium,     12.5f,  0.00f, 1.20f);
     Define(Role::Badge,         g_faces.medium,     11.0f,  0.10f, 1.20f);

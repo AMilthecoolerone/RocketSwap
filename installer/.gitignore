@@ -1,3 +1,7 @@
 build/
 bin/
 preview.png
+preview-complete.png
+dist/
+release/
+test-results/
