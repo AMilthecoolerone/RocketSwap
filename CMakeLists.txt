@@ -444,3 +444,23 @@ target_compile_definitions(RocketSwapPaletteStoreContracts PRIVATE NOMINMAX WIN3
 if(MSVC)
     target_compile_options(RocketSwapPaletteStoreContracts PRIVATE /UNDEBUG /utf-8)
 endif()
+
+add_executable(RocketSwapDecalStudioContracts EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/decal-studio-test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/backend/GltfMesh.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/backend/DecalStudio.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/backend/ZipArchive.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/update/UpdateSignature.cpp")
+target_include_directories(RocketSwapDecalStudioContracts PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/single_include")
+target_compile_definitions(RocketSwapDecalStudioContracts PRIVATE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+    UNICODE
+    _UNICODE
+    _SILENCE_CXX20_U8PATH_DEPRECATION_WARNING)
+target_link_libraries(RocketSwapDecalStudioContracts PRIVATE miniz bcrypt winhttp windowscodecs ole32)
+if(MSVC)
+    target_compile_options(RocketSwapDecalStudioContracts PRIVATE /W4 /permissive- /UNDEBUG /utf-8)
+endif()

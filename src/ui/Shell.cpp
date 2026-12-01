@@ -19,6 +19,7 @@
 #include "ui/pages/DashboardPage.h"
 #include "ui/pages/ConsolePage.h"
 #include "ui/pages/CustomTexturesPage.h"
+#include "ui/pages/DecalStudioPage.h"
 #include "ui/pages/CarColorsPage.h"
 #include "ui/pages/EquipItemsPage.h"
 #include "ui/pages/FakeFriendsPage.h"
@@ -63,10 +64,11 @@ void Shell::Shutdown() {
 
 void Shell::Initialize(const backend::ServiceHub& services, app::AppState* state,
                        platform::TextureStore* textures, platform::Win32Window* window,
-                       std::string assetsDir) {
+                       std::string assetsDir, platform::D3D11Renderer* renderer) {
     context_.services = services;
     context_.state = state;
     context_.textures = textures;
+    context_.renderer = renderer;
     context_.assetsDir = std::move(assetsDir);
     window_ = window;
     donationReminder_.Initialize();
@@ -82,6 +84,7 @@ void Shell::Initialize(const backend::ServiceHub& services, app::AppState* state
     pages_[static_cast<size_t>(PageId::NameSpoofing)] = std::make_unique<NameSpoofingPage>();
     pages_[static_cast<size_t>(PageId::FakeFriends)] = std::make_unique<FakeFriendsPage>();
     pages_[static_cast<size_t>(PageId::CustomTextures)] = std::make_unique<CustomTexturesPage>();
+    pages_[static_cast<size_t>(PageId::DecalStudio)] = std::make_unique<DecalStudioPage>();
     pages_[static_cast<size_t>(PageId::CarColors)] = std::make_unique<CarColorsPage>();
     pages_[static_cast<size_t>(PageId::Miscellaneous)] = std::make_unique<MiscellaneousPage>();
     pages_[static_cast<size_t>(PageId::WorkshopMaps)] = std::make_unique<WorkshopMapsPage>();

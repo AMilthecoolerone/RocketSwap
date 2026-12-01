@@ -20,6 +20,7 @@ const std::vector<NavEntry>& NavEntries() {
          "images/navigation/fake-rank-emblem.png"},
         {PageId::NameSpoofing, "Name Spoofing", icons::Icon::User, nullptr, "Ctrl 6"},
         {PageId::CustomTextures, "Custom Textures", icons::Icon::Palette, nullptr, "Ctrl 7"},
+        {PageId::DecalStudio, "Decal Studio", icons::Icon::Cube, nullptr, nullptr},
         {PageId::FakeFriends, "Fake Friends", icons::Icon::User, nullptr, nullptr},
         {PageId::Miscellaneous, "Miscellaneous", icons::Icon::Misc, nullptr, nullptr},
         {PageId::WorkshopMaps, "Workshop", icons::Icon::Workshop, "Game tools", "Ctrl 8"},

@@ -19,6 +19,10 @@
 #include "backend/Services.h"
 #include "ui/pages/Page.h"
 
+namespace rs::platform {
+class D3D11Renderer;
+}
+
 namespace rs::ui {
 
 class Shell {
@@ -28,7 +32,7 @@ public:
 
     void Initialize(const backend::ServiceHub& services, app::AppState* state,
                     platform::TextureStore* textures, platform::Win32Window* window,
-                    std::string assetsDir);
+                    std::string assetsDir, platform::D3D11Renderer* renderer = nullptr);
 
     // Builds one frame of interface. Call between ImGui::NewFrame and Render.
     void Draw();

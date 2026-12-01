@@ -136,7 +136,8 @@ Get it at **[rocketswap.dev](https://rocketswap.dev/)**.
     <td width="50%" valign="top">
       <b>🖼️ Custom Textures</b><br><br>
       ✅ <b>Custom Decals</b> · <b>Custom Balls</b><br>
-      ✅ <b>Custom Boost Meters</b> · <b>Custom Cars</b>
+      ✅ <b>Custom Boost Meters</b> · <b>Custom Cars</b><br>
+      🧪 <b>Decal Studio</b> — 3D decal painter &amp; ZIP exporter
     </td>
     <td width="50%" valign="top">
       <b>⚙️ App</b><br><br>

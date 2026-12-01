@@ -29,6 +29,7 @@ const char* PageTitle(PageId page) {
         case PageId::NameSpoofing: return Tr("Name Spoofing");
         case PageId::FakeFriends: return Tr("Fake Friends");
         case PageId::CustomTextures: return Tr("Custom Textures");
+        case PageId::DecalStudio: return Tr("Decal Studio");
         case PageId::CarColors: return Tr("Car Colors");
         case PageId::WorkshopMaps: return Tr("Workshop Maps");
         case PageId::Tracker: return Tr("Tracker");
@@ -65,6 +66,8 @@ const char* PageDescription(PageId page) {
             return "Add local-only Epic friends for Rocket League while RocketSwap is open.";
         case PageId::CustomTextures:
             return "Import local decal, ball and boost HUD texture packs.";
+        case PageId::DecalStudio:
+            return Tr("Paint and export custom 3D car decals ready for RocketSwap.");
         case PageId::CarColors:
             return "Build custom primary and accent color rows without replacing the stock palette.";
         case PageId::WorkshopMaps:
