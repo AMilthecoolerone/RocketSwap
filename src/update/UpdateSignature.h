@@ -41,6 +41,7 @@ struct SignedFileFormat {
 };
 inline constexpr SignedFileFormat kUpdatePackageFormat{kSignatureHeader, kSignedFileName};
 inline constexpr SignedFileFormat kGameKeysFormat{"RocketSwap keys signature v1", "keys.txt"};
+inline constexpr SignedFileFormat kSpecialTitlesRosterFormat{"RocketSwap roster signature v1", "roster.json"};
 
 struct SignatureVerification {
     bool valid = false;
@@ -63,6 +64,15 @@ SignatureVerification VerifySignedFile(const SignedFileFormat& format,
                                        const std::filesystem::path& file,
                                        std::string_view signatureText,
                                        const std::vector<std::string_view>& publicKeysHex);
+
+// Checks a signature of |format| against in-memory bytes (any of |publicKeysHex|).
+SignatureVerification VerifySignedBytes(const SignedFileFormat& format,
+                                        std::string_view payload,
+                                        std::string_view signatureText,
+                                        const std::vector<std::string_view>& publicKeysHex);
+
+// Public keys compiled into this build for verifying signed special title rosters.
+std::vector<std::string_view> EmbeddedRosterPublicKeys();
 
 // Compares dotted numeric versions ("2026.11.30" < "2026.12.1"): <0, 0 or >0.
 int CompareVersions(std::string_view left, std::string_view right);

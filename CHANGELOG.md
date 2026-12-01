@@ -1,3 +1,10 @@
+# RocketSwap v2.7.2
+
+Special Titles & Friends List Fix - December 1, 2026.
+
+- Brought back special in-game titles for supporters and staff (Developer, Discord Admin, QA Tester, Senior/Tier 2/Tier 1 Support, VIP/Elite/Supporter). Everyone sees verified special titles automatically from a signed roster without signing in; role holders can optionally link Discord on the Donate page (Sync Discord role) to display their title.
+- Fixed friends appearing offline in Rocket League while Name Spoofing or Fake Friends is active. The local proxy now relays WebSocket (HTTP 101) upgrades and bypasses decryption on Epic XMPP presence servers.
+
 # RocketSwap v2.7.1
 
 Game Keys & Update Fix - December 1, 2026.

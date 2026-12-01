@@ -263,9 +263,59 @@ SignatureVerification VerifySignedFile(const SignedFileFormat& format,
     return result;
 }
 
+SignatureVerification VerifySignedBytes(const SignedFileFormat& format,
+                                        std::string_view payload,
+                                        std::string_view signatureText,
+                                        const std::vector<std::string_view>& publicKeysHex) {
+    SignatureVerification result;
+    if (publicKeysHex.empty()) { result.error = kNoKeys; return result; }
+    if (signatureText.find_first_not_of(" \t\r\n") == std::string_view::npos) {
+        result.error = kMissing;
+        return result;
+    }
+    std::string version, sha256Hex, signatureHex;
+    if (signatureText.size() > kMaxSignatureBytes ||
+        !Parse(format, signatureText, version, sha256Hex, signatureHex)) {
+        result.error = kMalformed;
+        return result;
+    }
+    std::array<unsigned char, 32> payloadDigest{};
+    if (!Sha256(payload.data(), payload.size(), payloadDigest)) {
+        result.error = kUnreadable;
+        return result;
+    }
+    if (ToHex(payloadDigest.data(), payloadDigest.size()) != sha256Hex) {
+        result.error = kHashMismatch;
+        return result;
+    }
+    const std::string signedText = CanonicalSignedText(format, version, sha256Hex);
+    std::array<unsigned char, 32> digest{};
+    std::vector<unsigned char> signature;
+    if (!Sha256(signedText.data(), signedText.size(), digest) || !FromHex(signatureHex, 64, signature)) {
+        result.error = kMalformed;
+        return result;
+    }
+    for (const auto key : publicKeysHex) {
+        if (VerifyWithKey(key, digest, signature)) {
+            result.valid = true;
+            result.version = version;
+            return result;
+        }
+    }
+    result.error = kBadSignature;
+    return result;
+}
+
 std::vector<std::string_view> EmbeddedPublicKeys() {
     std::vector<std::string_view> keys;
     for (const char* key : kUpdateSigningPublicKeys)
+        if (key && *key) keys.emplace_back(key);
+    return keys;
+}
+
+std::vector<std::string_view> EmbeddedRosterPublicKeys() {
+    std::vector<std::string_view> keys;
+    for (const char* key : kRosterSigningPublicKeys)
         if (key && *key) keys.emplace_back(key);
     return keys;
 }

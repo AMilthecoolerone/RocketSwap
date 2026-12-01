@@ -26,7 +26,18 @@ namespace Rocket_Swap
 
         internal static bool IsAllowedDecryptHost(string host)
         {
-            return DecryptDomains.Any(domain => IsDomainOrSubdomain(host, domain));
+            if (string.IsNullOrWhiteSpace(host))
+                return false;
+
+            string normalized = host.Trim().TrimEnd('.');
+            // Never MITM Epic's XMPP presence servers (friends online status).
+            if (normalized.StartsWith("xmpp-", StringComparison.OrdinalIgnoreCase)
+                || normalized.StartsWith("xmpp.", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return DecryptDomains.Any(domain => IsDomainOrSubdomain(normalized, domain));
         }
 
         internal static bool IsEpicHost(string host)

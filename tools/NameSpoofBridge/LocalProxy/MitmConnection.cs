@@ -150,6 +150,17 @@ internal sealed class MitmConnection
                 if (responseHead == null || upstreamReader == null)
                     break;
 
+                if (responseHead.StatusCode == 101)
+                {
+                    await clientSsl.WriteAsync(responseHead.Serialize(), ct).ConfigureAwait(false);
+                    await upstreamReader.DrainBufferedAsync(clientSsl, ct).ConfigureAwait(false);
+                    await clientSsl.FlushAsync(ct).ConfigureAwait(false);
+                    await clientReader.DrainBufferedAsync(upstreamSsl!, ct).ConfigureAwait(false);
+                    await upstreamSsl!.FlushAsync(ct).ConfigureAwait(false);
+                    await TunnelRelay.RelayAsync(clientSsl, upstreamSsl!, ct).ConfigureAwait(false);
+                    break;
+                }
+
                 bool upstreamCloseDelimited;
                 if (session.BufferResponse)
                 {

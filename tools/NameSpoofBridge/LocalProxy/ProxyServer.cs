@@ -346,6 +346,17 @@ internal sealed class ProxyServer : IDisposable
                     break;
                 }
 
+                if (responseHead.StatusCode == 101)
+                {
+                    await clientReader.InnerStream.WriteAsync(responseHead.Serialize(), ct).ConfigureAwait(false);
+                    await upstreamReader.DrainBufferedAsync(clientReader.InnerStream, ct).ConfigureAwait(false);
+                    await clientReader.InnerStream.FlushAsync(ct).ConfigureAwait(false);
+                    await clientReader.DrainBufferedAsync(upstreamStream, ct).ConfigureAwait(false);
+                    await upstreamStream.FlushAsync(ct).ConfigureAwait(false);
+                    await TunnelRelay.RelayAsync(clientReader.InnerStream, upstreamStream, ct).ConfigureAwait(false);
+                    return;
+                }
+
                 bool upstreamCloseDelimited;
                 if (session.BufferResponse)
                 {

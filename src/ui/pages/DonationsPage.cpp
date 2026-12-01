@@ -1,4 +1,5 @@
 #include "ui/pages/DonationsPage.h"
+#include "app/SpecialTitles.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -155,6 +156,95 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
     SkipTop(inner, m.md);
     draw::TextIn(dl, type::Role::Caption, TakeTop(inner, eyebrowHeight), c.textTertiary,
                  "Opens rocketswap.dev/donate", draw::Align::Center);
+
+    // Special titles — optional Discord role sync card
+    SkipTop(area, m.x4l);
+    const auto st = app::SpecialTitles::Instance().Status();
+    const float syncCardInnerW = std::max(120.0f, area.GetWidth() - m.x3l * 2);
+    const std::string syncHeading = st.synced && !st.username.empty()
+        ? ("Discord role synced (" + st.username + ")")
+        : "Sync Discord role";
+    const std::string syncDesc = st.synced
+        ? (st.message.empty() ? "Choose which special title to display in-game for other RocketSwap users." : st.message)
+        : (st.syncing ? st.message : "Sign in with Discord (optional) to display your supporter or staff title in-game for other RocketSwap users.");
+    const float syncDescH = draw::TextWrappedHeight(type::Role::Body, syncCardInnerW, syncDesc.c_str());
+    const float bridgeWarnH = st.bridgeProblem.empty() ? 0.0f
+        : (m.md + draw::TextWrappedHeight(type::Role::Caption, syncCardInnerW, st.bridgeProblem.c_str()));
+    const float selectorH = (st.synced && !st.titles.empty()) ? (m.lg + buttonHeight) : 0.0f;
+    const float syncCardH = m.x3l * 2 + type::LineHeight(type::Role::SectionTitle) + m.sm +
+                            syncDescH + bridgeWarnH + selectorH + m.lg + buttonHeight;
+    ImRect syncCard = TakeTop(area, syncCardH);
+    draw::Shadow(dl, syncCard, m.radiusXl, 10.0f * scale, 0.25f);
+    Surface(syncCard, SurfaceLevel::Raised, m.radiusXl);
+    draw::RectOutline(dl, syncCard, st.synced ? c.accentBorder : c.borderSubtle, m.radiusXl);
+    ImRect si = Inset(syncCard, m.x3l);
+    draw::TextIn(dl, type::Role::SectionTitle, TakeTop(si, type::LineHeight(type::Role::SectionTitle)),
+                 c.textPrimary, syncHeading.c_str(), draw::Align::Left);
+    SkipTop(si, m.sm);
+    draw::TextWrapped(dl, type::Role::Body, TakeTop(si, syncDescH).Min, syncCardInnerW, c.textSecondary, syncDesc.c_str());
+    if (!st.bridgeProblem.empty()) {
+        SkipTop(si, m.md);
+        draw::TextWrapped(dl, type::Role::Caption, TakeTop(si, bridgeWarnH - m.md).Min,
+                          syncCardInnerW, c.warning, st.bridgeProblem.c_str());
+    }
+    if (st.synced && !st.titles.empty()) {
+        SkipTop(si, m.lg);
+        ImRect pills = TakeTop(si, buttonHeight);
+        const int count = static_cast<int>(st.titles.size()) + 1;
+        const float pillGap = m.sm;
+        const float pillW = std::min(190.0f * scale, (pills.GetWidth() - pillGap * (count - 1)) / static_cast<float>(count));
+        auto drawChoice = [&](int idx, const std::string& key, const std::string& text) {
+            ImRect r(pills.Min.x + idx * (pillW + pillGap), pills.Min.y,
+                     pills.Min.x + idx * (pillW + pillGap) + pillW, pills.Max.y);
+            ButtonOptions opt;
+            opt.variant = (st.selectedTitle == key) ? ButtonVariant::Primary : ButtonVariant::Secondary;
+            if (Button(("##stChoice_" + std::to_string(idx)).c_str(), r, text.c_str(), opt)) {
+                app::SpecialTitles::Instance().SelectTitle(key);
+            }
+        };
+        drawChoice(0, "", "Off");
+        for (size_t i = 0; i < st.titles.size(); ++i) {
+            drawChoice(static_cast<int>(i + 1), st.titles[i].key, st.titles[i].title);
+        }
+    }
+    SkipTop(si, m.lg);
+    ImRect actions = TakeTop(si, buttonHeight);
+    if (!st.synced && !st.syncing) {
+        ButtonOptions syncBtn;
+        syncBtn.variant = ButtonVariant::Primary;
+        syncBtn.trailingIcon = icons::Icon::ExternalLink;
+        if (Button("##syncDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + 210.0f * scale, actions.Max.y),
+                   "Sync Discord role", syncBtn)) {
+            if (!app::SpecialTitles::Instance().BeginDiscordSync()) {
+                PushToast(ToastTone::Error, "Discord sync", "Could not start Discord role sync.");
+            }
+        }
+    } else if (st.syncing) {
+        ButtonOptions cancelBtn;
+        cancelBtn.variant = ButtonVariant::Secondary;
+        if (Button("##cancelDiscordSync", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + 140.0f * scale, actions.Max.y),
+                   "Cancel", cancelBtn)) {
+            app::SpecialTitles::Instance().CancelDiscordSync();
+        }
+    } else {
+        ButtonOptions refreshBtn;
+        refreshBtn.variant = ButtonVariant::Secondary;
+        const float bw = 130.0f * scale;
+        if (Button("##refreshDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + bw, actions.Max.y),
+                   "Refresh roles", refreshBtn)) {
+            app::SpecialTitles::Instance().RefreshRoles();
+            PushToast(ToastTone::Info, "Discord sync", "Refreshing your Discord roles...");
+        }
+        ButtonOptions disconnectBtn;
+        disconnectBtn.variant = ButtonVariant::Secondary;
+        if (Button("##disconnectDiscordRole",
+                   ImRect(actions.Min.x + bw + m.sm, actions.Min.y, actions.Min.x + bw * 2 + m.sm, actions.Max.y),
+                   "Disconnect", disconnectBtn)) {
+            app::SpecialTitles::Instance().Disconnect();
+            PushToast(ToastTone::Info, "Discord sync", "Discord role disconnected.");
+        }
+    }
+
     SkipTop(area, PageBottomPadding());
     ReserveTo(area.Min.y);
     EndScrollArea();

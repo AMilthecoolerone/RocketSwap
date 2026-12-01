@@ -8,6 +8,7 @@
 #include "backend/GameClose.h"
 #include "backend/LaunchPreparation.h"
 #include "backend/MatchMap.h"
+#include "app/SpecialTitles.h"
 #include "update/GameKeys.h"
 
 #include <windows.h>
@@ -477,6 +478,7 @@ bool Application::Initialize() {
     // Fetch or refresh the signed game keys in the background. Detached so that
     // closing RocketSwap never waits for the network; launch checks them again.
     std::thread([assets = std::filesystem::path(assetsDir_)] { update::EnsureGameKeys(assets); }).detach();
+    SpecialTitles::Instance().Start();
 
     window_.onCloseRequested = [this]() {
         if (backend_) {
@@ -818,6 +820,7 @@ void Application::Shutdown() {
     // as soon as RocketSwap starts closing, so the advertisement does not linger
     // on the user's profile after the app is gone.
     discordPresence_.SetEnabled(false);
+    SpecialTitles::Instance().Stop();
     GameFpsOverlay::Instance().Shutdown();
     SavePreferences(state_.preferences);
     shell_.Shutdown();

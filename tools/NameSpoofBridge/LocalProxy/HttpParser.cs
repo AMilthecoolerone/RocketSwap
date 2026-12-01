@@ -357,6 +357,15 @@ internal sealed class BufferedHttpStream
 
     internal int BufferedCount => count - offset;
 
+    internal async ValueTask DrainBufferedAsync(Stream destination, CancellationToken ct)
+    {
+        if (offset < count)
+        {
+            await destination.WriteAsync(buffer.AsMemory(offset, count - offset), ct).ConfigureAwait(false);
+            offset = count = 0;
+        }
+    }
+
     internal async ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken ct)
     {
         if (offset < count)
