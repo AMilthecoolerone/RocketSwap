@@ -37,7 +37,3 @@ game's property layout. test_frozen_game_slots.py verifies the actual packaged
 CLI and paint wire format. The older test_car_preset.py suite requires the
 optional preview-natural.save fixture. Never write to a user's active save as
 part of automated validation.
-
-See validation/GARAGE-PRESET-SLOTS-2026-10-24.md and
-validation/PRESET-PAINT-FIX-2026-10-24.md at the workspace root for evidence,
-compatibility limits and local package details.
