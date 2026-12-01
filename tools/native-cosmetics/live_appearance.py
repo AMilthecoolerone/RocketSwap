@@ -1102,13 +1102,18 @@ def runtime_changes(p,operators,bootstrap=''):
     out.add(invoke(lbfx,'FXActor_Boost_TA.HandleUpdatedPaintSettings',null))
     append('CarPreviewActor_TA.Tick',out)
 
-    # Live Rainbow Boost cycling every frame in Freeplay, Training, and Online Matches!
+    # Live Rainbow Boost cycling in Freeplay, Training, and Online Matches.
+    # Skip immediately when the boost component is not active so ordinary
+    # non-boosting frames never touch UISavedValues_TA or particle parameters.
     out=Script()
     out.unless(call(sym('Engine.Controller.IsLocalPlayerController')),'done')
     pveh=ref(0x2e,sym('Vehicle_TA'))+ref(1,sym('Engine.Controller.Pawn'))
     out.unless(op('NotEqual_ObjectObject',pveh,null),'done')
     pbcomp=member(pveh,'Vehicle_TA.BoostComponent')
     out.unless(op('NotEqual_ObjectObject',pbcomp,null),'done')
+    if 'CarComponent_TA.bActive' in b.symbols and p.export_class_name(p.exports[sym('CarComponent_TA.bActive')-1])=='BoolProperty':
+        bactive_prop=sym('CarComponent_TA.bActive')
+        out.unless(value(context(pbcomp,bytes_code(b'\x2d')+ref(1,bactive_prop),bactive_prop)),'done')
     pbfx=ref(0x2e,sym('FXActor_Boost_TA'))+member(pbcomp,'CarComponent_TA.FXActor')
     out.unless(op('NotEqual_ObjectObject',pbfx,null),'done')
     rb_saved=b.saved()

@@ -754,6 +754,7 @@ int Application::Run() {
     int savedBackground = state_.preferences.animatedBackground;
     bool savedPresencePreference=state_.preferences.discordRichPresence;
     bool savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
+    auto nextBackgroundFrame = std::chrono::steady_clock::time_point{};
     while (window_.PumpMessages()) {
         // Error reports read the game folder from this copy, never from the UI state.
         if (backend_ && backend_->hub().game) backend::SetDiagnosticGameRoot(backend_->hub().game->Status().installPath);
@@ -777,6 +778,25 @@ int Application::Run() {
             // Keep the game-only performance overlay alive while RocketSwap is minimized.
             MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
             continue;
+        }
+        const bool focused = GetForegroundWindow() == window_.handle();
+        if (!focused) {
+            // Throttle D3D11 redraws while unfocused so the animated UI does not
+            // compete with Rocket League's GPU/DWM frame pacing.
+            const auto interval = gameWasRunning_
+                ? std::chrono::milliseconds(250)
+                : std::chrono::milliseconds(100);
+            const auto now = std::chrono::steady_clock::now();
+            if (now < nextBackgroundFrame) {
+                const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    nextBackgroundFrame - now).count();
+                const DWORD waitMs = static_cast<DWORD>(std::clamp<long long>(remaining, 1, 100));
+                MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT);
+                continue;
+            }
+            nextBackgroundFrame = now + interval;
+        } else {
+            nextBackgroundFrame = std::chrono::steady_clock::time_point{};
         }
         RenderFrame();
     }
