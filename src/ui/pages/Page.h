@@ -14,12 +14,17 @@
 #include "app/platform/TextureStore.h"
 #include "backend/Services.h"
 
+namespace rs::platform {
+class D3D11Renderer;
+}
+
 namespace rs::ui {
 
 struct PageContext {
     backend::ServiceHub services;
     app::AppState* state = nullptr;
     platform::TextureStore* textures = nullptr;
+    platform::D3D11Renderer* renderer = nullptr;
     std::string assetsDir;
 
     // Resolves a path relative to the assets root, e.g. "images/logo.png".

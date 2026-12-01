@@ -472,7 +472,7 @@ bool Application::Initialize() {
                                             [](const backend::Item& item) { return !item.iconPath.empty(); });
     ui::LogInfo("Catalog", std::to_string(catalogItems.size()) + " items loaded; " +
                               std::to_string(imageCount) + " item images matched.");
-    shell_.Initialize(backend_->hub(), &state_, &textures_, &window_, assetsDir_);
+    shell_.Initialize(backend_->hub(), &state_, &textures_, &window_, assetsDir_, &renderer_);
     state_.availableUpdateVersion = UpdateService::CachedAvailableVersion();
     updateCheck_ = std::async(std::launch::async, UpdateService::Check);
     // Fetch or refresh the signed game keys in the background. Detached so that

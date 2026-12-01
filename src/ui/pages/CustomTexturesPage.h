@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <future>
 #include <string>
@@ -29,6 +30,7 @@ private:
     bool Rename(const Pack& pack, const std::string& newName);
 
     bool loaded_ = false;
+    uint64_t libraryRevision_ = 0;
     int category_ = 0;
     std::vector<Pack> packs_;
     std::future<std::pair<bool, std::string>> task_;

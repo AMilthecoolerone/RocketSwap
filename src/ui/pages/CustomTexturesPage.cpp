@@ -1,5 +1,7 @@
 #include "ui/pages/CustomTexturesPage.h"
+#include "app/Localization.h"
 #include "backend/CatalogPaintability.h"
+#include "backend/DecalStudio.h"
 #include "backend/LoadoutBody.h"
 #include <sstream>
 
@@ -1042,6 +1044,7 @@ void CustomTexturesPage::Refresh() {
     return Lower(a.name) < Lower(b.name);
   });
   loaded_ = true;
+  libraryRevision_ = backend::CustomTexturesLibraryRevision();
 }
 
 void CustomTexturesPage::Upload(const PageContext&) {
@@ -1505,7 +1508,8 @@ bool CustomTexturesPage::Rename(const Pack& pack,
 }
 
 void CustomTexturesPage::Draw(const ImRect& content, PageContext& context) {
-  if (!loaded_) Refresh();
+  const uint64_t libRev = backend::CustomTexturesLibraryRevision();
+  if (!loaded_ || libraryRevision_ != libRev) Refresh();
   if (working_ && task_.valid() &&
       task_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     std::pair<bool, std::string> result;
@@ -1581,8 +1585,21 @@ void CustomTexturesPage::Draw(const ImRect& content, PageContext& context) {
                                 : (category_ == Decals  ? "Import decal pack"
                                    : category_ == Balls ? "Import ball texture"
                                                         : "Import boost HUD");
-  if (Button("##uploadTexturePack", TakeTop(area, ButtonHeight(upload.size)),
-             uploadLabel, upload))
+  ImRect actionRow = TakeTop(area, ButtonHeight(upload.size));
+  if (category_ == Decals && context.state != nullptr) {
+    ButtonOptions studio;
+    studio.variant = ButtonVariant::Secondary;
+    studio.leadingIcon = icons::Icon::Cube;
+    const char* studioLabel = app::Tr("Open Decal Studio");
+    const float studioW = ButtonWidth(studioLabel, studio);
+    if (studioW + m.sm + ButtonWidth(uploadLabel, upload) <= actionRow.GetWidth()) {
+      ImRect studioBox = TakeRight(actionRow, studioW);
+      actionRow.Max.x -= m.sm;
+      if (Button("##openDecalStudio", studioBox, studioLabel, studio))
+        context.state->Navigate(app::PageId::DecalStudio);
+    }
+  }
+  if (Button("##uploadTexturePack", actionRow, uploadLabel, upload))
     Upload(context);
   SkipTop(area, m.xl);
 

@@ -24,6 +24,7 @@ enum class PageId {
     NameSpoofing,
     FakeFriends,
     CustomTextures,
+    DecalStudio,
     CarColors,
     WorkshopMaps,
     Tracker,
