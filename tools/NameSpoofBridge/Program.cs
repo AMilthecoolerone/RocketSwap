@@ -43,9 +43,8 @@ void NotifyWindowsProxyChanged()
 
 void SetRocketSwapProxy()
 {
-    // FiddlerCore has produced malformed per-protocol values on some Windows
-    // builds (for example "http=127.0.0.1:8866;https"). Write the canonical
-    // WinINet form ourselves so Settings and every browser parse it correctly.
+    // Write the canonical WinINet loopback proxy form ourselves so Settings
+    // and every browser parse it consistently.
     using var key = Registry.CurrentUser.OpenSubKey(
         @"Software\Microsoft\Windows\CurrentVersion\Internet Settings", true);
     if (key == null) throw new InvalidOperationException("Windows proxy settings could not be opened.");
@@ -283,7 +282,7 @@ try {
     if (!File.Exists(snapshotPath))
         File.WriteAllText(snapshotPath, JsonSerializer.Serialize(SnapshotProxy()));
     // Use a second instance of this same executable as a minimal watchdog. An
-    // in-process finally block cannot run after a native FiddlerCore crash, so
+    // in-process finally block cannot run after an unexpected helper crash, so
     // the watchdog owns the last-resort restoration of the exact snapshot.
     using var crashWatchdog = inProcessRun ? null : StartCrashWatchdog();
     Log(inProcessRun ? "Proxy hosted inside RocketSwap.exe." : "Proxy crash watchdog started.");

@@ -54,8 +54,9 @@ if(args.Length==2 && args[0]=="--bridge")
     statusType.GetMethod("Begin",hidden)!.Invoke(null,new object[]{statusDirectory});
     proxy.GetField("epicAccountId",hidden)!.SetValue(null,mine);
     proxy.GetField("spoofName",hidden)!.SetValue(null,".");
-    var fiddler=Assembly.Load("FiddlerCore");
-    var sessionType=fiddler.GetType("Fiddler.Session",true)!;
+    var sessionType=assembly.GetType("Rocket_Swap.LocalProxy.ProxySession",true)!;
+    var fromFixture=sessionType.GetMethod("FromFixtureBytes",hidden)!;
+    var getBody=sessionType.GetMethod("GetDecodedResponseBodyAsString",BindingFlags.NonPublic|BindingFlags.Instance)!;
     int handlerChecks=0;
     foreach(string route in new[]{NameSpoofingRules.GameAccountsPath,NameSpoofingRules.AccountsPath})
     foreach(int status in new[]{200,401})
@@ -63,11 +64,11 @@ if(args.Length==2 && args[0]=="--bridge")
         string body=accounts.ToString();
         byte[] request=Encoding.ASCII.GetBytes("GET https://api.epicgames.dev"+route+"?accountId="+other+"&accountId="+mine+" HTTP/1.1\r\nHost: api.epicgames.dev\r\n\r\n");
         byte[] response=Encoding.UTF8.GetBytes("HTTP/1.1 "+status+" Test\r\nContent-Type: application/json\r\nContent-Length: "+Encoding.UTF8.GetByteCount(body)+"\r\n\r\n"+body);
-        // Session parses fixture bytes only. Never start Fiddler or open a socket.
-        var session=Activator.CreateInstance(sessionType,new object[]{request,response,false})!;
+        // ProxySession parses fixture bytes only. Never start the proxy or open a socket.
+        var session=fromFixture.Invoke(null,new object[]{request,response})!;
         proxy.GetMethod("HandleBeforeRequest",hidden)!.Invoke(null,new[]{session});
         proxy.GetMethod("HandleBeforeResponse",hidden)!.Invoke(null,new[]{session});
-        string updated=(string)sessionType.GetMethod("GetResponseBodyAsString")!.Invoke(session,null)!;
+        string updated=(string)getBody.Invoke(session,null)!;
         var expected=(JArray)accounts.DeepClone();
         if(status==200)((JObject)expected[1])["displayName"]=".";
         Check(JToken.DeepEquals(expected,JToken.Parse(updated)),"Published handler must rewrite only the local name on success and preserve error responses");

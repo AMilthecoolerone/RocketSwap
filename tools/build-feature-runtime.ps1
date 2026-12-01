@@ -33,7 +33,8 @@ try {
         'certificate-policy-tests/CertificatePolicy.Tests.csproj',
         'certificate-identity-tests/CertificateIdentity.Tests.csproj',
         'name-spoof-tests/NameSpoof.Tests.csproj',
-        'name-spoof-tests/SessionLease.Tests.csproj'
+        'name-spoof-tests/SessionLease.Tests.csproj',
+        'name-proxy-equivalence-tests/NameProxyEquivalence.Tests.csproj'
     )) {
         dotnet run --project (Join-Path $PSScriptRoot $contract) -c Release
         if ($LASTEXITCODE -ne 0) { throw "Name/certificate contract failed: $contract" }

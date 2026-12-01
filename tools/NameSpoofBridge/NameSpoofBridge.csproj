@@ -15,18 +15,11 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="Grpc.Net.Client" Version="2.60.0" />
-    <PackageReference Include="Grpc.Reflection" Version="2.60.0" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
-    <PackageReference Include="System.Configuration.ConfigurationManager" Version="8.0.0" />
-    <PackageReference Include="SharpZipLib" Version="1.4.2" />
-    <PackageReference Include="System.Reactive" Version="6.0.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="ZstdSharp.Port" Version="0.7.6" />
-    <Reference Include="FiddlerCore"><HintPath>lib\FiddlerCore.dll</HintPath></Reference>
-    <Reference Include="Telerik.NetworkConnections"><HintPath>lib\Telerik.NetworkConnections.dll</HintPath></Reference>
-    <Reference Include="BouncyCastle.Cryptography"><HintPath>lib\BouncyCastle.Cryptography.dll</HintPath></Reference>
-    <Reference Include="HPack"><HintPath>lib\HPack.dll</HintPath></Reference>
-    <Reference Include="Http2"><HintPath>lib\Http2.dll</HintPath></Reference>
-    <Reference Include="BasicFormatsForCore"><HintPath>lib\BasicFormatsForCore.dll</HintPath></Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CertificateIdentity.Tests" />
+    <InternalsVisibleTo Include="NameProxyEquivalence.Tests" />
   </ItemGroup>
 </Project>

@@ -4,16 +4,14 @@ using System.Security.Cryptography.X509Certificates;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.Security;
-using Fiddler;
 using Rocket_Swap;
+using Rocket_Swap.LocalProxy;
 if (args.Length > 0)
 {
     string path=args[1], marker=args[2];
     if (args[0]=="create")
     {
-        CertMaker.oCertProvider = new BCCertMaker.BCCertMaker();
-        if(!CertMaker.CreateRootCertificate()) throw new Exception("No root generated");
-        using var root=CertMaker.GetRootCertificate();
+        using var root=CertificateAuthority.Shared.CreateNewRoot();
         File.WriteAllText(marker,root.Thumbprint);
         CertificateIdentityStore.Save(path);
         byte[] stored=File.ReadAllBytes(path);
@@ -24,23 +22,20 @@ if (args.Length > 0)
         try
         {
             if(args[0]=="fresh") {
-                CertMaker.oCertProvider=new BCCertMaker.BCCertMaker();
-                if(!CertMaker.CreateRootCertificate())throw new Exception("Fresh root generation failed");
-                using var created=CertMaker.GetRootCertificate();File.WriteAllText(marker,created.Thumbprint);
+                using var created=CertificateAuthority.Shared.CreateNewRoot();
+                File.WriteAllText(marker,created.Thumbprint);
             } else CertificateIdentityStore.Load(path,marker);
             if(args[0]=="reject") throw new Exception("Mismatched identity accepted");
-            using var root=CertMaker.GetRootCertificate();
+            using var root=CertificateAuthority.Shared.GetRootCertificateCopy() ?? throw new Exception("Root missing");
             if(args[0]=="inspect") {
                 Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
-                    providerReportsTrusted=CertMaker.IsRootCertificateTrusted(),
                     savedIdentityActuallyTrusted=CertificateTrust.IsTrusted(root.Thumbprint)
                 }));
             }
             if(root.Thumbprint!=File.ReadAllText(marker)) throw new Exception("Identity changed between processes");
-            if(CertMaker.oCertProvider is not BCCertMaker.BCCertMaker provider) throw new Exception("Wrong provider");
-            using var privateRoot=provider.GetRootCertificateWithPrivateKey();
+            using var privateRoot=CertificateAuthority.Shared.GetRootCertificateWithPrivateKeyCopy() ?? throw new Exception("Signing key lost on restart");
             if(!privateRoot.HasPrivateKey) throw new Exception("Signing key lost on restart");
-            using var leaf=provider.GetCertificateForHost("rocketswap-certificate-test.invalid");
+            var leaf=CertificateAuthority.Shared.GetOrCreateLeafCertificate("rocketswap-certificate-test.invalid");
             if(leaf==null || !leaf.HasPrivateKey || leaf.Issuer!=root.Subject)
                 throw new Exception("Restored signing identity cannot issue a TLS certificate");
             using var chain=new X509Chain();
@@ -57,9 +52,6 @@ if (args.Length > 0)
                     signing.SignData(message,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1),
                     HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1)) throw new Exception("Reloaded key does not match its certificate.");
             }
-            // Optional transport probe. Its system-chain setup currently fails
-            // equally with fresh and reloaded roots; do not confuse that host
-            // limitation with a persistence regression or modify trust for it.
             if(args[0] is "tls-probe" or "fresh") {
             using var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -103,8 +95,8 @@ void Run(string mode)
 try
 {
     using var oldKey=RSA.Create(2048);using var newKey=RSA.Create(2048);
-    var oldRequest=new CertificateRequest("CN=Fiddler Root Authority",oldKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
-    var newRequest=new CertificateRequest("CN=Fiddler Root Authority",newKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+    var oldRequest=new CertificateRequest("CN=RocketSwap Local Root CA, O=RocketSwap",oldKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+    var newRequest=new CertificateRequest("CN=RocketSwap Local Root CA, O=RocketSwap",newKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
     using var oldRoot=oldRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(7));
     using var newRoot=newRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(7));
     if(CertificateTrust.ContainsIdentity(new[]{oldRoot},newRoot.Thumbprint) ||

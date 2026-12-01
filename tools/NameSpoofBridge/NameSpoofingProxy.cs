@@ -2,11 +2,10 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
-using Fiddler;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using Rocket_Swap.LocalProxy;
 
 namespace Rocket_Swap
 {
@@ -22,6 +21,7 @@ namespace Rocket_Swap
             "RocketSwapRS",
             "NameSpoofing");
         private static readonly string ResponseFile = Path.Combine(DataDirectory, "DynamicResponse.json");
+        private static readonly string SnapshotFile = Path.Combine(DataDirectory, "rs-proxy-snapshot.json");
         private static readonly string OwnedCertificateMarkerFile = Path.Combine(
             DataDirectory,
             "created-root.thumbprint");
@@ -34,16 +34,8 @@ namespace Rocket_Swap
         private static string? armedSpoofName;
         private static IReadOnlyList<FakeFriendEntry> fakeFriends = Array.Empty<FakeFriendEntry>();
         private static IReadOnlyList<FakeFriendEntry> armedFakeFriends = Array.Empty<FakeFriendEntry>();
+        private static ProxyServer? proxyServer;
         private static bool started;
-
-        static NameSpoofingProxy()
-        {
-            // Keep the shipped provider. Its root/key must be persisted explicitly;
-            // FiddlerCore's in-memory preferences do not survive helper restarts.
-            FiddlerApplication.BeforeRequest += HandleBeforeRequest;
-            FiddlerApplication.BeforeResponse += HandleBeforeResponse;
-            FiddlerApplication.ResetSessionCounter();
-        }
 
         internal static bool IsStarted
         {
@@ -51,14 +43,7 @@ namespace Rocket_Swap
             {
                 lock (LifecycleLock)
                 {
-                    try
-                    {
-                        return started || FiddlerApplication.IsStarted();
-                    }
-                    catch
-                    {
-                        return started;
-                    }
+                    return started || (proxyServer?.IsRunning ?? false);
                 }
             }
         }
@@ -90,14 +75,7 @@ namespace Rocket_Swap
                         return true;
                     }
 
-                    try
-                    {
-                        return FiddlerApplication.IsStarted();
-                    }
-                    catch
-                    {
-                        return false;
-                    }
+                    return proxyServer?.IsRunning ?? false;
                 }
             }
         }
@@ -124,7 +102,7 @@ namespace Rocket_Swap
 
             lock (LifecycleLock)
             {
-                if (started || FiddlerApplication.IsStarted())
+                if (started || (proxyServer?.IsRunning ?? false))
                     throw new InvalidOperationException("Name Spoofing cannot be changed while its launch proxy is active.");
 
                 armedEpicAccountId = normalizedAccountId;
@@ -196,7 +174,7 @@ namespace Rocket_Swap
         {
             lock (LifecycleLock)
             {
-                if (started || FiddlerApplication.IsStarted())
+                if (started || (proxyServer?.IsRunning ?? false))
                     throw new InvalidOperationException("Rocket Swap's Name Spoofing proxy is already running.");
 
                 Directory.CreateDirectory(DataDirectory);
@@ -211,14 +189,17 @@ namespace Rocket_Swap
                 {
                     EnsureRootCertificate();
 
-                    FiddlerCoreStartupSettings settings = new FiddlerCoreStartupSettingsBuilder()
-                        .ListenOnPort(ProxyPort)
-                        .RegisterAsSystemProxy()
-                        .ChainToUpstreamGateway()
-                        .DecryptSSL()
-                        .Build();
-
-                    FiddlerApplication.Startup(settings);
+                    UpstreamProxyConfig upstream = UpstreamProxyConfig.CaptureFromSnapshotOrRegistry(
+                        SnapshotFile,
+                        ProxyPort);
+                    var server = new ProxyServer(CertificateAuthority.Shared, upstream)
+                    {
+                        BeforeRequest = HandleBeforeRequest,
+                        BeforeResponse = HandleBeforeResponse,
+                        DiagnosticLog = DiagnosticLog
+                    };
+                    server.Start(ProxyPort);
+                    proxyServer = server;
                     started = true;
                     DiagnosticLog("Proxy started on port " + ProxyPort + ".");
                 }
@@ -231,7 +212,7 @@ namespace Rocket_Swap
                     TryDeleteResponseFile();
 
                     // Startup can fail after the certificate has been created
-                    // and trusted but before Fiddler reports itself as started.
+                    // and trusted but before the listener reports itself as started.
                     // Restore that trust state here so a failed launch cannot
                     // leave an interception root enabled indefinitely.
                     if (!TryRestoreCertificateState(out string certificateError))
@@ -242,17 +223,38 @@ namespace Rocket_Swap
             }
         }
 
+        internal static void AttachHandlers(ProxyServer server)
+        {
+            server.BeforeRequest = HandleBeforeRequest;
+            server.BeforeResponse = HandleBeforeResponse;
+            server.DiagnosticLog = DiagnosticLog;
+        }
+
+        internal static void ConfigureRulesForTest(
+            string? accountId,
+            string? requestedSpoofName,
+            IReadOnlyList<FakeFriendEntry>? requestedFakeFriends)
+        {
+            Volatile.Write(ref epicAccountId, accountId);
+            Volatile.Write(ref spoofName, requestedSpoofName);
+            Volatile.Write(ref fakeFriends, requestedFakeFriends?.ToArray() ?? Array.Empty<FakeFriendEntry>());
+        }
+
         internal static void Stop()
         {
-            Exception shutdownFailure = null;
-            string certificateFailure = null;
+            Exception? shutdownFailure = null;
+            string? certificateFailure = null;
 
             lock (LifecycleLock)
             {
                 try
                 {
-                    if (started || FiddlerApplication.IsStarted())
-                        FiddlerApplication.Shutdown();
+                    if (proxyServer != null)
+                    {
+                        proxyServer.Stop();
+                        proxyServer.Dispose();
+                        proxyServer = null;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -265,17 +267,10 @@ namespace Rocket_Swap
                     Volatile.Write(ref spoofName, null);
                     Volatile.Write(ref fakeFriends, Array.Empty<FakeFriendEntry>());
                     TryDeleteResponseFile();
+                    CertificateAuthority.Shared.ClearLeafCache();
                 }
 
-                bool proxyStillRunning;
-                try
-                {
-                    proxyStillRunning = FiddlerApplication.IsStarted();
-                }
-                catch
-                {
-                    proxyStillRunning = shutdownFailure != null;
-                }
+                bool proxyStillRunning = proxyServer?.IsRunning ?? (shutdownFailure != null);
 
                 if (!proxyStillRunning
                     && !TryRestoreCertificateState(out certificateFailure))
@@ -329,7 +324,7 @@ namespace Rocket_Swap
                 if (CertificateIdentityStore.PrepareForStartup(identityPath, OwnedCertificateMarkerFile))
                     DiagnosticLog("An incomplete saved certificate identity was preserved; creating a new owned identity.");
                 CertificateIdentityStore.Load(identityPath, OwnedCertificateMarkerFile);
-                if (CertMaker.HasRootCertificate())
+                if (CertificateAuthority.Shared.HasRoot)
                 {
                     if (!TryMarkerMatchesCurrentRoot(
                         OwnedCertificateMarkerFile,
@@ -342,7 +337,7 @@ namespace Rocket_Swap
                     if (!ownsExistingCertificate)
                     {
                         throw new InvalidOperationException(
-                            "A pre-existing Fiddler HTTPS root certificate was found, but Rocket Swap cannot prove it created that certificate. " +
+                            "A pre-existing HTTPS root certificate was found, but Rocket Swap cannot prove it created that certificate. " +
                             "For safety, Name Spoofing will not reuse or alter it. Remove it with the software that created it before trying again.");
                     }
 
@@ -350,7 +345,8 @@ namespace Rocket_Swap
                 }
                 else
                 {
-                    if (!CertMaker.CreateRootCertificate())
+                    using var createdRoot = CertificateAuthority.Shared.CreateNewRoot();
+                    if (createdRoot == null)
                         throw new InvalidOperationException("The HTTPS interception certificate could not be created.");
 
                     createdByRocketSwap = true;
@@ -359,14 +355,14 @@ namespace Rocket_Swap
 
                 // Save before showing Windows approval, including the signing key.
                 // Only this Windows user can decrypt it on the next launch.
-                CertificateIdentityStore.Save(Path.Combine(DataDirectory, "root-identity.dpapi"));
-                using var currentRoot = CertMaker.GetRootCertificate();
+                CertificateIdentityStore.Save(identityPath);
+                using var currentRoot = CertificateAuthority.Shared.GetRootCertificateCopy();
                 if (currentRoot == null) throw new InvalidOperationException("The saved HTTPS certificate is unavailable.");
                 if (!CertificateTrust.IsTrusted(currentRoot.Thumbprint))
                 {
                     shouldRestoreAddedTrust = !createdByRocketSwap;
 
-                    if (!CertMaker.TrustRootCertificate())
+                    if (!CertificateAuthority.Shared.TrustRootCertificate())
                     {
                         throw new InvalidOperationException(
                             "The HTTPS interception certificate was not trusted. The proxy was not started.");
@@ -383,8 +379,8 @@ namespace Rocket_Swap
                 if (createdByRocketSwap)
                 {
                     // StartCore performs marker-scoped, silent trust cleanup
-                    // below after Fiddler has been shut down. It never calls
-                    // the modal certificate-cache deletion API.
+                    // below after the proxy has been shut down. It never calls
+                    // any modal certificate-deletion API.
                 }
                 else if (shouldRestoreAddedTrust)
                 {
@@ -398,7 +394,7 @@ namespace Rocket_Swap
 
         private static void MarkCurrentRootCertificate(string markerFile)
         {
-            using (X509Certificate2 certificate = CertMaker.GetRootCertificate())
+            using (X509Certificate2? certificate = CertificateAuthority.Shared.GetRootCertificateCopy())
             {
                 if (certificate == null || string.IsNullOrWhiteSpace(certificate.Thumbprint))
                     throw new InvalidOperationException("The HTTPS interception certificate has no thumbprint.");
@@ -410,12 +406,12 @@ namespace Rocket_Swap
 
         private static bool TryRestoreCertificateState(out string error)
         {
-            error = null;
+            error = null!;
 
             try
             {
                 CertificateIdentityStore.Load(Path.Combine(DataDirectory, "root-identity.dpapi"), OwnedCertificateMarkerFile);
-                if (!CertMaker.HasRootCertificate())
+                if (!CertificateAuthority.Shared.HasRoot)
                 {
                     TryDeleteCertificateMarkers();
                     return true;
@@ -479,7 +475,7 @@ namespace Rocket_Swap
             try
             {
                 string recordedThumbprint = File.ReadAllText(markerFile).Trim();
-                using (X509Certificate2 certificate = CertMaker.GetRootCertificate())
+                using (X509Certificate2? certificate = CertificateAuthority.Shared.GetRootCertificateCopy())
                 {
                     matches = certificate != null
                         && !string.IsNullOrWhiteSpace(certificate.Thumbprint)
@@ -498,10 +494,8 @@ namespace Rocket_Swap
 
         private static bool RemoveGeneratedCertificates(out string error)
         {
-            // Deliberately do not call CertMaker.ClearCertificateCache here.
-            // That API always owns the modal "DELETE certificate" dialog.
             // Removing trust is sufficient to make the reusable root inert
-            // between launches and can be done without blocking the UI.
+            // between launches and can be done silently without blocking the UI.
             return UntrustCurrentRootCertificate(out error);
         }
 
@@ -509,7 +503,7 @@ namespace Rocket_Swap
         {
             try
             {
-                using (X509Certificate2 certificate = CertMaker.GetRootCertificate())
+                using (X509Certificate2? certificate = CertificateAuthority.Shared.GetRootCertificateCopy())
                 {
                     if (certificate == null || string.IsNullOrWhiteSpace(certificate.Thumbprint))
                     {
@@ -647,14 +641,14 @@ namespace Rocket_Swap
             }
         }
 
-        private static void HandleBeforeRequest(Session session)
+        private static void HandleBeforeRequest(ProxySession session)
         {
             try
             {
-                string host = session.hostname ?? string.Empty;
+                string host = session.Host ?? string.Empty;
                 bool launcherClient = IsEpicGamesLauncherClient(session);
                 if (NameSpoofingRules.IsAllowedDecryptHost(host))
-                    NameProxyStatus.Transport(session.HTTPMethodIs("CONNECT"),launcherClient);
+                    NameProxyStatus.Transport(session.IsConnect, launcherClient);
 
                 // Ported from the original C# client: Epic Launcher has its own
                 // TLS trust store and must never be decrypted with RocketSwap's
@@ -662,9 +656,9 @@ namespace Rocket_Swap
                 // tunnel; only RocketLeague.exe can reach the account rewrite.
                 if (launcherClient)
                 {
-                    session.bypassGateway = true;
-                    if (session.HTTPMethodIs("CONNECT"))
-                        session["x-no-decrypt"] = "true";
+                    session.BypassGateway = true;
+                    if (session.IsConnect)
+                        session.NoDecrypt = true;
                     if (DiagnosticLoggingEnabled)
                         DiagnosticLog("[BYPASS] Epic Games Launcher " + host + ".");
                     return;
@@ -673,28 +667,28 @@ namespace Rocket_Swap
                 if (DiagnosticLoggingEnabled && NameSpoofingRules.IsAllowedDecryptHost(host))
                 {
                     DiagnosticLog("[REQ] " + NameSpoofingRules.GetSafeRequestDescription(
-                        session.RequestMethod,
-                        session.fullUrl));
+                        session.Method,
+                        session.FullUrl));
                 }
 
-                string accountId = Volatile.Read(ref epicAccountId);
+                string? accountId = Volatile.Read(ref epicAccountId);
                 IReadOnlyList<FakeFriendEntry> activeFakeFriends = Volatile.Read(ref fakeFriends);
                 bool nameTarget = !string.IsNullOrEmpty(accountId)
-                    && NameSpoofingRules.IsTargetAccountRequest(session.fullUrl, accountId);
+                    && NameSpoofingRules.IsTargetAccountRequest(session.FullUrl, accountId);
                 bool fakeFriendsTarget = activeFakeFriends.Count > 0
-                    && FakeFriendsRules.IsTargetRequest(session.fullUrl);
+                    && FakeFriendsRules.IsTargetRequest(session.FullUrl);
                 if (nameTarget || fakeFriendsTarget)
                 {
-                    session.bBufferResponse = true;
-                    if (nameTarget) NameProxyStatus.Request(session.fullUrl);
+                    session.BufferResponse = true;
+                    if (nameTarget) NameProxyStatus.Request(session.FullUrl);
 
                     return;
                 }
 
-                if (session.HTTPMethodIs("CONNECT")
+                if (session.IsConnect
                     && !NameSpoofingRules.IsAllowedDecryptHost(host))
                 {
-                    session["x-no-decrypt"] = "true";
+                    session.NoDecrypt = true;
                 }
             }
             catch (Exception ex)
@@ -703,16 +697,16 @@ namespace Rocket_Swap
             }
         }
 
-        private static bool IsEpicGamesLauncherClient(Session session)
+        private static bool IsEpicGamesLauncherClient(ProxySession session)
         {
             if (session == null) return false;
             try
             {
-                string processInfo = session["x-ProcessInfo"] ?? string.Empty;
-                if (IsEpicLauncherInfrastructureProcess(processInfo)) return true;
-                int processId = session.LocalProcessID;
-                if (processId <= 0) return false;
-                using Process process = Process.GetProcessById(processId);
+                if (IsEpicLauncherInfrastructureProcess(session.ProcessName ?? string.Empty))
+                    return true;
+                int? processId = session.ProcessId;
+                if (processId is null or <= 0) return false;
+                using Process process = Process.GetProcessById(processId.Value);
                 return IsEpicLauncherInfrastructureProcess(process.ProcessName);
             }
             catch
@@ -729,63 +723,61 @@ namespace Rocket_Swap
                 || processInfo.IndexOf("EpicGamesUpdater", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private static void HandleBeforeResponse(Session session)
+        private static void HandleBeforeResponse(ProxySession session)
         {
             try
             {
-                string accountId = Volatile.Read(ref epicAccountId);
-                string requestedSpoofName = Volatile.Read(ref spoofName);
+                string? accountId = Volatile.Read(ref epicAccountId);
+                string? requestedSpoofName = Volatile.Read(ref spoofName);
                 IReadOnlyList<FakeFriendEntry> activeFakeFriends = Volatile.Read(ref fakeFriends);
 
                 bool nameTarget = !string.IsNullOrEmpty(accountId)
                     && !string.IsNullOrEmpty(requestedSpoofName)
-                    && NameSpoofingRules.IsTargetAccountRequest(session.fullUrl, accountId);
+                    && NameSpoofingRules.IsTargetAccountRequest(session.FullUrl, accountId);
                 bool fakeFriendsTarget = activeFakeFriends.Count > 0
-                    && FakeFriendsRules.IsTargetRequest(session.fullUrl);
+                    && FakeFriendsRules.IsTargetRequest(session.FullUrl);
                 if (!nameTarget && !fakeFriendsTarget)
                 {
                     return;
                 }
 
                 // Errors and authentication responses must pass through unchanged.
-                if (session.responseCode < 200 || session.responseCode >= 300) {
-                    if (nameTarget) NameProxyStatus.Response(session.responseCode, false);
+                if (session.ResponseCode < 200 || session.ResponseCode >= 300)
+                {
+                    if (nameTarget) NameProxyStatus.Response(session.ResponseCode, false);
                     return;
                 }
 
-                string contentType = session.oResponse == null
-                    ? string.Empty
-                    : session.oResponse["Content-Type"] ?? string.Empty;
+                string contentType = session.GetResponseHeader("Content-Type");
                 if (contentType.Length != 0
                     && contentType.IndexOf("json", StringComparison.OrdinalIgnoreCase) < 0)
                 {
-                    if (nameTarget) NameProxyStatus.Response(session.responseCode, false);
+                    if (nameTarget) NameProxyStatus.Response(session.ResponseCode, false);
                     return;
                 }
 
-                session.utilDecodeResponse();
-                string body = session.GetResponseBodyAsString();
+                string body = session.GetDecodedResponseBodyAsString();
                 bool changed = false;
 
                 if (nameTarget && NameSpoofingRules.TryRewriteDisplayName(
                     body,
-                    accountId,
-                    requestedSpoofName,
+                    accountId!,
+                    requestedSpoofName!,
                     out string updatedBody))
                 {
                     body = updatedBody;
                     changed = true;
                     DiagnosticLog("[RESP] Rewrote the selected account display name.");
                 }
-                if (nameTarget) NameProxyStatus.Response(session.responseCode, changed);
+                if (nameTarget) NameProxyStatus.Response(session.ResponseCode, changed);
                 if (fakeFriendsTarget && FakeFriendsRules.TryRewrite(
-                    session.fullUrl, body, activeFakeFriends, out string fakeFriendsBody))
+                    session.FullUrl, body, activeFakeFriends, out string fakeFriendsBody))
                 {
                     body = fakeFriendsBody;
                     changed = true;
                     DiagnosticLog("[RESP] Added local fake-friend display entries.");
                 }
-                if (changed) session.utilSetResponseBody(body);
+                if (changed) session.SetRewrittenResponseBody(body);
             }
             catch (Exception ex)
             {
@@ -797,8 +789,12 @@ namespace Rocket_Swap
         {
             try
             {
-                if (FiddlerApplication.IsStarted())
-                    FiddlerApplication.Shutdown();
+                if (proxyServer != null)
+                {
+                    proxyServer.Stop();
+                    proxyServer.Dispose();
+                    proxyServer = null;
+                }
             }
             catch (Exception ex)
             {
@@ -807,6 +803,7 @@ namespace Rocket_Swap
             finally
             {
                 started = false;
+                CertificateAuthority.Shared.ClearLeafCache();
             }
         }
 
