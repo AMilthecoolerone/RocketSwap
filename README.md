@@ -1,11 +1,11 @@
 <p align="center">
-  <a href="https://rocketswap.dev/"><img src=".github/readme/banner.svg" width="100%" alt="RocketSwap: Rocket League customization for Windows. Native, fast and open source. rocketswap.dev"></a>
+  <a href="https://rocketswap.dev/"><img src=".github/readme/banner.svg" width="100%" alt="RocketSwap: Rocket League customization app for Windows. rocketswap.dev"></a>
 </p>
 
 <p align="center">
   <a href="https://rocketswap.dev/"><img alt="Website: rocketswap.dev" src="https://img.shields.io/badge/website-rocketswap.dev-5e6ad2?style=for-the-badge"></a>
   <a href="https://discord.gg/Gfdvwjdwz4"><img alt="Discord: join the server" src="https://img.shields.io/badge/Discord-join%20the%20server-5e6ad2?style=for-the-badge"></a>
-  <a href="https://github.com/AC-Storm-YT/RocketSwap_data/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AC-Storm-YT/RocketSwap_data?style=for-the-badge&label=release&color=18c7c0"></a>
+  <a href="https://github.com/RocketSwapDev/RocketSwap/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/RocketSwapDev/RocketSwap?style=for-the-badge&label=release&color=18c7c0"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-5e6ad2?style=for-the-badge"></a>
   <br>
   <img alt="Windows 10 / 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2f80ed?style=for-the-badge">
@@ -44,7 +44,7 @@ Get it at **[rocketswap.dev](https://rocketswap.dev/)**.
     </td>
     <td width="33%" valign="top" align="center">
       <img src=".github/readme/icon-colors.svg" width="56" alt=""><br>
-      <p align="left"><b>Make it yours</b>: arena and car colors, wheel camber and trim, headlights, underglow, lobby backgrounds and custom textures.</p>
+      <p align="left"><b>Make it yours</b>: arena and car colors, wheel camber and trim, headlights, boost and car trim colors, lobby backgrounds and custom textures.</p>
     </td>
     <td width="33%" valign="top" align="center">
       <img src=".github/readme/icon-workshop.svg" width="56" alt=""><br>
@@ -84,71 +84,72 @@ Get it at **[rocketswap.dev](https://rocketswap.dev/)**.
 
 ## Features
 
-<details>
-<summary><b>Items and inventory</b>: swap, spawn, equip and titles</summary>
+<sub>✅ **Working** &nbsp;·&nbsp; 🧪 **In testing** &nbsp;·&nbsp; 🔬 **Experimental** &nbsp;·&nbsp; ⚠️ **Work in progress**</sub>
 
-| Feature | What it does |
-|---|---|
-| **Items** | Browse every item by category and rarity. **Swap** changes how an item you own looks; **Spawn** adds an item to your local inventory. |
-| **Equip Items** | Equip spawned items and see everything you have swapped or spawned in one place. |
-| **Titles** | Browse the title catalog or make a custom title. |
-| **Presets** | Save a full setup as a preset, share it as a code and import codes from others. |
-
-</details>
-
-<details>
-<summary><b>Look and feel</b>: textures, colors, camber, lobby and more</summary>
-
-| Feature | What it does |
-|---|---|
-| **Custom Textures** | Use your own images for decals, balls and the boost meter. |
-| **Arena and car colors** | Pick any color for the blue and orange teams and for your car. |
-| **Wheel camber, trim and headlights** | Tilt your wheels, recolor wheel trim and change headlight colors. |
-| **Underglow** | Add a glow under your car. |
-| **Lobby and camera** | Change the main menu background and camera settings. |
-| **Custom cars and sounds** | Load custom car bodies and replace in-game sounds (goal, crossbar, flip reset) with your own MP3s. |
-
-</details>
-
-<details>
-<summary><b>Game tools</b>: workshop maps, launch, quick chat and profiles</summary>
-
-| Feature | What it does |
-|---|---|
-| **Workshop Maps** | Browse, download and load community maps into the game. |
-| **Launch** | Start Rocket League through Epic Games, Steam or Heroic with RocketSwap's changes ready. |
-| **Quick Chat** | Write your own quick chats and bind them to keys or controller buttons. |
-| **Rank and name display** | Change how ranks and names look on your screen. |
-| **Profile pictures** | Pick the avatar shown for you in game. |
-| **Ping and performance** | Network diagnostics and performance options. |
-
-</details>
-
-<details>
-<summary><b>Overlays and tracker</b>: live stats while you play</summary>
-
-| Feature | What it does |
-|---|---|
-| **Overlays** | MMR, ball speed, rank, scoreboard MMR, player platforms and input overlays drawn over the game. |
-| **Tracker** | Session record, win rate, goals, saves, shots and full match history. |
-
-</details>
-
-<details>
-<summary><b>The app</b>: updates, console, languages and repair</summary>
-
-| Feature | What it does |
-|---|---|
-| **Updates** | Downloads new versions from GitHub releases and refuses any package that isn't signed with the RocketSwap release key. |
-| **Console** | Shows what RocketSwap is doing, with copyable error reports. |
-| **Languages** | English, Spanish, French and German. |
-| **Repair** | Restores the original game files if something goes wrong. |
-
-</details>
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>🎨 Items &amp; Inventory</b><br><br>
+      ✅ <b>Titles</b> — catalog &amp; custom colored titles<br>
+      ✅ <b>Local Item Spawning</b> — add items locally, including painted<br>
+      ✅ <b>Item Swaps</b> — wheels, decals, boosts, cars &amp; more<br>
+      ✅ <b>Player Anthem Swaps</b><br>
+      ✅ <b>Custom Paints</b> &amp; <b>Alpha Boost Colors</b><br>
+      ✅ <b>Preset Codes</b> — BakkesMod compatible
+    </td>
+    <td width="50%" valign="top">
+      <b>🎮 Gameplay Tools</b><br><br>
+      ✅ <b>Workshop Maps</b> — browse, download &amp; load<br>
+      ✅ <b>Instant Suite</b> — post-match actions<br>
+      ✅ <b>Custom Quick Chats</b> — keyboard &amp; controller binds<br>
+      ✅ <b>Custom Sounds</b> — goal, crossbar &amp; flip reset MP3s<br>
+      🔬 <b>Match Map</b> — play matches on your chosen arena<br>
+      🔬 <b>Invite by Epic ID</b> · <b>Auto GG</b> · <b>Hide Demo Smoke &amp; BOOM! Text</b>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>🚗 Car &amp; Lobby Customization</b><br><br>
+      ✅ <b>Car &amp; Team Colors</b> — car, blue &amp; orange arenas<br>
+      ✅ <b>Custom Lobby</b> · <b>Profile Pictures</b> · <b>Extended Camera</b><br>
+      ✅ <b>Wheel Camber</b> · <b>Wheel Trim</b> · <b>Headlights</b><br>
+      🔬 <b>Live Lobby Changes</b> — updates while the game is open<br>
+      🔬 <b>Advanced Camber</b> — −60° to 60°, rear, size, width, offset &amp; toe<br>
+      🔬 <b>Every Map in Custom Lobby</b><br>
+      🔬 <b>Custom Boost &amp; Car Trim Colors</b> (with rainbow mode)<br>
+      🔬 <b>Custom Reset Indicator Colors</b>
+    </td>
+    <td width="50%" valign="top">
+      <b>🏆 Ranks &amp; Identity</b><br><br>
+      ✅ <b>Custom Rank</b> — set your rank, playlist &amp; season rewards<br>
+      ✅ <b>Custom Ping</b> — set a custom ping value (0–999 ms)<br>
+      ✅ <b>Custom Display Name</b> — unlimited local name changes<br>
+      ✅ <b>Custom Friends List</b> — add entries to your local friends list<br>
+      🔬 <b>Live Name Changes</b> in the lobby<br><br>
+      <b>📊 Overlays &amp; Stats</b><br><br>
+      ✅ <b>Rank &amp; MMR Overlay</b> — Magic Rank, scoreboard MMR &amp; platforms<br>
+      ✅ <b>Ball Speed</b> · <b>FPS / Frame-Time</b> · <b>Controller / Keyboard Input</b><br>
+      ✅ <b>Session Tracker &amp; Match History</b>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>🖼️ Custom Textures</b><br><br>
+      ✅ <b>Custom Decals</b> · <b>Custom Balls</b><br>
+      ✅ <b>Custom Boost Meters</b> · <b>Custom Cars</b>
+    </td>
+    <td width="50%" valign="top">
+      <b>⚙️ App</b><br><br>
+      ✅ <b>Epic Games, Steam &amp; Heroic</b> · <b>Signed Auto-Updates</b><br>
+      ✅ <b>Repair Tool &amp; Error Reports</b> · <b>Discord Rich Presence</b><br>
+      ✅ <b>EN / ES / FR / DE</b> · <b>Refreshed UI &amp; Snow Background</b>
+    </td>
+  </tr>
+</table>
 
 ## Download
 
-1. Go to **[rocketswap.dev](https://rocketswap.dev/)** or the [latest release](https://github.com/AC-Storm-YT/RocketSwap_data/releases/latest).
+1. Go to **[rocketswap.dev](https://rocketswap.dev/)** or the [latest release](https://github.com/RocketSwapDev/RocketSwap/releases/latest).
 2. Run the installer. RocketSwap needs **Windows 10 or 11 (64-bit)** and Rocket League from **Epic Games** or **Steam**.
 3. Open RocketSwap. If your Rocket League folder isn't found automatically, pick it in **Settings**. Then launch the game from the **Launch** page.
 
@@ -205,13 +206,13 @@ A full release rebuilds every helper, runs all the contract tests and makes the 
 | `src/backend` | Everything that talks to the game: items, presets, overlays, tracker and workshop |
 | `src/update` | Update package signature checks |
 | `tools/` | Helper programs (C#, Python, ActionScript), build scripts and tests |
-| `NEW INSTALLER/` | The installer |
+| `installer/` | The installer |
 | `assets/` | Catalogs, icons, fonts and images the app ships with |
 | `third_party/` | Dear ImGui, nlohmann/json and miniz |
 
 ## Contributing
 
-Bug reports, fixes and new features are welcome. Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** before opening a pull request, and talk to us on [Discord](https://discord.gg/Gfdvwjdwz4) before starting something big.
+Bug reports, fixes and new features are welcome. Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** before opening a pull request and **[TESTING.md](TESTING.md)** for how to test it, and talk to us on [Discord](https://discord.gg/Gfdvwjdwz4) before starting something big. Found a security problem? See **[SECURITY.md](SECURITY.md)** and report it privately.
 
 <p align="center"><img src=".github/readme/divider.svg" width="100%" alt=""></p>
 
@@ -224,5 +225,5 @@ The artwork in `.github/readme` was made for this repository. RocketSwap is not 
 <p align="center">
   <a href="https://rocketswap.dev/"><b>rocketswap.dev</b></a> ·
   <a href="https://discord.gg/Gfdvwjdwz4"><b>Discord</b></a> ·
-  <a href="https://github.com/AC-Storm-YT/RocketSwap_data/releases/latest"><b>Releases</b></a>
+  <a href="https://github.com/RocketSwapDev/RocketSwap/releases/latest"><b>Releases</b></a>
 </p>
