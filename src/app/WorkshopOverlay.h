@@ -2,13 +2,17 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "app/platform/D3D11Renderer.h"
 #include "app/platform/TextureStore.h"
+#include "backend/Services.h"
 #include "backend/Types.h"
 
 struct ImFont;
@@ -27,6 +31,7 @@ public:
     void Shutdown();
 
     void ReloadSettings();
+    void SetCatalog(backend::IWorkshopCatalog* catalog);
     void Tick(const std::filesystem::path& cookedDir, bool gameRunning);
 
     void SetOpen(bool open);
@@ -51,13 +56,19 @@ private:
     void HandleTriggers(bool gameForeground, HWND gameWindow);
     void HandleNavigation();
     void LaunchSelected();
+    void LaunchSlot(const backend::InstalledWorkshopSlot& slot);
+    void RefreshSlotsAndPending();
+    void StartDownload(const backend::WorkshopMap& map);
+    void JoinDownloadThread();
     std::vector<int> FilteredSlotIndices() const;
+    std::vector<int> FilteredCatalogIndices() const;
     platform::Texture ResolveThumbnail(const std::string& path);
     void Render();
 
     std::filesystem::path assetsDir_;
     std::filesystem::path cookedDir_;
     backend::WorkshopOverlaySettings settings_{};
+    backend::IWorkshopCatalog* catalog_ = nullptr;
 
     HWND hwnd_ = nullptr;
     HWND lastGameHwnd_ = nullptr;
@@ -77,9 +88,24 @@ private:
     int height_ = 540;
     RECT lastGameRect_{};
 
+    enum class Tab { Play = 0, Download = 1 };
+    Tab activeTab_ = Tab::Play;
+
     std::vector<backend::InstalledWorkshopSlot> slots_;
+    std::vector<backend::PendingWorkshopInstall> pendingInstalls_;
     int selectedIndex_ = 0;
     std::string selectedCategory_;
+
+    std::string downloadFilter_ = "All";
+    int catalogPage_ = 0;
+    std::thread downloadThread_;
+    std::atomic<bool> downloadBusy_{false};
+    std::mutex downloadMutex_;
+    std::string downloadingMapId_;
+    std::string downloadingMapName_;
+    std::string downloadResultMessage_;
+    bool downloadResultOk_ = true;
+    std::atomic<bool> pendingRefreshAfterDownload_{false};
 
     backend::WorkshopLaunchTicket activeTicket_{};
     backend::WorkshopLaunchPollState pollState_ = backend::WorkshopLaunchPollState::Idle;

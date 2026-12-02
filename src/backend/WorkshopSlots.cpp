@@ -151,6 +151,11 @@ std::filesystem::path SlotsJsonPath(const std::filesystem::path& stateRoot) {
     return root.empty() ? std::filesystem::path{} : root / L"installed-slots.json";
 }
 
+std::filesystem::path PendingJsonPath(const std::filesystem::path& stateRoot) {
+    const std::filesystem::path root = stateRoot.empty() ? DefaultWorkshopStateRoot() : stateRoot;
+    return root.empty() ? std::filesystem::path{} : root / L"pending-installs.json";
+}
+
 std::filesystem::path OverlaySettingsJsonPath(const std::filesystem::path& profilesRoot) {
     const std::filesystem::path root = profilesRoot.empty() ? DefaultProfilesRoot() : profilesRoot;
     return root.empty() ? std::filesystem::path{} : root / L"workshop-overlay.json";
@@ -244,6 +249,92 @@ std::vector<InstalledWorkshopSlot> ReadRawSlots(const std::filesystem::path& jso
     return result;
 }
 
+Json SerializePending(const std::filesystem::path& cooked,
+                      const std::vector<PendingWorkshopInstall>& pending) {
+    Json arr = Json::array();
+    for (const PendingWorkshopInstall& item : pending) {
+        arr.push_back(Json{
+            {"arena", item.arenaFile},
+            {"arenaLabel", item.arenaLabel},
+            {"mapId", item.mapId},
+            {"mapName", item.mapName},
+            {"author", item.author},
+            {"category", item.category},
+            {"thumbnailPath", item.thumbnailPath},
+            {"stageDir", item.stageDir},
+            {"stagedMapFile", item.stagedMapFile},
+            {"dependencies", item.dependencies},
+            {"queuedAt", item.queuedAt},
+        });
+    }
+    return Json{
+        {"version", 1},
+        {"cooked", PathToUtf8(cooked)},
+        {"pending", std::move(arr)},
+    };
+}
+
+std::vector<PendingWorkshopInstall> ReadRawPending(const std::filesystem::path& jsonPath,
+                                                   const std::filesystem::path& cooked,
+                                                   bool validateStageFiles,
+                                                   bool* prunedOut = nullptr) {
+    if (prunedOut) *prunedOut = false;
+    std::vector<PendingWorkshopInstall> result;
+    if (jsonPath.empty() || !std::filesystem::is_regular_file(jsonPath)) return result;
+    try {
+        std::ifstream in(jsonPath, std::ios::binary);
+        if (!in) return result;
+        Json doc;
+        in >> doc;
+        if (!doc.is_object() || doc.value("version", 0) != 1) return result;
+        const std::string savedCooked = doc.value("cooked", std::string{});
+        if (!cooked.empty() && !savedCooked.empty() &&
+            NormalizeCookedKey(PathFromUtf8(savedCooked)) != NormalizeCookedKey(cooked)) {
+            return result;
+        }
+        const auto it = doc.find("pending");
+        if (it == doc.end() || !it->is_array()) return result;
+        for (const Json& elem : *it) {
+            if (!elem.is_object()) continue;
+            PendingWorkshopInstall item;
+            item.arenaFile = elem.value("arena", std::string{});
+            item.mapId = elem.value("mapId", std::string{});
+            item.stageDir = elem.value("stageDir", std::string{});
+            item.stagedMapFile = elem.value("stagedMapFile", std::string{});
+            if (!SafeLabsArenaFile(item.arenaFile) || !SafeSingleFileName(item.mapId) ||
+                item.stageDir.empty() || !SafeSingleFileName(item.stagedMapFile)) {
+                if (prunedOut) *prunedOut = true;
+                continue;
+            }
+            item.arenaLabel = elem.value("arenaLabel", ArenaDisplayLabel(item.arenaFile));
+            item.mapName = elem.value("mapName", std::string{});
+            item.author = elem.value("author", std::string{});
+            item.category = elem.value("category", std::string{});
+            item.thumbnailPath = elem.value("thumbnailPath", std::string{});
+            item.queuedAt = elem.value("queuedAt", std::int64_t{0});
+            if (const auto depsIt = elem.find("dependencies"); depsIt != elem.end() && depsIt->is_array()) {
+                for (const Json& dep : *depsIt) {
+                    if (dep.is_string() && SafeSingleFileName(dep.get<std::string>())) {
+                        item.dependencies.push_back(dep.get<std::string>());
+                    }
+                }
+            }
+            if (validateStageFiles) {
+                const std::filesystem::path stagedMapPath =
+                    PathFromUtf8(item.stageDir) / PathFromUtf8(item.stagedMapFile);
+                if (!std::filesystem::is_regular_file(stagedMapPath)) {
+                    if (prunedOut) *prunedOut = true;
+                    continue;
+                }
+            }
+            result.push_back(std::move(item));
+        }
+    } catch (...) {
+        return {};
+    }
+    return result;
+}
+
 }  // namespace
 
 std::string PathToUtf8(const std::filesystem::path& path) {
@@ -320,21 +411,27 @@ void SortArenasForWorkshop(std::vector<std::string>& arenas) {
     });
 }
 
-std::string PickPreferredArena(const std::vector<std::string>& arenas,
-                               const std::vector<InstalledWorkshopSlot>& slots,
-                               const std::string& current) {
+std::string PickNextAvailableArena(const std::vector<std::string>& arenas,
+                                   const std::vector<InstalledWorkshopSlot>& slots,
+                                   const std::vector<PendingWorkshopInstall>& pending,
+                                   const std::string& preferredArena) {
     auto isOccupied = [&](const std::string& candidate) {
         const std::string low = LowerAscii(candidate);
-        return std::any_of(slots.begin(), slots.end(), [&](const InstalledWorkshopSlot& s) {
-            return LowerAscii(s.arenaFile) == low;
+        if (std::any_of(slots.begin(), slots.end(), [&](const InstalledWorkshopSlot& s) {
+                return LowerAscii(s.arenaFile) == low;
+            })) {
+            return true;
+        }
+        return std::any_of(pending.begin(), pending.end(), [&](const PendingWorkshopInstall& p) {
+            return LowerAscii(p.arenaFile) == low;
         });
     };
-    if (!current.empty()) {
-        const std::string lowCur = LowerAscii(current);
+    if (!preferredArena.empty()) {
+        const std::string lowCur = LowerAscii(preferredArena);
         const bool exists = std::any_of(arenas.begin(), arenas.end(), [&](const std::string& a) {
             return LowerAscii(a) == lowCur;
         });
-        if (exists && !isOccupied(current)) return current;
+        if (exists && !isOccupied(preferredArena)) return preferredArena;
     }
     for (const std::string& arena : arenas) {
         if (FreeplaySupportedArena(arena) && !isOccupied(arena)) return arena;
@@ -342,8 +439,14 @@ std::string PickPreferredArena(const std::vector<std::string>& arenas,
     for (const std::string& arena : arenas) {
         if (!isOccupied(arena)) return arena;
     }
-    if (!current.empty()) return current;
+    if (!preferredArena.empty()) return preferredArena;
     return arenas.empty() ? std::string("Labs_Underpass_P.upk") : arenas.front();
+}
+
+std::string PickPreferredArena(const std::vector<std::string>& arenas,
+                               const std::vector<InstalledWorkshopSlot>& slots,
+                               const std::string& current) {
+    return PickNextAvailableArena(arenas, slots, {}, current);
 }
 
 std::vector<InstalledWorkshopSlot> LoadInstalledSlots(
@@ -432,6 +535,76 @@ bool RemoveInstalledSlot(const std::filesystem::path& cooked,
         }
     }
     return WriteJsonAtomic(path, SerializeSlots(cooked, remaining), error);
+}
+
+std::vector<PendingWorkshopInstall> LoadPendingInstalls(const std::filesystem::path& cooked,
+                                                        const std::filesystem::path& stateRoot) {
+    const std::filesystem::path path = PendingJsonPath(stateRoot);
+    bool pruned = false;
+    std::vector<PendingWorkshopInstall> items = ReadRawPending(path, cooked, true, &pruned);
+    if (pruned && !path.empty() && !cooked.empty()) {
+        std::string ignored;
+        WriteJsonAtomic(path, SerializePending(cooked, items), ignored);
+    }
+    return items;
+}
+
+bool SavePendingInstall(const std::filesystem::path& cooked,
+                        const PendingWorkshopInstall& item,
+                        std::string& error,
+                        const std::filesystem::path& stateRoot) {
+    error.clear();
+    if (!SafeLabsArenaFile(item.arenaFile)) {
+        error = "Choose a valid Labs replacement arena.";
+        return false;
+    }
+    if (!SafeSingleFileName(item.mapId) || item.stageDir.empty() ||
+        !SafeSingleFileName(item.stagedMapFile)) {
+        error = "Staged Workshop map metadata is invalid.";
+        return false;
+    }
+    const std::filesystem::path path = PendingJsonPath(stateRoot);
+    if (path.empty()) {
+        error = "Windows local app-data folder is unavailable.";
+        return false;
+    }
+    std::vector<PendingWorkshopInstall> items = ReadRawPending(path, cooked, false);
+    PendingWorkshopInstall normalized = item;
+    if (normalized.arenaLabel.empty()) normalized.arenaLabel = ArenaDisplayLabel(normalized.arenaFile);
+    if (normalized.queuedAt <= 0) normalized.queuedAt = NowEpochSec();
+
+    const std::string arenaLow = LowerAscii(normalized.arenaFile);
+    const std::string mapLow = LowerAscii(normalized.mapId);
+    std::vector<PendingWorkshopInstall> updated;
+    updated.reserve(items.size() + 1);
+    for (PendingWorkshopInstall& existing : items) {
+        if (LowerAscii(existing.arenaFile) == arenaLow || LowerAscii(existing.mapId) == mapLow) {
+            continue;
+        }
+        updated.push_back(std::move(existing));
+    }
+    updated.push_back(std::move(normalized));
+    return WriteJsonAtomic(path, SerializePending(cooked, updated), error);
+}
+
+bool RemovePendingInstall(const std::filesystem::path& cooked,
+                          const std::string& mapIdOrArena,
+                          std::string& error,
+                          const std::filesystem::path& stateRoot) {
+    error.clear();
+    const std::filesystem::path path = PendingJsonPath(stateRoot);
+    if (path.empty() || !std::filesystem::is_regular_file(path)) return true;
+
+    const std::string targetLow = LowerAscii(mapIdOrArena);
+    std::vector<PendingWorkshopInstall> items = ReadRawPending(path, cooked, false);
+    std::vector<PendingWorkshopInstall> remaining;
+    for (PendingWorkshopInstall& existing : items) {
+        if (LowerAscii(existing.mapId) == targetLow || LowerAscii(existing.arenaFile) == targetLow) {
+            continue;
+        }
+        remaining.push_back(std::move(existing));
+    }
+    return WriteJsonAtomic(path, SerializePending(cooked, remaining), error);
 }
 
 WorkshopOverlaySettings LoadWorkshopOverlaySettings(const std::filesystem::path& profilesRoot) {

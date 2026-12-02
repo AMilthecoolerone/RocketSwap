@@ -1,7 +1,7 @@
 # Unreleased
 
 - Added **Decal Studio**: native Direct3D 11 3D car viewport and synced 2D UV canvas to paint, fill, layer, and stamp PNG decals onto locally extracted Rocket League vehicles, then save packs directly to Custom Decals or export RocketSwap-compatible decal ZIPs and diffuse PNGs.
-- Added **In-Game Workshop Map Switcher**: pre-install multiple Workshop maps across Rocket League's Freeplay-supported `Labs_*_P` arenas, toggle a non-activating overlay in-game (`F9` or controller `LB + RB + Back`, configurable under Overlays -> Workshop menu), and single-click any installed map to launch directly into Freeplay.
+- Added **In-Game Workshop Map Switcher & Downloader**: pre-install multiple Workshop maps across Rocket League's Freeplay-supported `Labs_*_P` arenas, toggle a non-activating overlay in-game (`F9` or controller `LB + RB + Back`, configurable under Overlays -> Workshop menu) to switch & launch directly into Freeplay or download & queue new BakkesPlugins maps safely (installed automatically into Freeplay as soon as Rocket League closes).
 
 # RocketSwap v2.7.2
 

@@ -245,6 +245,7 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
     {
         const backend::WorkshopOverlaySettings overlayCfg =
             backend::workshop::LoadWorkshopOverlaySettings();
+        const auto pendingInstalls = context.services.workshop->PendingInstalls(cooked);
         const float stripPad = m.md;
         const int slotCount = static_cast<int>(installedSlots_.size());
         const float headerRowH = std::round(28.0f * scale);
@@ -256,9 +257,13 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
         Surface(strip);
         ImRect inner = Inset(strip, m.lg, stripPad);
         const ImRect topLine = TakeTop(inner, headerRowH);
-        const std::string hotkeyText = overlayCfg.enabled
+        std::string hotkeyText = overlayCfg.enabled
             ? ("In-game switcher: " + backend::workshop::WorkshopHotkeyLabel(overlayCfg.toggleVk))
             : "In-game switcher disabled (enable in Overlays)";
+        if (!pendingInstalls.empty()) {
+            hotkeyText += "  ·  " + std::to_string(pendingInstalls.size()) +
+                          " queued (auto-installs when RL closes)";
+        }
         if (slotCount == 0) {
             draw::TextIn(dl, type::Role::Secondary, topLine, c.textSecondary,
                          "Install maps onto different Labs arenas below, then press the hotkey in-game to switch & launch.",
@@ -266,7 +271,7 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
             draw::TextIn(dl, type::Role::Caption, topLine, c.accent, hotkeyText.c_str(),
                          draw::Align::Right);
         } else {
-            char titleBuf[96];
+            char titleBuf[144];
             std::snprintf(titleBuf, sizeof(titleBuf),
                           "Pre-installed in-game slots (%d)  ·  %s", slotCount, hotkeyText.c_str());
             ButtonOptions restoreAllOpt;

@@ -206,6 +206,20 @@ struct InstalledWorkshopSlot {
     std::int64_t installedAt = 0;
 };
 
+struct PendingWorkshopInstall {
+    std::string arenaFile;
+    std::string arenaLabel;
+    std::string mapId;
+    std::string mapName;
+    std::string author;
+    std::string category;
+    std::string thumbnailPath;
+    std::string stageDir;
+    std::string stagedMapFile;
+    std::vector<std::string> dependencies;
+    std::int64_t queuedAt = 0;
+};
+
 struct WorkshopOverlaySettings {
     bool enabled = true;
     int toggleVk = 0x78;  // VK_F9

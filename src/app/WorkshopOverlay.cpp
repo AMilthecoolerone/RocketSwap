@@ -17,6 +17,7 @@
 #include <cwchar>
 
 #include "backend/ControllerInput.h"
+#include "backend/WorkshopNative.h"
 #include "backend/WorkshopSlots.h"
 #include "ui/ConsoleLog.h"
 #include "ui/theme/Theme.h"
@@ -117,6 +118,7 @@ void WorkshopOverlay::Initialize(const std::filesystem::path& assetsDir) {
 
 void WorkshopOverlay::Shutdown() {
     SetOpen(false);
+    JoinDownloadThread();
     DestroySurface();
     DestroyOverlayWindow();
     initialized_ = false;
@@ -126,6 +128,27 @@ void WorkshopOverlay::ReloadSettings() {
     settings_ = backend::workshop::LoadWorkshopOverlaySettings();
     if (!settings_.enabled && open_) {
         SetOpen(false);
+    }
+}
+
+void WorkshopOverlay::SetCatalog(backend::IWorkshopCatalog* catalog) {
+    if (catalog == nullptr) {
+        JoinDownloadThread();
+    }
+    catalog_ = catalog;
+}
+
+void WorkshopOverlay::JoinDownloadThread() {
+    if (downloadThread_.joinable()) {
+        downloadThread_.join();
+    }
+}
+
+void WorkshopOverlay::RefreshSlotsAndPending() {
+    slots_ = backend::workshop::LoadInstalledSlots(cookedDir_);
+    pendingInstalls_ = backend::workshop::LoadPendingInstalls(cookedDir_);
+    if (catalog_ && !cookedDir_.empty()) {
+        catalog_->SyncInstalled(backend::workshop::PathToUtf8(cookedDir_));
     }
 }
 
@@ -151,7 +174,7 @@ void WorkshopOverlay::SetOpen(bool open) {
 
     if (!EnsureWindow() || !EnsureSurface()) return;
 
-    slots_ = backend::workshop::LoadInstalledSlots(cookedDir_);
+    RefreshSlotsAndPending();
     selectedCategory_.clear();
     if (selectedIndex_ >= static_cast<int>(slots_.size())) selectedIndex_ = 0;
     if (selectedIndex_ < 0) selectedIndex_ = 0;
@@ -209,6 +232,10 @@ void WorkshopOverlay::Tick(const std::filesystem::path& cookedDir, bool gameRunn
     HandleTriggers(gameForeground, gameHwnd);
 
     if (!open_) return;
+
+    if (pendingRefreshAfterDownload_.exchange(false)) {
+        RefreshSlotsAndPending();
+    }
 
     // Auto-close cleanly only after Rocket League stays out of foreground for >250ms,
     // avoiding transient focus flickers while user clicks the non-activating overlay.
@@ -286,6 +313,72 @@ std::vector<int> WorkshopOverlay::FilteredSlotIndices() const {
     return visible;
 }
 
+std::vector<int> WorkshopOverlay::FilteredCatalogIndices() const {
+    if (!catalog_) return {};
+    const auto& allMaps = catalog_->All();
+    const std::string needle = LowerAscii(downloadFilter_);
+    std::vector<int> visible;
+    visible.reserve(allMaps.size());
+    for (int i = 0; i < static_cast<int>(allMaps.size()); ++i) {
+        const auto& m = allMaps[static_cast<std::size_t>(i)];
+        if (needle.empty() || needle == "all") {
+            visible.push_back(i);
+            continue;
+        }
+        if (LowerAscii(m.name).find(needle) != std::string::npos ||
+            LowerAscii(m.category).find(needle) != std::string::npos ||
+            LowerAscii(m.description).find(needle) != std::string::npos) {
+            visible.push_back(i);
+        }
+    }
+    return visible;
+}
+
+void WorkshopOverlay::StartDownload(const backend::WorkshopMap& map) {
+    if (!catalog_ || downloadBusy_.load()) return;
+    JoinDownloadThread();
+    {
+        std::scoped_lock lock(downloadMutex_);
+        downloadingMapId_ = map.id;
+        downloadingMapName_ = map.name;
+        downloadResultMessage_.clear();
+        downloadResultOk_ = true;
+    }
+    downloadBusy_.store(true);
+
+    auto* catalog = catalog_;
+    const std::string mapId = map.id;
+    const std::string mapName = map.name;
+    const std::string cookedUtf8 = backend::workshop::PathToUtf8(cookedDir_);
+    ui::LogInfo("Workshop", "Downloading " + mapName + " (#" + mapId + ") in-game.");
+
+    downloadThread_ = std::thread([this, catalog, mapId, mapName, cookedUtf8]() {
+        backend::PendingWorkshopInstall queued;
+        const bool ok = catalog->QueueDownload(mapId, cookedUtf8, "", &queued);
+        const std::string err = ok ? std::string{} : catalog->LastError();
+        {
+            std::scoped_lock lock(downloadMutex_);
+            downloadingMapId_.clear();
+            downloadingMapName_.clear();
+            downloadResultOk_ = ok;
+            if (ok) {
+                downloadResultMessage_ =
+                    "Queued " + mapName + " for " + queued.arenaLabel +
+                    " — auto-installs into Freeplay when Rocket League closes.";
+            } else {
+                downloadResultMessage_ = err.empty() ? ("Could not download " + mapName + ".") : err;
+            }
+        }
+        if (ok) {
+            ui::LogInfo("Workshop", "Queued " + mapName + " for " + queued.arenaLabel + " (pending RL exit).");
+        } else {
+            ui::LogWarning("Workshop", "In-game download failed for " + mapName + ": " + err);
+        }
+        pendingRefreshAfterDownload_.store(true);
+        downloadBusy_.store(false);
+    });
+}
+
 void WorkshopOverlay::HandleNavigation() {
     if (!open_) return;
 
@@ -329,6 +422,8 @@ void WorkshopOverlay::HandleNavigation() {
         return;
     }
 
+    if (activeTab_ != Tab::Play) return;
+
     const std::vector<int> visible = FilteredSlotIndices();
     if (visible.empty()) return;
 
@@ -351,9 +446,7 @@ void WorkshopOverlay::HandleNavigation() {
     }
 }
 
-void WorkshopOverlay::LaunchSelected() {
-    if (selectedIndex_ < 0 || selectedIndex_ >= static_cast<int>(slots_.size())) return;
-    const auto& slot = slots_[static_cast<std::size_t>(selectedIndex_)];
+void WorkshopOverlay::LaunchSlot(const backend::InstalledWorkshopSlot& slot) {
     if (!backend::workshop::FreeplaySupportedArena(slot.arenaFile)) {
         pollState_ = backend::WorkshopLaunchPollState::BridgeUnavailable;
         statusBanner_ = "This slot (" + slot.arenaLabel +
@@ -371,6 +464,11 @@ void WorkshopOverlay::LaunchSelected() {
     pollState_ = backend::WorkshopLaunchPollState::Pending;
     statusBanner_ = "Sending Freeplay launch for " + slot.mapName + "...";
     launchedAutoCloseAtMs_ = 0;
+}
+
+void WorkshopOverlay::LaunchSelected() {
+    if (selectedIndex_ < 0 || selectedIndex_ >= static_cast<int>(slots_.size())) return;
+    LaunchSlot(slots_[static_cast<std::size_t>(selectedIndex_)]);
 }
 
 platform::Texture WorkshopOverlay::ResolveThumbnail(const std::string& path) {
@@ -570,195 +668,468 @@ void WorkshopOverlay::Render() {
         ImGui::PopFont();
 
         ImGui::PushFont(fontRegular_, 13.0f);
-        ImGui::TextColored(theme::ToVec4(pal.textSecondary),
-                           "Switch between pre-installed Workshop maps and load directly into Freeplay.");
+        ImGui::TextColored(
+            theme::ToVec4(pal.textSecondary),
+            activeTab_ == Tab::Play
+                ? "Switch between pre-installed Workshop maps and load directly into Freeplay."
+                : "Download BakkesPlugins Workshop maps safely without closing Rocket League.");
         ImGui::PopFont();
 
-        // Category filter pills (focus-free single-click filtering)
-        std::vector<std::string> categories;
-        for (const auto& slot : slots_) {
-            if (!slot.category.empty() &&
-                std::none_of(categories.begin(), categories.end(), [&](const std::string& c) {
-                    return LowerAscii(c) == LowerAscii(slot.category);
-                })) {
-                categories.push_back(slot.category);
-            }
-        }
+        // Top mode tabs: Pre-installed vs Download maps
         {
-            ImGui::PushFont(fontRegular_, 12.5f);
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f * s);
-            auto drawPill = [&](const char* label, const std::string& catValue) {
-                const bool active = LowerAscii(selectedCategory_) == LowerAscii(catValue);
+            ImGui::PushFont(fontSemiBold_, 13.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * s);
+            auto drawTab = [&](const char* label, Tab tab) {
+                const bool active = (activeTab_ == tab);
                 ImGui::PushStyleColor(ImGuiCol_Button,
-                                      theme::ToVec4(active ? pal.accentSubtle : pal.surfaceRaised));
+                                      theme::ToVec4(active ? pal.accent : pal.surfaceRaised));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                                      theme::ToVec4(active ? pal.accentSubtle : pal.surfaceHover));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.surfaceActive));
+                                      theme::ToVec4(active ? pal.accentHover : pal.surfaceHover));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive,
+                                      theme::ToVec4(active ? pal.accentActive : pal.surfaceActive));
                 ImGui::PushStyleColor(ImGuiCol_Text,
-                                      theme::ToVec4(active ? pal.accent : pal.textSecondary));
-                const float pillW = ImGui::CalcTextSize(label).x + 20.0f * s;
-                if (ImGui::Button(label, ImVec2(pillW, 26.0f * s))) {
-                    selectedCategory_ = catValue;
-                    scrollToSelected_ = true;
+                                      theme::ToVec4(active ? pal.onAccent : pal.textSecondary));
+                const float tabW = ImGui::CalcTextSize(label).x + 26.0f * s;
+                if (ImGui::Button(label, ImVec2(tabW, 30.0f * s))) {
+                    activeTab_ = tab;
                 }
                 ImGui::PopStyleColor(4);
             };
-            drawPill("All", "");
-            for (const std::string& cat : categories) {
-                ImGui::SameLine();
-                drawPill(cat.c_str(), cat);
-            }
+            char playTab[64];
+            std::snprintf(playTab, sizeof(playTab), "Pre-installed (%zu)", slots_.size());
+            drawTab(playTab, Tab::Play);
             ImGui::SameLine();
-            char countBuf[40];
-            std::snprintf(countBuf, sizeof(countBuf), "%zu installed", slots_.size());
-            const float countW = ImGui::CalcTextSize(countBuf).x;
-            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),
-                                          static_cast<float>(width_) - pad - countW));
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(theme::ToVec4(pal.textTertiary), "%s", countBuf);
+            char dlTab[80];
+            if (!pendingInstalls_.empty()) {
+                std::snprintf(dlTab, sizeof(dlTab), "Download maps (%zu queued)", pendingInstalls_.size());
+            } else {
+                std::snprintf(dlTab, sizeof(dlTab), "Download maps");
+            }
+            drawTab(dlTab, Tab::Download);
             ImGui::PopStyleVar();
             ImGui::PopFont();
         }
 
-        const std::vector<int> visible = FilteredSlotIndices();
-        if (!visible.empty() && std::find(visible.begin(), visible.end(), selectedIndex_) == visible.end()) {
-            selectedIndex_ = visible.front();
-        }
+        if (activeTab_ == Tab::Play) {
+            // Category filter pills (focus-free single-click filtering)
+            std::vector<std::string> categories;
+            for (const auto& slot : slots_) {
+                if (!slot.category.empty() &&
+                    std::none_of(categories.begin(), categories.end(), [&](const std::string& c) {
+                        return LowerAscii(c) == LowerAscii(slot.category);
+                    })) {
+                    categories.push_back(slot.category);
+                }
+            }
+            {
+                ImGui::PushFont(fontRegular_, 12.5f);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f * s);
+                auto drawPill = [&](const char* label, const std::string& catValue) {
+                    const bool active = LowerAscii(selectedCategory_) == LowerAscii(catValue);
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                                          theme::ToVec4(active ? pal.accentSubtle : pal.surfaceRaised));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                                          theme::ToVec4(active ? pal.accentSubtle : pal.surfaceHover));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.surfaceActive));
+                    ImGui::PushStyleColor(ImGuiCol_Text,
+                                          theme::ToVec4(active ? pal.accent : pal.textSecondary));
+                    const float pillW = ImGui::CalcTextSize(label).x + 20.0f * s;
+                    if (ImGui::Button(label, ImVec2(pillW, 26.0f * s))) {
+                        selectedCategory_ = catValue;
+                        scrollToSelected_ = true;
+                    }
+                    ImGui::PopStyleColor(4);
+                };
+                drawPill("All", "");
+                for (const std::string& cat : categories) {
+                    ImGui::SameLine();
+                    drawPill(cat.c_str(), cat);
+                }
+                ImGui::SameLine();
+                char countBuf[40];
+                std::snprintf(countBuf, sizeof(countBuf), "%zu installed", slots_.size());
+                const float countW = ImGui::CalcTextSize(countBuf).x;
+                ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),
+                                              static_cast<float>(width_) - pad - countW));
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(theme::ToVec4(pal.textTertiary), "%s", countBuf);
+                ImGui::PopStyleVar();
+                ImGui::PopFont();
+            }
 
-        const float bannerReserve = statusBanner_.empty() ? 0.0f : 44.0f * s;
-        const float footerReserve = 52.0f * s;
-        const float listHeight = std::max(140.0f * s, ImGui::GetContentRegionAvail().y - bannerReserve - footerReserve);
+            const std::vector<int> visible = FilteredSlotIndices();
+            if (!visible.empty() && std::find(visible.begin(), visible.end(), selectedIndex_) == visible.end()) {
+                selectedIndex_ = visible.front();
+            }
 
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::ToVec4(pal.surfaceInset));
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 9.0f * s);
-        ImGui::BeginChild("##slotsList", ImVec2(-FLT_MIN, listHeight), ImGuiChildFlags_Borders);
-        if (slots_.empty()) {
-            ImGui::PushFont(fontSemiBold_, 15.0f);
-            ImGui::SetCursorPos(ImVec2(24.0f * s, 44.0f * s));
-            ImGui::TextUnformatted("No pre-installed Workshop maps yet");
+            const bool showPendingNote = !pendingInstalls_.empty();
+            const float bannerReserve = (statusBanner_.empty() ? 0.0f : 24.0f * s) +
+                                        (showPendingNote ? 22.0f * s : 0.0f);
+            const float footerReserve = 52.0f * s;
+            const float listHeight = std::max(130.0f * s, ImGui::GetContentRegionAvail().y - bannerReserve - footerReserve);
+
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::ToVec4(pal.surfaceInset));
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 9.0f * s);
+            ImGui::BeginChild("##slotsList", ImVec2(-FLT_MIN, listHeight), ImGuiChildFlags_Borders);
+            if (slots_.empty()) {
+                ImGui::PushFont(fontSemiBold_, 15.0f);
+                ImGui::SetCursorPos(ImVec2(24.0f * s, 44.0f * s));
+                ImGui::TextUnformatted("No pre-installed Workshop maps yet");
+                ImGui::PopFont();
+                ImGui::PushFont(fontRegular_, 13.0f);
+                ImGui::SetCursorPosX(24.0f * s);
+                ImGui::PushTextWrapPos(static_cast<float>(width_) - pad * 2.0f - 48.0f * s);
+                ImGui::TextColored(theme::ToVec4(pal.textSecondary),
+                                   "Switch to \"Download maps\" above to queue Workshop maps in-game, or "
+                                   "install maps in RocketSwap while Rocket League is closed.");
+                ImGui::PopTextWrapPos();
+                ImGui::PopFont();
+            } else {
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float rowH = 74.0f * s;
+                const float rowPad = 8.0f * s;
+                for (int slotIdx : visible) {
+                    const auto& slot = slots_[static_cast<std::size_t>(slotIdx)];
+                    const bool selected = (slotIdx == selectedIndex_);
+                    const bool freeplayOk = backend::workshop::FreeplaySupportedArena(slot.arenaFile);
+
+                    ImGui::PushID(slotIdx);
+                    const ImVec2 pos = ImGui::GetCursorScreenPos();
+                    const float availW = ImGui::GetContentRegionAvail().x;
+                    ImGui::InvisibleButton("##row", ImVec2(availW, rowH));
+                    if (selected && scrollToSelected_) {
+                        ImGui::SetScrollHereY(0.5f);
+                        scrollToSelected_ = false;
+                    }
+                    const bool hovered = ImGui::IsItemHovered();
+                    const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+                    if (clicked) {
+                        selectedIndex_ = slotIdx;
+                        LaunchSelected();
+                    }
+
+                    const ImRect r(pos, ImVec2(pos.x + availW, pos.y + rowH));
+                    const ImU32 bg = selected ? pal.accentSubtle
+                                              : (hovered ? pal.surfaceHover : pal.surface);
+                    const ImU32 border = selected ? pal.accentBorder : pal.borderSubtle;
+                    dl->AddRectFilled(r.Min, r.Max, bg, 8.0f * s);
+                    dl->AddRect(r.Min, r.Max, border, 8.0f * s, selected ? 1.5f : 1.0f,
+                                ImDrawFlags_RoundCornersAll);
+
+                    const float thumbW = 104.0f * s;
+                    const float thumbH = rowH - rowPad * 2.0f;
+                    const ImVec2 tMin(r.Min.x + rowPad, r.Min.y + rowPad);
+                    const ImVec2 tMax(tMin.x + thumbW, tMin.y + thumbH);
+                    const platform::Texture tex = ResolveThumbnail(slot.thumbnailPath);
+                    if (tex.id != 0) {
+                        dl->AddImageRounded(tex.id, tMin, tMax, ImVec2(0, 0), ImVec2(1, 1),
+                                            IM_COL32_WHITE, 6.0f * s);
+                    } else {
+                        dl->AddRectFilled(tMin, tMax, pal.surfaceRaised, 6.0f * s);
+                        dl->AddRect(tMin, tMax, pal.border, 6.0f * s);
+                    }
+
+                    const float textX = tMax.x + 12.0f * s;
+                    const std::string badge =
+                        !freeplayOk ? (slot.arenaLabel + " (No Freeplay)")
+                                    : (hovered ? ("Play  ·  " + slot.arenaLabel)
+                                               : ("Freeplay: " + slot.arenaLabel));
+                    ImGui::PushFont(fontSemiBold_, 14.5f);
+                    dl->AddText(ImVec2(textX, r.Min.y + 12.0f * s), pal.textPrimary, slot.mapName.c_str());
+                    ImGui::PopFont();
+
+                    ImGui::PushFont(fontRegular_, 12.0f);
+                    const std::string meta = (slot.author.empty() ? "Community map" : ("by " + slot.author)) +
+                                             (slot.category.empty() ? "" : ("  ·  " + slot.category));
+                    dl->AddText(ImVec2(textX, r.Min.y + 34.0f * s), pal.textSecondary, meta.c_str());
+
+                    const ImVec2 bSize = ImGui::CalcTextSize(badge.c_str());
+                    const ImVec2 bMin(r.Max.x - bSize.x - 28.0f * s, r.Min.y + (rowH - (bSize.y + 10.0f * s)) * 0.5f);
+                    const ImVec2 bMax(r.Max.x - 10.0f * s, bMin.y + bSize.y + 10.0f * s);
+                    dl->AddRectFilled(bMin, bMax, freeplayOk ? pal.successSubtle : pal.warningSubtle, 5.0f * s);
+                    dl->AddRect(bMin, bMax, freeplayOk ? pal.successBorder : pal.warningBorder, 5.0f * s);
+                    dl->AddText(ImVec2(bMin.x + 9.0f * s, bMin.y + 5.0f * s),
+                                freeplayOk ? pal.success : pal.warning, badge.c_str());
+                    ImGui::PopFont();
+
+                    ImGui::PopID();
+                }
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
+
+            if (!statusBanner_.empty()) {
+                ImGui::PushFont(fontRegular_, 12.5f);
+                ImU32 toneCol = pal.info;
+                if (pollState_ == backend::WorkshopLaunchPollState::Launched) toneCol = pal.success;
+                else if (pollState_ == backend::WorkshopLaunchPollState::BridgeUnavailable) toneCol = pal.warning;
+                ImGui::TextColored(theme::ToVec4(toneCol), "%s", statusBanner_.c_str());
+                ImGui::PopFont();
+            }
+            if (showPendingNote) {
+                ImGui::PushFont(fontRegular_, 12.0f);
+                ImGui::TextColored(theme::ToVec4(pal.accent),
+                                   "%zu downloaded map(s) queued — RocketSwap installs them automatically when Rocket League closes.",
+                                   pendingInstalls_.size());
+                ImGui::PopFont();
+            }
+
+            // Footer bar
+            ImGui::PushFont(fontRegular_, 12.0f);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(
+                theme::ToVec4(pal.textTertiary),
+                "Click: Play immediately   ·   D-Pad/Up/Down + A/Enter: Play   ·   Esc or B: Close");
             ImGui::PopFont();
-            ImGui::PushFont(fontRegular_, 13.0f);
-            ImGui::SetCursorPosX(24.0f * s);
-            ImGui::PushTextWrapPos(static_cast<float>(width_) - pad * 2.0f - 48.0f * s);
-            ImGui::TextColored(theme::ToVec4(pal.textSecondary),
-                               "Open the Workshop page in RocketSwap and install one or more maps into "
-                               "Rocket League's Labs arenas. Once installed, you can launch any of them here.");
-            ImGui::PopTextWrapPos();
+
+            const bool hasSelection =
+                selectedIndex_ >= 0 && selectedIndex_ < static_cast<int>(slots_.size());
+            const bool canLaunch = hasSelection && backend::workshop::FreeplaySupportedArena(
+                                                       slots_[static_cast<std::size_t>(selectedIndex_)].arenaFile);
+
+            ImGui::SameLine();
+            ImGui::PushFont(fontSemiBold_, 13.5f);
+            const float btnW = 168.0f * s;
+            ImGui::SetCursorPosX(static_cast<float>(width_) - pad - btnW);
+            ImGui::BeginDisabled(!canLaunch);
+            ImGui::PushStyleColor(ImGuiCol_Button, theme::ToVec4(pal.accent));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::ToVec4(pal.accentHover));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.accentActive));
+            ImGui::PushStyleColor(ImGuiCol_Text, theme::ToVec4(pal.onAccent));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * s);
+            if (ImGui::Button("Launch in Freeplay", ImVec2(btnW, 34.0f * s))) {
+                LaunchSelected();
+            }
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(4);
+            ImGui::EndDisabled();
             ImGui::PopFont();
         } else {
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            const float rowH = 74.0f * s;
-            const float rowPad = 8.0f * s;
-            for (int slotIdx : visible) {
-                const auto& slot = slots_[static_cast<std::size_t>(slotIdx)];
-                const bool selected = (slotIdx == selectedIndex_);
-                const bool freeplayOk = backend::workshop::FreeplaySupportedArena(slot.arenaFile);
+            // Download maps tab
+            const std::vector<int> filtered = FilteredCatalogIndices();
+            constexpr int kPageSize = 12;
+            const int totalPages = std::max(1, (static_cast<int>(filtered.size()) + kPageSize - 1) / kPageSize);
+            catalogPage_ = std::clamp(catalogPage_, 0, totalPages - 1);
 
-                ImGui::PushID(slotIdx);
-                const ImVec2 pos = ImGui::GetCursorScreenPos();
-                const float availW = ImGui::GetContentRegionAvail().x;
-                ImGui::InvisibleButton("##row", ImVec2(availW, rowH));
-                if (selected && scrollToSelected_) {
-                    ImGui::SetScrollHereY(0.5f);
-                    scrollToSelected_ = false;
-                }
-                const bool hovered = ImGui::IsItemHovered();
-                const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
-                if (clicked) {
-                    selectedIndex_ = slotIdx;
-                    LaunchSelected();
-                }
-
-                const ImRect r(pos, ImVec2(pos.x + availW, pos.y + rowH));
-                const ImU32 bg = selected ? pal.accentSubtle
-                                          : (hovered ? pal.surfaceHover : pal.surface);
-                const ImU32 border = selected ? pal.accentBorder : pal.borderSubtle;
-                dl->AddRectFilled(r.Min, r.Max, bg, 8.0f * s);
-                dl->AddRect(r.Min, r.Max, border, 8.0f * s, selected ? 1.5f : 1.0f,
-                            ImDrawFlags_RoundCornersAll);
-
-                const float thumbW = 104.0f * s;
-                const float thumbH = rowH - rowPad * 2.0f;
-                const ImVec2 tMin(r.Min.x + rowPad, r.Min.y + rowPad);
-                const ImVec2 tMax(tMin.x + thumbW, tMin.y + thumbH);
-                const platform::Texture tex = ResolveThumbnail(slot.thumbnailPath);
-                if (tex.id != 0) {
-                    dl->AddImageRounded(tex.id, tMin, tMax, ImVec2(0, 0), ImVec2(1, 1),
-                                        IM_COL32_WHITE, 6.0f * s);
-                } else {
-                    dl->AddRectFilled(tMin, tMax, pal.surfaceRaised, 6.0f * s);
-                    dl->AddRect(tMin, tMax, pal.border, 6.0f * s);
+            {
+                ImGui::PushFont(fontRegular_, 12.5f);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f * s);
+                static constexpr const char* kFilterLabels[] = {
+                    "All", "Rings", "Dribble", "Aerial", "Parkour", "Training", "Co-op"
+                };
+                for (int fi = 0; fi < static_cast<int>(std::size(kFilterLabels)); ++fi) {
+                    if (fi > 0) ImGui::SameLine();
+                    const char* lbl = kFilterLabels[fi];
+                    const bool active = (LowerAscii(downloadFilter_) == LowerAscii(lbl));
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                                          theme::ToVec4(active ? pal.accentSubtle : pal.surfaceRaised));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                                          theme::ToVec4(active ? pal.accentSubtle : pal.surfaceHover));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.surfaceActive));
+                    ImGui::PushStyleColor(ImGuiCol_Text,
+                                          theme::ToVec4(active ? pal.accent : pal.textSecondary));
+                    const float pw = ImGui::CalcTextSize(lbl).x + 18.0f * s;
+                    if (ImGui::Button(lbl, ImVec2(pw, 26.0f * s))) {
+                        downloadFilter_ = lbl;
+                        catalogPage_ = 0;
+                    }
+                    ImGui::PopStyleColor(4);
                 }
 
-                const float textX = tMax.x + 12.0f * s;
-                const std::string badge =
-                    !freeplayOk ? (slot.arenaLabel + " (No Freeplay)")
-                                : (hovered ? ("Play  ·  " + slot.arenaLabel)
-                                           : ("Freeplay: " + slot.arenaLabel));
-                ImGui::PushFont(fontSemiBold_, 14.5f);
-                dl->AddText(ImVec2(textX, r.Min.y + 12.0f * s), pal.textPrimary, slot.mapName.c_str());
+                // Pagination controls right-aligned on filter row
+                char pageBuf[32];
+                std::snprintf(pageBuf, sizeof(pageBuf), "%d / %d", catalogPage_ + 1, totalPages);
+                const float navBtnW = 28.0f * s;
+                const float pageTextW = ImGui::CalcTextSize(pageBuf).x + 12.0f * s;
+                const float navTotalW = navBtnW * 2.0f + pageTextW + 8.0f * s;
+                ImGui::SameLine();
+                ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),
+                                              static_cast<float>(width_) - pad - navTotalW));
+                ImGui::PushStyleColor(ImGuiCol_Button, theme::ToVec4(pal.surfaceRaised));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::ToVec4(pal.surfaceHover));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.surfaceActive));
+                ImGui::BeginDisabled(catalogPage_ <= 0);
+                if (ImGui::Button("<##dlPrev", ImVec2(navBtnW, 26.0f * s))) {
+                    --catalogPage_;
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine(0.0f, 4.0f * s);
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(theme::ToVec4(pal.textSecondary), "%s", pageBuf);
+                ImGui::SameLine(0.0f, 4.0f * s);
+                ImGui::BeginDisabled(catalogPage_ + 1 >= totalPages);
+                if (ImGui::Button(">##dlNext", ImVec2(navBtnW, 26.0f * s))) {
+                    ++catalogPage_;
+                }
+                ImGui::EndDisabled();
+                ImGui::PopStyleColor(3);
+                ImGui::PopStyleVar();
                 ImGui::PopFont();
-
-                ImGui::PushFont(fontRegular_, 12.0f);
-                const std::string meta = (slot.author.empty() ? "Community map" : ("by " + slot.author)) +
-                                         (slot.category.empty() ? "" : ("  ·  " + slot.category));
-                dl->AddText(ImVec2(textX, r.Min.y + 34.0f * s), pal.textSecondary, meta.c_str());
-
-                const ImVec2 bSize = ImGui::CalcTextSize(badge.c_str());
-                const ImVec2 bMin(r.Max.x - bSize.x - 28.0f * s, r.Min.y + (rowH - (bSize.y + 10.0f * s)) * 0.5f);
-                const ImVec2 bMax(r.Max.x - 10.0f * s, bMin.y + bSize.y + 10.0f * s);
-                dl->AddRectFilled(bMin, bMax, freeplayOk ? pal.successSubtle : pal.warningSubtle, 5.0f * s);
-                dl->AddRect(bMin, bMax, freeplayOk ? pal.successBorder : pal.warningBorder, 5.0f * s);
-                dl->AddText(ImVec2(bMin.x + 9.0f * s, bMin.y + 5.0f * s),
-                            freeplayOk ? pal.success : pal.warning, badge.c_str());
-                ImGui::PopFont();
-
-                ImGui::PopID();
             }
-        }
-        ImGui::EndChild();
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
 
-        if (!statusBanner_.empty()) {
-            ImGui::PushFont(fontRegular_, 12.5f);
-            ImU32 toneCol = pal.info;
-            if (pollState_ == backend::WorkshopLaunchPollState::Launched) toneCol = pal.success;
-            else if (pollState_ == backend::WorkshopLaunchPollState::BridgeUnavailable) toneCol = pal.warning;
-            ImGui::TextColored(theme::ToVec4(toneCol), "%s", statusBanner_.c_str());
+            std::string activeId;
+            std::string activeName;
+            std::string resultMsg;
+            bool resultOk = true;
+            {
+                std::scoped_lock lock(downloadMutex_);
+                activeId = downloadingMapId_;
+                activeName = downloadingMapName_;
+                resultMsg = downloadResultMessage_;
+                resultOk = downloadResultOk_;
+            }
+            const bool busy = downloadBusy_.load();
+            const std::string opStatus = (busy && catalog_) ? catalog_->OperationStatus() : std::string{};
+            const std::string dlBanner = busy
+                ? ("Downloading " + activeName + ": " + (opStatus.empty() ? "Connecting to BakkesPlugins..." : opStatus))
+                : resultMsg;
+
+            const float bannerReserve = (dlBanner.empty() ? 0.0f : 24.0f * s) +
+                                        (pendingInstalls_.empty() ? 0.0f : 22.0f * s);
+            const float footerReserve = 32.0f * s;
+            const float listHeight = std::max(130.0f * s, ImGui::GetContentRegionAvail().y - bannerReserve - footerReserve);
+
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::ToVec4(pal.surfaceInset));
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 9.0f * s);
+            ImGui::BeginChild("##catalogDownloadList", ImVec2(-FLT_MIN, listHeight), ImGuiChildFlags_Borders);
+            if (!catalog_ || filtered.empty()) {
+                ImGui::PushFont(fontRegular_, 13.0f);
+                ImGui::SetCursorPos(ImVec2(24.0f * s, 44.0f * s));
+                ImGui::TextColored(theme::ToVec4(pal.textSecondary),
+                                   !catalog_ ? "Workshop catalog is still loading..."
+                                             : "No Workshop maps matched that filter.");
+                ImGui::PopFont();
+            } else {
+                const auto& allMaps = catalog_->All();
+                const int startIdx = catalogPage_ * kPageSize;
+                const int endIdx = std::min(static_cast<int>(filtered.size()), startIdx + kPageSize);
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float rowH = 74.0f * s;
+                const float rowPad = 8.0f * s;
+
+                for (int fi = startIdx; fi < endIdx; ++fi) {
+                    const int mapIdx = filtered[static_cast<std::size_t>(fi)];
+                    const auto& map = allMaps[static_cast<std::size_t>(mapIdx)];
+
+                    const auto installedIt = std::find_if(slots_.begin(), slots_.end(), [&](const auto& slot) {
+                        return slot.mapId == map.id;
+                    });
+                    const auto pendingIt = std::find_if(pendingInstalls_.begin(), pendingInstalls_.end(), [&](const auto& p) {
+                        return p.mapId == map.id;
+                    });
+                    const bool isInstalled = (installedIt != slots_.end());
+                    const bool isPending = (pendingIt != pendingInstalls_.end());
+                    const bool isThisDownloading = busy && activeId == map.id;
+
+                    ImGui::PushID(mapIdx);
+                    const ImVec2 pos = ImGui::GetCursorScreenPos();
+                    const float availW = ImGui::GetContentRegionAvail().x;
+                    const ImRect r(pos, ImVec2(pos.x + availW, pos.y + rowH));
+                    dl->AddRectFilled(r.Min, r.Max, pal.surface, 8.0f * s);
+                    dl->AddRect(r.Min, r.Max, pal.borderSubtle, 8.0f * s);
+
+                    const float thumbW = 104.0f * s;
+                    const float thumbH = rowH - rowPad * 2.0f;
+                    const ImVec2 tMin(r.Min.x + rowPad, r.Min.y + rowPad);
+                    const ImVec2 tMax(tMin.x + thumbW, tMin.y + thumbH);
+                    const platform::Texture tex = ResolveThumbnail(map.thumbnailPath);
+                    if (tex.id != 0) {
+                        dl->AddImageRounded(tex.id, tMin, tMax, ImVec2(0, 0), ImVec2(1, 1),
+                                            IM_COL32_WHITE, 6.0f * s);
+                    } else {
+                        dl->AddRectFilled(tMin, tMax, pal.surfaceRaised, 6.0f * s);
+                        dl->AddRect(tMin, tMax, pal.border, 6.0f * s);
+                    }
+
+                    const float btnW = 148.0f * s;
+                    const float btnH = 30.0f * s;
+                    const float textMaxX = r.Max.x - btnW - 22.0f * s;
+                    const float textX = tMax.x + 12.0f * s;
+
+                    dl->PushClipRect(ImVec2(textX, r.Min.y), ImVec2(textMaxX, r.Max.y), true);
+                    ImGui::PushFont(fontSemiBold_, 14.5f);
+                    dl->AddText(ImVec2(textX, r.Min.y + 13.0f * s), pal.textPrimary, map.name.c_str());
+                    ImGui::PopFont();
+                    ImGui::PushFont(fontRegular_, 12.0f);
+                    const std::string meta =
+                        (map.author.empty() ? "Community" : ("by " + map.author)) + "  ·  #" + map.id;
+                    dl->AddText(ImVec2(textX, r.Min.y + 35.0f * s), pal.textSecondary, meta.c_str());
+                    ImGui::PopFont();
+                    dl->PopClipRect();
+
+                    ImGui::SetCursorScreenPos(
+                        ImVec2(r.Max.x - btnW - 10.0f * s, r.Min.y + (rowH - btnH) * 0.5f));
+                    ImGui::PushFont(fontSemiBold_, 12.5f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f * s);
+                    if (isInstalled) {
+                        const std::string lbl = "Play · " + installedIt->arenaLabel;
+                        ImGui::PushStyleColor(ImGuiCol_Button, theme::ToVec4(pal.successSubtle));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::ToVec4(pal.surfaceHover));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.surfaceActive));
+                        ImGui::PushStyleColor(ImGuiCol_Text, theme::ToVec4(pal.success));
+                        if (ImGui::Button(lbl.c_str(), ImVec2(btnW, btnH))) {
+                            LaunchSlot(*installedIt);
+                            activeTab_ = Tab::Play;
+                        }
+                        ImGui::PopStyleColor(4);
+                    } else if (isPending) {
+                        const std::string lbl = "Queued (" + pendingIt->arenaLabel + ")";
+                        ImGui::BeginDisabled(true);
+                        ImGui::PushStyleColor(ImGuiCol_Button, theme::ToVec4(pal.accentSubtle));
+                        ImGui::PushStyleColor(ImGuiCol_Text, theme::ToVec4(pal.accent));
+                        ImGui::Button(lbl.c_str(), ImVec2(btnW, btnH));
+                        ImGui::PopStyleColor(2);
+                        ImGui::EndDisabled();
+                    } else {
+                        const char* lbl = isThisDownloading ? "Downloading..." : "Download";
+                        ImGui::BeginDisabled(busy);
+                        ImGui::PushStyleColor(ImGuiCol_Button, theme::ToVec4(pal.accent));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::ToVec4(pal.accentHover));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.accentActive));
+                        ImGui::PushStyleColor(ImGuiCol_Text, theme::ToVec4(pal.onAccent));
+                        if (ImGui::Button(lbl, ImVec2(btnW, btnH))) {
+                            StartDownload(map);
+                        }
+                        ImGui::PopStyleColor(4);
+                        ImGui::EndDisabled();
+                    }
+                    ImGui::PopStyleVar();
+                    ImGui::PopFont();
+
+                    ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + rowH));
+                    ImGui::Dummy(ImVec2(availW, 0.0f));
+                    ImGui::PopID();
+                }
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
+
+            if (!dlBanner.empty()) {
+                ImGui::PushFont(fontRegular_, 12.5f);
+                const ImU32 col = busy ? pal.info : (resultOk ? pal.success : pal.warning);
+                ImGui::TextColored(theme::ToVec4(col), "%s", dlBanner.c_str());
+                ImGui::PopFont();
+            }
+            if (!pendingInstalls_.empty()) {
+                ImGui::PushFont(fontRegular_, 12.0f);
+                std::string queuedNames;
+                for (std::size_t qi = 0; qi < pendingInstalls_.size(); ++qi) {
+                    if (qi > 0) queuedNames += ", ";
+                    queuedNames += pendingInstalls_[qi].mapName + " (" + pendingInstalls_[qi].arenaLabel + ")";
+                }
+                ImGui::TextColored(
+                    theme::ToVec4(pal.accent),
+                    "Queued for next RL exit: %s", queuedNames.c_str());
+                ImGui::PopFont();
+            }
+            ImGui::PushFont(fontRegular_, 12.0f);
+            ImGui::TextColored(
+                theme::ToVec4(pal.textTertiary),
+                "Downloads unpack to staging safely while Rocket League runs, then install automatically on exit.");
             ImGui::PopFont();
         }
-
-        // Footer bar
-        ImGui::PushFont(fontRegular_, 12.0f);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(
-            theme::ToVec4(pal.textTertiary),
-            "Click: Play immediately   ·   D-Pad/Up/Down + A/Enter: Play   ·   Esc or B: Close");
-        ImGui::PopFont();
-
-        const bool hasSelection =
-            selectedIndex_ >= 0 && selectedIndex_ < static_cast<int>(slots_.size());
-        const bool canLaunch = hasSelection && backend::workshop::FreeplaySupportedArena(
-                                                   slots_[static_cast<std::size_t>(selectedIndex_)].arenaFile);
-
-        ImGui::SameLine();
-        ImGui::PushFont(fontSemiBold_, 13.5f);
-        const float btnW = 168.0f * s;
-        ImGui::SetCursorPosX(static_cast<float>(width_) - pad - btnW);
-        ImGui::BeginDisabled(!canLaunch);
-        ImGui::PushStyleColor(ImGuiCol_Button, theme::ToVec4(pal.accent));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::ToVec4(pal.accentHover));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.accentActive));
-        ImGui::PushStyleColor(ImGuiCol_Text, theme::ToVec4(pal.onAccent));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * s);
-        if (ImGui::Button("Launch in Freeplay", ImVec2(btnW, 34.0f * s))) {
-            LaunchSelected();
-        }
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor(4);
-        ImGui::EndDisabled();
-        ImGui::PopFont();
     }
     ImGui::End();
     ImGui::PopStyleColor(7);

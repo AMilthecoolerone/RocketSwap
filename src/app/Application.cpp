@@ -11,6 +11,7 @@
 #include "backend/GameClose.h"
 #include "backend/LaunchPreparation.h"
 #include "backend/MatchMap.h"
+#include "backend/WorkshopSlots.h"
 #include "app/SpecialTitles.h"
 #include "backend/RLBotService.h"
 #include "update/GameKeys.h"
@@ -273,6 +274,24 @@ bool RunColorPatcherRestore(const std::filesystem::path& patcher,
     return false;
 }
 
+void CommitPendingWorkshopsIfReady(const backend::ServiceHub& hub) {
+    if (!hub.workshop || !hub.game) return;
+    hub.game->Refresh();
+    const backend::GameStatus game = hub.game->Status();
+    if (game.running || game.installPath.empty()) return;
+    const std::string cooked = backend::workshop::PathToUtf8(
+        backend::workshop::PathFromUtf8(game.installPath) / L"TAGame" / L"CookedPCConsole");
+    int pendingCommitted = 0;
+    const bool pendingOk = hub.workshop->InstallPending(cooked, &pendingCommitted);
+    if (pendingCommitted > 0) {
+        ui::LogInfo("Workshop", "Installed " + std::to_string(pendingCommitted) +
+                                    " queued Workshop map(s) into Freeplay.");
+    }
+    if (!pendingOk && !hub.workshop->LastError().empty()) {
+        ui::LogWarning("Workshop", hub.workshop->LastError());
+    }
+}
+
 // Reverts every persistent Rocket League file modification RocketSwap applies so
 // they are active only while the app is open — matching the title proxy, which
 // stops on close. Force-arena visuals, arena team colours and car colours all
@@ -476,6 +495,7 @@ bool Application::Initialize() {
         if (!restored.first) ui::LogError("Session cleanup", restored.second);
     }
     RevertRocketSwapGameMods(backend_->hub(), std::filesystem::path(assetsDir_));
+    CommitPendingWorkshopsIfReady(backend_->hub());
     ui::LogInfo("Application", "RocketSwap started and backend services are ready.");
     const std::string previousExit = backend_->hub().game->Status().running ? "" : RocketLeagueExitDiagnostic(true);
     if (!previousExit.empty() && previousExit.find("exited normally") == std::string::npos)
@@ -492,6 +512,7 @@ bool Application::Initialize() {
     // closing RocketSwap never waits for the network; launch checks them again.
     std::thread([assets = std::filesystem::path(assetsDir_)] { update::EnsureGameKeys(assets); }).detach();
     SpecialTitles::Instance().Start();
+    WorkshopOverlay::Instance().SetCatalog(backend_->hub().workshop);
 
     window_.onCloseRequested = [this]() {
         if (backend_) {
@@ -674,6 +695,7 @@ void Application::MonitorGameEvents() {
             // RocketSwap is still open, so keep the selected team-color package
             // active for another launch. It is restored during application shutdown.
             RevertRocketSwapGameMods(hub, assets, /*restoreArenaColors=*/false);
+            CommitPendingWorkshopsIfReady(hub);
             out.introOk = hub.launch->RestoreIntroBranding();
             if (!out.introOk) out.introError = hub.launch->LastError();
             hub.launch->RestoreMenuAdvertisement();
@@ -851,6 +873,7 @@ void Application::Shutdown() {
         std::string rlbotErr;
         backend::RLBotRunner::Instance().StopMatch(rlbotErr);
     }
+    WorkshopOverlay::Instance().SetCatalog(nullptr);
     WorkshopOverlay::Instance().Shutdown();
     GameFpsOverlay::Instance().Shutdown();
     SavePreferences(state_.preferences);

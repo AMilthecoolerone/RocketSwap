@@ -179,7 +179,54 @@ int main() {
            rs::backend::WorkshopLaunchPollState::Launched);
     assert(statusMsg.find("Neon Rings") != std::string::npos);
 
+    // 6. Pending download queue persistence, PickNextAvailableArena, and missing-stage pruning
+    const fs::path stage1 = stateRoot / "staged" / "map300";
+    const fs::path stage2 = stateRoot / "staged" / "map301";
+    WriteFileBytes(stage1 / "rings.upk", "RINGS_STAGED_BYTES");
+    WriteFileBytes(stage2 / "dribble.udk", "DRIBBLE_STAGED_BYTES");
+
+    rs::backend::PendingWorkshopInstall badPending;
+    badPending.arenaFile = "Labs_Underpass_P.upk";
+    badPending.mapId = "../bad";
+    badPending.stageDir = ws::PathToUtf8(stage1);
+    badPending.stagedMapFile = "rings.upk";
+    assert(!ws::SavePendingInstall(cooked, badPending, error, stateRoot));
+
+    rs::backend::PendingWorkshopInstall p1;
+    p1.arenaFile = "Labs_Underpass_P.upk";
+    p1.mapId = "300";
+    p1.mapName = "Lava Rings";
+    p1.stageDir = ws::PathToUtf8(stage1);
+    p1.stagedMapFile = "rings.upk";
+    p1.dependencies = {"SharedTex.upk"};
+    assert(ws::SavePendingInstall(cooked, p1, error, stateRoot));
+
+    rs::backend::PendingWorkshopInstall p2;
+    p2.arenaFile = "Labs_Utopia_P.upk";
+    p2.mapId = "301";
+    p2.mapName = "Aim Training";
+    p2.stageDir = ws::PathToUtf8(stage2);
+    p2.stagedMapFile = "dribble.udk";
+    assert(ws::SavePendingInstall(cooked, p2, error, stateRoot));
+
+    auto loadedPending = ws::LoadPendingInstalls(cooked, stateRoot);
+    assert(loadedPending.size() == 2);
+
+    // Next available arena excludes both installed slots and pending installs.
+    std::vector<rs::backend::InstalledWorkshopSlot> oneInstalled{s1};
+    std::vector<rs::backend::PendingWorkshopInstall> onePending{p2};
+    assert(ws::PickNextAvailableArena(arenas, oneInstalled, onePending) == "Labs_Cosmic_P.upk");
+
+    // Deleting staged map file prunes stale entry cleanly on load.
+    fs::remove(stage1 / "rings.upk", ec);
+    loadedPending = ws::LoadPendingInstalls(cooked, stateRoot);
+    assert(loadedPending.size() == 1 && loadedPending[0].mapId == "301");
+
+    assert(ws::RemovePendingInstall(cooked, "301", error, stateRoot));
+    loadedPending = ws::LoadPendingInstalls(cooked, stateRoot);
+    assert(loadedPending.empty());
+
     fs::remove_all(root, ec);
-    std::cout << "Workshop menu slot, overlay settings, and Freeplay launch contracts passed.\n";
+    std::cout << "Workshop menu slot, pending queue, overlay settings, and Freeplay launch contracts passed.\n";
     return 0;
 }

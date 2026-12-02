@@ -41,6 +41,12 @@ std::string PickPreferredArena(const std::vector<std::string>& arenas,
                                const std::vector<InstalledWorkshopSlot>& slots,
                                const std::string& current);
 
+// Chooses the next arena not occupied by either |slots| or |pending| installs.
+std::string PickNextAvailableArena(const std::vector<std::string>& arenas,
+                                   const std::vector<InstalledWorkshopSlot>& slots,
+                                   const std::vector<PendingWorkshopInstall>& pending,
+                                   const std::string& preferredArena = {});
+
 // Loads persisted pre-installed slots, validating against |cooked| when non-empty.
 // Stale slots (missing live package, restored to backup, or SHA-256 mismatch) are pruned cleanly.
 std::vector<InstalledWorkshopSlot> LoadInstalledSlots(
@@ -60,6 +66,25 @@ bool RemoveInstalledSlot(const std::filesystem::path& cooked,
                          std::vector<std::string>& unusedDependencies,
                          std::string& error,
                          const std::filesystem::path& stateRoot = {});
+
+// Loads queued Workshop installs (%LOCALAPPDATA%\RocketSwapRS\Workshop\pending-installs.json),
+// pruning entries whose staged map package no longer exists on disk.
+std::vector<PendingWorkshopInstall> LoadPendingInstalls(
+    const std::filesystem::path& cooked,
+    const std::filesystem::path& stateRoot = {});
+
+// Inserts or updates |item| in pending-installs.json atomically (replacing any entry for the same
+// mapId or arenaFile).
+bool SavePendingInstall(const std::filesystem::path& cooked,
+                        const PendingWorkshopInstall& item,
+                        std::string& error,
+                        const std::filesystem::path& stateRoot = {});
+
+// Removes queued entries matching |mapIdOrArena| from pending-installs.json atomically.
+bool RemovePendingInstall(const std::filesystem::path& cooked,
+                          const std::string& mapIdOrArena,
+                          std::string& error,
+                          const std::filesystem::path& stateRoot = {});
 
 // Loads and saves the hotkey/overlay preferences (%LOCALAPPDATA%\RocketSwapRS\Profiles\workshop-overlay.json).
 WorkshopOverlaySettings LoadWorkshopOverlaySettings(const std::filesystem::path& profilesRoot = {});
