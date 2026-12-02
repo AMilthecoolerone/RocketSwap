@@ -100,6 +100,7 @@ Get it at **[rocketswap.dev](https://rocketswap.dev/)**.
     <td width="50%" valign="top">
       <b>🎮 Gameplay Tools</b><br><br>
       ✅ <b>Workshop Maps</b> — browse, download &amp; load<br>
+      ✅ <b>In-Game Workshop Menu</b> — switch pre-installed maps &amp; launch Freeplay (`F9` / `LB + RB + Back`)<br>
       ✅ <b>Instant Suite</b> — post-match actions<br>
       ✅ <b>Custom Quick Chats</b> — keyboard &amp; controller binds<br>
       ✅ <b>Custom Sounds</b> — goal, crossbar &amp; flip reset MP3s<br>
