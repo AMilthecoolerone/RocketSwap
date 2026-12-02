@@ -36,6 +36,7 @@
 #include "backend/SaveProfiles.h"
 #include "backend/TrackerRuntime.h"
 #include "backend/WorkshopNative.h"
+#include "backend/WorkshopSlots.h"
 
 #include <algorithm>
 #include <atomic>
@@ -2072,24 +2073,83 @@ public:
         }
     }
 
+    void SyncInstalled(const std::string& cooked) override {
+        const auto slots = workshop::LoadInstalledSlots(Wide(cooked));
+        for (WorkshopMap& map : maps_) {
+            map.installed = std::any_of(slots.begin(), slots.end(), [&](const InstalledWorkshopSlot& s) {
+                return s.mapId == map.id;
+            });
+        }
+    }
+    std::vector<InstalledWorkshopSlot> InstalledSlots(const std::string& cooked) override {
+        auto slots = workshop::LoadInstalledSlots(Wide(cooked));
+        for (WorkshopMap& map : maps_) {
+            map.installed = std::any_of(slots.begin(), slots.end(), [&](const InstalledWorkshopSlot& s) {
+                return s.mapId == map.id;
+            });
+        }
+        return slots;
+    }
     std::vector<std::string> Arenas(const std::string& cooked) override {
         return workshop::DiscoverArenas(Wide(cooked), lastError_);
     }
     bool Install(const std::string& mapId, const std::string& cooked, const std::string& arena) override {
         { std::scoped_lock lock(statusMutex_); operationStatus_="Checking map page..."; }
         bool ok=false;
+        workshop::InstalledMapReceipt receipt;
         try {
-            ok=workshop::InstallMap(mapId,Wide(cooked),arena,lastError_,[this](const std::string& status){std::scoped_lock lock(statusMutex_);operationStatus_=status;});
+            ok=workshop::InstallMap(mapId,Wide(cooked),arena,lastError_,[this](const std::string& status){std::scoped_lock lock(statusMutex_);operationStatus_=status;}, {}, &receipt);
         } catch (const std::exception& ex) {
             lastError_=std::string("Workshop installation stopped safely: ")+ex.what();
         } catch (...) {
             lastError_="Workshop installation stopped safely because the downloader failed unexpectedly.";
         }
+        if (ok) {
+            InstalledWorkshopSlot slot;
+            slot.arenaFile = arena;
+            slot.arenaLabel = workshop::ArenaDisplayLabel(arena);
+            slot.mapId = mapId;
+            for (const WorkshopMap& map : maps_) {
+                if (map.id == mapId) {
+                    slot.mapName = map.name;
+                    slot.author = map.author;
+                    slot.category = map.category;
+                    slot.thumbnailPath = map.thumbnailPath;
+                    break;
+                }
+            }
+            if (slot.mapName.empty()) slot.mapName = "Map #" + mapId;
+            slot.installedSha256 = std::move(receipt.installedSha256);
+            slot.dependencies = std::move(receipt.addedDependencies);
+            std::string slotError;
+            if (!workshop::SaveInstalledSlot(Wide(cooked), slot, slotError) && !slotError.empty()) {
+                rs::ui::LogWarning("Workshop", slotError);
+            }
+            SyncInstalled(cooked);
+        }
         { std::scoped_lock lock(statusMutex_); operationStatus_.clear(); }
         return ok;
     }
     bool Restore(const std::string& cooked, const std::string& arena) override {
-        return workshop::RestoreArena(Wide(cooked), arena, lastError_);
+        if (!workshop::RestoreArena(Wide(cooked), arena, lastError_)) return false;
+        std::vector<std::string> unusedDeps;
+        std::string slotError;
+        if (workshop::RemoveInstalledSlot(Wide(cooked), arena, unusedDeps, slotError)) {
+            workshop::RemoveUnusedDependencies(Wide(cooked), unusedDeps);
+        }
+        SyncInstalled(cooked);
+        return true;
+    }
+    bool RestoreAll(const std::string& cooked) override {
+        const auto slots = workshop::LoadInstalledSlots(Wide(cooked));
+        if (slots.empty()) {
+            lastError_ = "No pre-installed Workshop slots were found to restore.";
+            return false;
+        }
+        for (const InstalledWorkshopSlot& slot : slots) {
+            if (!Restore(cooked, slot.arenaFile)) return false;
+        }
+        return true;
     }
     bool RestoreArenaVisuals(const std::string& cooked) override {
         { std::scoped_lock lock(statusMutex_); operationStatus_="Restoring original arenas..."; }

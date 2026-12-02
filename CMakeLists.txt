@@ -483,3 +483,15 @@ target_link_libraries(RocketSwapRLBotContracts PRIVATE bcrypt winhttp ws2_32)
 if(MSVC)
     target_compile_options(RocketSwapRLBotContracts PRIVATE /W4 /permissive- /UNDEBUG /utf-8)
 endif()
+
+add_executable(RocketSwapWorkshopMenuContracts EXCLUDE_FROM_ALL
+    tools/workshop-menu-tests.cpp
+    src/backend/WorkshopSlots.cpp
+    src/update/UpdateSignature.cpp)
+target_include_directories(RocketSwapWorkshopMenuContracts PRIVATE src third_party/json/single_include)
+target_compile_definitions(RocketSwapWorkshopMenuContracts PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+if(MSVC)
+    target_compile_options(RocketSwapWorkshopMenuContracts PRIVATE /W4 /UNDEBUG /utf-8)
+endif()
+target_link_libraries(RocketSwapWorkshopMenuContracts PRIVATE bcrypt)
+set_target_properties(RocketSwapWorkshopMenuContracts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

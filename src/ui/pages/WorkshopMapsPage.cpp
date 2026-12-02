@@ -1,4 +1,5 @@
 #include "ui/pages/WorkshopMapsPage.h"
+#include "backend/WorkshopSlots.h"
 #include "ui/ConsoleLog.h"
 
 #include <algorithm>
@@ -96,6 +97,9 @@ void DrawThumbnail(ImDrawList* dl, const ImRect& box, const backend::WorkshopMap
 
 void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
     app::WorkshopState& s = context.state->workshop;
+    const backend::GameStatus& game = context.services.game->Status();
+    const std::string cooked =
+        game.installPath.empty() ? "" : game.installPath + "\\TAGame\\CookedPCConsole";
 
     // Network transfer, archive extraction and arena replacement can take
     // minutes. Complete them away from the render thread, then publish the
@@ -103,15 +107,26 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
     if (operation_ != Operation::None && operationTask_.valid() &&
         operationTask_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const auto result = operationTask_.get();
+        const bool hadRestoreAll = operation_ == Operation::RestoreAll;
         if (operation_ == Operation::Install) {
             if (result.first) {
                 context.services.workshop->SetInstalled(operationMapId_, true);
                 PushToast(ToastTone::Success, "Workshop map installed",
-                          ("Replaced " + operationArena_ + ". A backup was saved.").c_str());
+                          ("Saved in " + backend::workshop::ArenaDisplayLabel(operationArena_) +
+                           " (" + operationArena_ + "). Backup preserved.").c_str());
                 LogInfo("Workshop", "Installed " + operationMapName_ + " into " +
                                         operationArena_ + ".");
             } else {
                 PushToast(ToastTone::Error, "Installation failed", result.second.c_str());
+                LogError("Workshop", result.second);
+            }
+        } else if (hadRestoreAll) {
+            if (result.first) {
+                PushToast(ToastTone::Success, "All arenas restored",
+                          "All pre-installed Workshop slots were restored from backup.");
+                LogInfo("Workshop", "Restored all pre-installed Labs arenas.");
+            } else {
+                PushToast(ToastTone::Error, "Restore failed", result.second.c_str());
                 LogError("Workshop", result.second);
             }
         } else {
@@ -123,6 +138,12 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
                 PushToast(ToastTone::Error, "Restore failed", result.second.c_str());
                 LogError("Workshop", result.second);
             }
+        }
+        installedSlots_ = context.services.workshop->InstalledSlots(cooked);
+        if (operation_ == Operation::Install && result.first && !arenas_.empty()) {
+            s.replacementArena = backend::workshop::PickPreferredArena(
+                arenas_, installedSlots_, "");
+            manualArenaChosen_ = false;
         }
         operation_ = Operation::None;
         operationMapId_.clear();
@@ -137,9 +158,17 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
 
     ImRect area = PageContentRect(content, theme::M().pageWideMaxWidth);
     const float width = area.GetWidth();
-    const backend::GameStatus& game = context.services.game->Status();
-    const std::string cooked = game.installPath.empty() ? "" : game.installPath + "\\TAGame\\CookedPCConsole";
-    if (arenas_.empty() && !cooked.empty()) arenas_ = context.services.workshop->Arenas(cooked);
+    if (cooked != syncedCooked_) {
+        syncedCooked_ = cooked;
+        arenas_.clear();
+        if (!cooked.empty()) arenas_ = context.services.workshop->Arenas(cooked);
+        if (arenas_.empty()) arenas_.push_back("Labs_Underpass_P.upk");
+        installedSlots_ = context.services.workshop->InstalledSlots(cooked);
+        if (!manualArenaChosen_) {
+            s.replacementArena = backend::workshop::PickPreferredArena(
+                arenas_, installedSlots_, s.replacementArena);
+        }
+    }
     if (arenas_.empty()) arenas_.push_back("Labs_Underpass_P.upk");
 
     // --- header -----------------------------------------------------------
@@ -178,16 +207,117 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
         if (Dropdown("##mapSort", sortBox, SortOptions(), s.sortIndex, sortOptions)) {
             s.page = 0;
         }
-        int arenaIndex=0;for(size_t i=0;i<arenas_.size();++i)if(arenas_[i]==s.replacementArena)arenaIndex=static_cast<int>(i);
+        int arenaIndex = 0;
+        std::vector<std::string> arenaLabels;
+        arenaLabels.reserve(arenas_.size());
+        for (size_t i = 0; i < arenas_.size(); ++i) {
+            if (arenas_[i] == s.replacementArena) arenaIndex = static_cast<int>(i);
+            std::string entryLabel = backend::workshop::ArenaDisplayLabel(arenas_[i]);
+            std::string occupiedName;
+            for (const auto& slot : installedSlots_) {
+                if (slot.arenaFile == arenas_[i]) {
+                    occupiedName = slot.mapName;
+                    break;
+                }
+            }
+            if (!occupiedName.empty()) {
+                entryLabel += " · " + occupiedName;
+            } else if (!backend::workshop::FreeplaySupportedArena(arenas_[i])) {
+                entryLabel += " (Labs mode)";
+            }
+            arenaLabels.push_back(std::move(entryLabel));
+        }
         DropdownOptions categoryOptions; categoryOptions.leadingIcon=icons::Icon::Workshop;
         categoryOptions.disabled = busy;
-        if(Dropdown("##replacementArena",categoryBox,arenas_,arenaIndex,categoryOptions))s.replacementArena=arenas_[arenaIndex];
+        if (Dropdown("##replacementArena", categoryBox, arenaLabels, arenaIndex, categoryOptions)) {
+            s.replacementArena = arenas_[arenaIndex];
+            manualArenaChosen_ = true;
+        }
         SearchFieldOptions search;
         search.placeholder = "Search maps and authors";
         if (SearchField("##mapSearch", row, s.search, search)) {
             s.page = 0;
         }
-        SkipTop(area, m.xl);
+        SkipTop(area, m.md);
+    }
+
+    // --- pre-installed in-game slots strip --------------------------------
+    {
+        const backend::WorkshopOverlaySettings overlayCfg =
+            backend::workshop::LoadWorkshopOverlaySettings();
+        const float stripPad = m.md;
+        const int slotCount = static_cast<int>(installedSlots_.size());
+        const float headerRowH = std::round(28.0f * scale);
+        const float chipRowH = ButtonHeight(ButtonSize::Small);
+        const float stripH = slotCount > 0
+            ? (stripPad * 2.0f + headerRowH + m.xs + chipRowH)
+            : (stripPad * 2.0f + headerRowH);
+        const ImRect strip = TakeTop(area, stripH);
+        Surface(strip);
+        ImRect inner = Inset(strip, m.lg, stripPad);
+        const ImRect topLine = TakeTop(inner, headerRowH);
+        const std::string hotkeyText = overlayCfg.enabled
+            ? ("In-game switcher: " + backend::workshop::WorkshopHotkeyLabel(overlayCfg.toggleVk))
+            : "In-game switcher disabled (enable in Overlays)";
+        if (slotCount == 0) {
+            draw::TextIn(dl, type::Role::Secondary, topLine, c.textSecondary,
+                         "Install maps onto different Labs arenas below, then press the hotkey in-game to switch & launch.",
+                         draw::Align::Left);
+            draw::TextIn(dl, type::Role::Caption, topLine, c.accent, hotkeyText.c_str(),
+                         draw::Align::Right);
+        } else {
+            char titleBuf[96];
+            std::snprintf(titleBuf, sizeof(titleBuf),
+                          "Pre-installed in-game slots (%d)  ·  %s", slotCount, hotkeyText.c_str());
+            ButtonOptions restoreAllOpt;
+            restoreAllOpt.size = ButtonSize::Small;
+            restoreAllOpt.variant = ButtonVariant::Ghost;
+            restoreAllOpt.disabled = busy;
+            const float allW = ButtonWidth("Restore all", restoreAllOpt);
+            const ImRect allBtnRect(topLine.Max.x - allW, topLine.Min.y, topLine.Max.x, topLine.Max.y);
+            draw::TextIn(dl, type::Role::CardTitle,
+                         ImRect(topLine.Min.x, topLine.Min.y, allBtnRect.Min.x - m.md, topLine.Max.y),
+                         c.textPrimary, titleBuf, draw::Align::Left);
+            if (Button("##restoreAllSlots", allBtnRect, "Restore all", restoreAllOpt)) {
+                auto* workshop = context.services.workshop;
+                operation_ = Operation::RestoreAll;
+                LogInfo("Workshop", "Restoring all pre-installed Workshop arenas.");
+                operationTask_ = std::async(std::launch::async, [workshop, cooked] {
+                    const bool ok = workshop->RestoreAll(cooked);
+                    return std::make_pair(ok, ok ? std::string{} : workshop->LastError());
+                });
+            }
+            SkipTop(inner, m.xs);
+            const ImRect slotsRow = TakeTop(inner, chipRowH);
+            float cx = slotsRow.Min.x;
+            for (int si = 0; si < slotCount; ++si) {
+                const auto& slot = installedSlots_[si];
+                std::string chip = slot.arenaLabel + ": " + slot.mapName;
+                if (chip.size() > 34) chip = chip.substr(0, 31) + "...";
+                ButtonOptions chipBtn;
+                chipBtn.size = ButtonSize::Small;
+                chipBtn.variant = ButtonVariant::Secondary;
+                chipBtn.leadingIcon = icons::Icon::Close;
+                chipBtn.disabled = busy;
+                const float cw = std::min(ButtonWidth(chip.c_str(), chipBtn), slotsRow.GetWidth() * 0.48f);
+                if (cx + cw > slotsRow.Max.x) break;
+                char chipId[48];
+                std::snprintf(chipId, sizeof(chipId), "##slotRestore%d", si);
+                if (Button(chipId, ImRect(cx, slotsRow.Min.y, cx + cw, slotsRow.Max.y), chip.c_str(), chipBtn)) {
+                    auto* workshop = context.services.workshop;
+                    operation_ = Operation::Restore;
+                    operationArena_ = slot.arenaFile;
+                    const std::string arena = operationArena_;
+                    LogInfo("Workshop", "Restoring " + arena + ".");
+                    operationTask_ = std::async(std::launch::async, [workshop, cooked, arena] {
+                        const bool ok = workshop->Restore(cooked, arena);
+                        return std::make_pair(ok, ok ? std::string{} : workshop->LastError());
+                    });
+                }
+                cx += cw + m.sm;
+            }
+        }
+        SkipTop(area, m.lg);
     }
 
     // --- query ------------------------------------------------------------
@@ -315,10 +445,21 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
                 const ImRect bottom(inner.Min.x, inner.Max.y - ButtonHeight(ButtonSize::Small),
                                     inner.Max.x, inner.Max.y);
 
+                std::string slotBadge;
+                for (const auto& slot : installedSlots_) {
+                    if (slot.mapId == map.id) {
+                        slotBadge = slot.arenaLabel;
+                        break;
+                    }
+                }
                 char meta[96];
-                std::snprintf(meta, sizeof(meta), "Map #%s   \xC2\xB7   BakkesPlugins", map.id.c_str());
-                draw::TextIn(dl, type::Role::Caption, bottom, c.textTertiary, meta,
-                             draw::Align::Left);
+                if (!slotBadge.empty()) {
+                    std::snprintf(meta, sizeof(meta), "In %s", slotBadge.c_str());
+                } else {
+                    std::snprintf(meta, sizeof(meta), "Map #%s   \xC2\xB7   BakkesPlugins", map.id.c_str());
+                }
+                draw::TextIn(dl, type::Role::Caption, bottom,
+                             slotBadge.empty() ? c.textTertiary : c.accent, meta, draw::Align::Left);
 
                 ButtonOptions install;
                 install.size = ButtonSize::Small;

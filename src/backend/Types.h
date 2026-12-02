@@ -193,6 +193,42 @@ struct ArenaVisualOption {
 };
 
 // ---------------------------------------------------------------------------
+struct InstalledWorkshopSlot {
+    std::string arenaFile;
+    std::string arenaLabel;
+    std::string mapId;
+    std::string mapName;
+    std::string author;
+    std::string category;
+    std::string thumbnailPath;
+    std::string installedSha256;
+    std::vector<std::string> dependencies;
+    std::int64_t installedAt = 0;
+};
+
+struct WorkshopOverlaySettings {
+    bool enabled = true;
+    int toggleVk = 0x78;  // VK_F9
+    bool controllerChordEnabled = true;
+    float opacity = 0.96f;
+};
+
+enum class WorkshopLaunchPollState {
+    Idle,
+    Pending,
+    Launched,
+    BridgeUnavailable
+};
+
+struct WorkshopLaunchTicket {
+    std::string nonce;
+    std::string arenaFile;
+    std::string arenaStem;
+    std::string arenaLabel;
+    std::string mapName;
+    std::int64_t requestedAtMs = 0;
+};
+
 // Tracker
 // ---------------------------------------------------------------------------
 

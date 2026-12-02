@@ -95,9 +95,12 @@ public:
     virtual const std::vector<WorkshopMap>& All() const = 0;
     virtual void SetInstalled(const std::string& mapId, bool installed) = 0;
     virtual std::vector<std::string> Arenas(const std::string& cooked) = 0;
+    virtual std::vector<InstalledWorkshopSlot> InstalledSlots(const std::string&) { return {}; }
+    virtual void SyncInstalled(const std::string&) {}
     virtual bool Install(const std::string& mapId, const std::string& cooked,
                          const std::string& arena) = 0;
     virtual bool Restore(const std::string& cooked, const std::string& arena) = 0;
+    virtual bool RestoreAll(const std::string&) { return false; }
     virtual bool RestoreArenaVisuals(const std::string& cooked) = 0;
     virtual bool ArenaVisualActive(const std::string& cooked) const = 0;
     virtual std::vector<ArenaVisualOption> MenuBackgrounds(const std::string& cooked) = 0;

@@ -18,6 +18,7 @@
 #include "backend/Types.h"
 #include "backend/NativeAvatar.h"
 #include "backend/ControllerInput.h"
+#include "backend/WorkshopSlots.h"
 #include "ui/components/Button.h"
 #include "ui/components/Dropdown.h"
 #include "ui/components/PageHeader.h"
@@ -551,6 +552,168 @@ void DrawProfilePictures(const ImRect& content, PageContext& context) {
     EndScrollArea();
 }
 
+void OverlaysPage::DrawWorkshopMenuTab(const ImRect& area, PageContext& context) {
+    const theme::Metrics& m = theme::M();
+    const theme::Palette& c = theme::C();
+    const float uiScale = theme::Active().scale();
+
+    ImGui::SetCursorScreenPos(area.Min);
+    if (!BeginScrollArea("##workshopMenuScroll", area.GetSize())) {
+        EndScrollArea();
+        return;
+    }
+
+    ImRect column = PageColumn(area.GetWidth());
+    const ImVec2 origin = column.Min;
+    const float width = column.GetWidth();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    static bool loaded = false;
+    static backend::WorkshopOverlaySettings settings{};
+    static bool capturingHotkey = false;
+    static ULONGLONG captureAfter = 0;
+    if (!loaded) {
+        settings = backend::workshop::LoadWorkshopOverlaySettings();
+        loaded = true;
+    }
+
+    auto saveSettings = [&]() {
+        std::string error;
+        if (!backend::workshop::SaveWorkshopOverlaySettings(settings, error)) {
+            PushToast(ToastTone::Error, "Could not save overlay settings", error);
+        }
+    };
+
+    const float headingH = SectionHeadingHeight(
+        "In-game Workshop menu",
+        "Open a floating overlay over Rocket League (Borderless or Windowed) to switch between "
+        "pre-installed Workshop maps and launch them in Freeplay.",
+        width);
+    SectionHeading(TakeTop(column, headingH), "In-game Workshop menu",
+                   "Open a floating overlay over Rocket League (Borderless or Windowed) to switch "
+                   "between pre-installed Workshop maps and launch them in Freeplay.");
+    SkipTop(column, m.lg);
+
+    const float toggleW = ToggleSize().x;
+    const float buttonW = 190.0f * uiScale;
+    const float sliderW = 220.0f * uiScale;
+    const float h1 = ListRowHeight(
+        "Allows the Workshop switcher overlay to open over Rocket League.",
+        width - toggleW - m.xl * 2.0f);
+    const float h2 = ListRowHeight(
+        "Press this key while Rocket League is focused to toggle the in-game map menu.",
+        width - buttonW - m.xl * 2.0f);
+    const float h3 = ListRowHeight(
+        "Also toggle the menu from a connected controller with LB + RB + Back.",
+        width - toggleW - m.xl * 2.0f);
+    const float h4 = ListRowHeight(
+        "Background opacity of the floating Workshop card.",
+        width - sliderW - m.xl * 2.0f);
+    const float cardH = m.lg * 2.0f + h1 + h2 + h3 + h4 + 3.0f;
+
+    const ImRect card = TakeTop(column, cardH);
+    Surface(card);
+    ImRect inner = Inset(card, m.xl, m.lg);
+
+    {
+        ImRect ctrl = ListRow(TakeTop(inner, h1), "Enable in-game Workshop menu",
+                              "Allows the Workshop switcher overlay to open over Rocket League.",
+                              toggleW);
+        if (Toggle("##wsOverlayEnabled", ctrl, settings.enabled)) {
+            saveSettings();
+        }
+    }
+    RowDivider(TakeTop(inner, 1.0f));
+    {
+        const ImRect row = TakeTop(inner, h2);
+        const ImRect ctrl = ListRow(
+            row, "Overlay hotkey",
+            "Press this key while Rocket League is focused to toggle the in-game map menu.",
+            buttonW, !settings.enabled, ButtonHeight(ButtonSize::Small));
+        const std::string keyName = capturingHotkey
+                                        ? "Press a key..."
+                                        : backend::workshop::WorkshopHotkeyLabel(settings.toggleVk);
+        ButtonOptions btnOpt;
+        btnOpt.variant = capturingHotkey ? ButtonVariant::Primary : ButtonVariant::Secondary;
+        btnOpt.size = ButtonSize::Small;
+        btnOpt.disabled = !settings.enabled;
+        if (Button("##wsOverlayHotkey", ctrl, keyName.c_str(), btnOpt)) {
+            capturingHotkey = !capturingHotkey;
+            captureAfter = GetTickCount64() + 220;
+        }
+        if (capturingHotkey && GetTickCount64() >= captureAfter) {
+            if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) {
+                capturingHotkey = false;
+            } else {
+                for (int vk = 0x08; vk <= 0xFE; ++vk) {
+                    if (vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON ||
+                        vk == VK_ESCAPE || vk == VK_SHIFT || vk == VK_LSHIFT ||
+                        vk == VK_RSHIFT || vk == VK_CONTROL || vk == VK_LCONTROL ||
+                        vk == VK_RCONTROL || vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU ||
+                        vk == VK_LWIN || vk == VK_RWIN) {
+                        continue;
+                    }
+                    if (GetAsyncKeyState(vk) & 0x8000) {
+                        settings.toggleVk = vk;
+                        capturingHotkey = false;
+                        saveSettings();
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    RowDivider(TakeTop(inner, 1.0f));
+    {
+        ImRect ctrl = ListRow(
+            TakeTop(inner, h3), "Controller chord (LB + RB + Back)",
+            "Also toggle the menu from a connected controller with LB + RB + Back.", toggleW,
+            !settings.enabled);
+        if (Toggle("##wsOverlayChord", ctrl, settings.controllerChordEnabled,
+                   {.disabled = !settings.enabled})) {
+            saveSettings();
+        }
+    }
+    RowDivider(TakeTop(inner, 1.0f));
+    {
+        ImRect ctrl = ListRow(TakeTop(inner, h4), "Overlay opacity",
+                              "Background opacity of the floating Workshop card.", sliderW,
+                              !settings.enabled, SliderHeight());
+        SliderOptions sliderOpt;
+        sliderOpt.min = 0.70f;
+        sliderOpt.max = 1.00f;
+        sliderOpt.step = 0.01f;
+        sliderOpt.displayScale = 100.0f;
+        sliderOpt.disabled = !settings.enabled;
+        if (Slider("##wsOverlayOpacity", ctrl, settings.opacity, sliderOpt)) {
+            saveSettings();
+        }
+    }
+
+    SkipTop(column, m.lg);
+    std::filesystem::path cooked;
+    if (context.services.game) {
+        const auto status = context.services.game->Status();
+        if (!status.installPath.empty()) {
+            cooked = std::filesystem::u8path(status.installPath) / L"TAGame" / L"CookedPCConsole";
+        }
+    }
+    const auto slots = backend::workshop::LoadInstalledSlots(cooked);
+    const std::string slotSummary =
+        std::to_string(slots.size()) +
+        (slots.size() == 1 ? " pre-installed map ready in the overlay. "
+                           : " pre-installed maps ready in the overlay. ") +
+        "Rocket League must use Borderless or Windowed display mode so the overlay can appear on top.";
+    const float noteH = draw::TextWrappedHeight(type::Role::Caption, width - m.xl * 2.0f, slotSummary.c_str()) + m.lg * 2.0f;
+    const ImRect noteRect = TakeTop(column, noteH);
+    Surface(noteRect, SurfaceLevel::Inset);
+    draw::TextWrapped(dl, type::Role::Caption, ImVec2(noteRect.Min.x + m.xl, noteRect.Min.y + m.lg),
+                      noteRect.GetWidth() - m.xl * 2.0f, c.textSecondary, slotSummary.c_str());
+
+    ReserveSpace(ImVec2(width, (noteRect.Max.y - origin.y) + PageBottomPadding()));
+    EndScrollArea();
+}
+
 void OverlaysPage::Draw(const ImRect& content, PageContext& context) {
     const theme::Metrics& m = theme::M();
 
@@ -564,13 +727,17 @@ void OverlaysPage::Draw(const ImRect& content, PageContext& context) {
     }
 
     const std::vector<TabItem> tabs = {{"Match HUD", -1}, {"Input overlay", -1},
-                                       {"Interface", -1}};
+                                       {"Interface", -1}, {"Workshop menu", -1}};
     Tabs("##overlayCategories", TakeTop(area, TabsHeight()), tabs, selectedTab_);
     SkipTop(area, m.xl);
 
     area.Max.y = content.Max.y - m.pagePadY;
     if (selectedTab_ == 1) {
         inputOverlay_.DrawEmbedded(area, context);
+        return;
+    }
+    if (selectedTab_ == 3) {
+        DrawWorkshopMenuTab(area, context);
         return;
     }
     ImGui::SetCursorScreenPos(area.Min);

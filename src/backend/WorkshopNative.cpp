@@ -18,6 +18,8 @@
 
 #include "miniz.h"
 #include "backend/WorkshopArchive.h"
+#include "backend/WorkshopSlots.h"
+#include "update/UpdateSignature.h"
 
 namespace rs::backend::workshop {
 namespace {
@@ -671,7 +673,7 @@ std::vector<std::string> DiscoverArenas(const std::filesystem::path& cooked,
         arenas.clear();
         return arenas;
     }
-    std::sort(arenas.begin(), arenas.end());
+    SortArenasForWorkshop(arenas);
     return arenas;
 }
 
@@ -870,10 +872,25 @@ bool RestoreArena(const std::filesystem::path& cooked, const std::string& arena,
     return true;
 }
 
+void RemoveUnusedDependencies(const std::filesystem::path& cooked,
+                              const std::vector<std::string>& dependencies) {
+    if (cooked.empty() || RocketLeagueRunning()) return;
+    std::error_code ec;
+    for (const std::string& name : dependencies) {
+        if (name.empty() || name.find('/') != std::string::npos || name.find('\\') != std::string::npos) continue;
+        const std::filesystem::path p = cooked / std::filesystem::u8path(name);
+        if (std::filesystem::is_regular_file(p, ec)) {
+            std::filesystem::remove(p, ec);
+        }
+    }
+}
+
 bool InstallMap(const std::string& mapId, const std::filesystem::path& cooked,
                 const std::string& arena, std::string& error,
                 const std::function<void(const std::string&)>& progress,
-                const MapCommitHook& beforeCommit) {
+                const MapCommitHook& beforeCommit,
+                InstalledMapReceipt* receipt) {
+    if (receipt) *receipt = InstalledMapReceipt{};
     std::lock_guard lock(mapInstallMutex);
     error.clear();
     if (!IsValidMapId(mapId)) {
@@ -992,6 +1009,13 @@ bool InstallMap(const std::string& mapId, const std::filesystem::path& cooked,
     if(!MoveFileExW(mapPath.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
         for(const auto& path:added){std::error_code ignored;std::filesystem::remove(path,ignored);}
         error=WindowsError("RocketSwap could not replace the selected arena");return false;
+    }
+    if (receipt) {
+        receipt->installedSha256 = rs::update::Sha256FileHex(target);
+        for (const auto& path : added) {
+            std::string utf8 = PathToUtf8(path.filename());
+            if (!utf8.empty()) receipt->addedDependencies.push_back(std::move(utf8));
+        }
     }
     return true;
 }

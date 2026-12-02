@@ -122,6 +122,28 @@ def invite_wire(data_root,delivered):
         return ''
 
 
+FREEPLAY_ARENAS = frozenset({
+    'Labs_Underpass_P',
+    'Labs_Utopia_P',
+    'Labs_Cosmic_V4_P',
+    'Labs_DoubleGoal_V2_P',
+    'Labs_CirclePillars_P',
+    'Labs_Octagon_02_P',
+    'Labs_Corridor_P',
+    'Labs_Basin_P',
+    'Labs_Galleon_P',
+    'Labs_Galleon_Mast_P',
+    'Labs_Holyfield_P',
+    'Labs_PillarGlass_P',
+    'Labs_PillarHeat_P',
+    'Labs_PillarWings_P',
+    'Labs_Octagon_B2B_02_P',
+    'Labs_4v4_Arena15_Blackout_P',
+    'Labs_4v4_Arena15_EuroStadium_Night_P',
+    'Labs_4v4_Arena15_Retro_P',
+})
+
+
 def live_name_wire(data_root,delivered):
     try:
         path=data_root/'Profiles/live-name-request.json'
@@ -143,10 +165,36 @@ def live_name_wire(data_root,delivered):
         return ''
 
 
+def workshop_launch_wire(data_root,delivered):
+    try:
+        path=data_root/'Profiles/workshop-launch-request.json'
+        if not path.is_file() or path.stat().st_size>4096:return ''
+        doc=json.loads(path.read_text('utf-8'))
+        nonce=str(doc.get('nonce','')).strip()
+        map_name=str(doc.get('map','')).strip()
+        requested=int(doc.get('requestedAtMs',0))
+        now=int(time.time()*1000)
+        if not re.fullmatch(r'[0-9]{1,24}',nonce) or nonce in delivered:return ''
+        if abs(now-requested)>20000:
+            path.unlink(missing_ok=True);return ''
+        if map_name not in FREEPLAY_ARENAS:return ''
+        if len(delivered)>64:delivered.clear()
+        delivered.add(nonce)
+        path.unlink(missing_ok=True)
+        status_path=data_root/'Profiles/workshop-launch-status.json'
+        stage=data_root/('Profiles/workshop-status.'+uuid.uuid4().hex+'.stage')
+        stage.parent.mkdir(parents=True,exist_ok=True)
+        stage.write_text(json.dumps({'nonce':nonce,'map':map_name,'deliveredAtMs':now}),encoding='utf-8')
+        os.replace(stage,status_path)
+        return nonce+'\t'+map_name
+    except (OSError,ValueError,TypeError):
+        return ''
+
+
 class Bridge:
     def __init__(self,root,peer=game_peer,port=PORT):
         self.root=root;self.peer=peer;self.port=port;self.server=None;self.thread=None;self.polls=0
-        self.lock=threading.Lock();self.observed=0;self.rejected=0;self.last_request=0;self.last_poll=0;self.identity=False;self.served_count=0;self.delivered_invites=set();self.delivered_names=set()
+        self.lock=threading.Lock();self.observed=0;self.rejected=0;self.last_request=0;self.last_poll=0;self.identity=False;self.served_count=0;self.delivered_invites=set();self.delivered_names=set();self.delivered_freeplay=set()
     def write_status(self):
         with self.lock:
             status=dict(listenerReady=True,transportProtocol=2,port=self.server.server_address[1] if self.server else self.port,observedAtMs=int(time.time()*1000),observedRequests=self.observed,
@@ -211,7 +259,8 @@ class Bridge:
                         with owner.lock:
                             inv=invite_wire(owner.root.parent,owner.delivered_invites)
                             lname=live_name_wire(owner.root.parent,owner.delivered_names)
-                        body=((('RSINS1\t'+inst+'\n') if inst else '')+(('RSLOBBY1\t'+arena+'\n') if arena else '')+(('RSLOOK3\t'+look+'\n') if look else '')+(('RSINV1\t'+inv+'\n') if inv else '')+(('RSNAME1\t'+lname+'\n') if lname else '')+roster(owner.root)).encode('utf-8')
+                            lfreeplay=workshop_launch_wire(owner.root.parent,owner.delivered_freeplay)
+                        body=((('RSINS1\t'+inst+'\n') if inst else '')+(('RSLOBBY1\t'+arena+'\n') if arena else '')+(('RSLOOK3\t'+look+'\n') if look else '')+(('RSINV1\t'+inv+'\n') if inv else '')+(('RSNAME1\t'+lname+'\n') if lname else '')+(('RSFREEPLAY1\t'+lfreeplay+'\n') if lfreeplay else '')+roster(owner.root)).encode('utf-8')
                     code=200
                     with owner.lock:
                         owner.polls+=1;owner.last_poll=int(time.time()*1000);owner.identity=bool(identity)

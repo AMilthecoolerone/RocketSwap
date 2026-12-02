@@ -10,6 +10,27 @@ import struct
 from underglow_package import Code, Script, bytes_code, ref, integer, call, native, context, value
 
 ABI = 'RocketSwap.Lobby.v1'
+FREEPLAY_ABI = 'RocketSwap.Freeplay.v1:'
+FREEPLAY_ARENAS = (
+    'Labs_Underpass_P',
+    'Labs_Utopia_P',
+    'Labs_Cosmic_V4_P',
+    'Labs_DoubleGoal_V2_P',
+    'Labs_CirclePillars_P',
+    'Labs_Octagon_02_P',
+    'Labs_Corridor_P',
+    'Labs_Basin_P',
+    'Labs_Galleon_P',
+    'Labs_Galleon_Mast_P',
+    'Labs_Holyfield_P',
+    'Labs_PillarGlass_P',
+    'Labs_PillarHeat_P',
+    'Labs_PillarWings_P',
+    'Labs_Octagon_B2B_02_P',
+    'Labs_4v4_Arena15_Blackout_P',
+    'Labs_4v4_Arena15_EuroStadium_Night_P',
+    'Labs_4v4_Arena15_Retro_P',
+)
 ARENAS = (
     'MMBG_UtopiaSnow', 'MMBG_HauntedStation', 'MMBG_Beach', 'MMBG_Beach_Night',
     'MMBG_Halloween', 'MMBG_China', 'MMBG_ParkDay', 'MMBG_Music',
@@ -42,7 +63,7 @@ def wire(root):
         return ''
 
 
-def changes(p, operators=None, bootstrap=""):
+def build_command_script(p):
     paths = {p.resolve_object_path(i): i for i in range(1, len(p.exports)+1)}
     paths.update({p.resolve_object_path(-i): -i for i in range(1, len(p.imports)+1)})
     names = {n.name:i for i,n in enumerate(p.names)}
@@ -72,7 +93,7 @@ def changes(p, operators=None, bootstrap=""):
                  bytes_code(struct.pack('<ii', names['__MainMenuBG__ChangeNotifyFunc'], 0)+b'\x16'))
     NAME_ABI = 'RocketSwap.Name.v1:'
     script = Script()
-    script.unless(native(0xcc, native(0x80, argument, integer(len(NAME_ABI))), text(NAME_ABI)), 'lobby_cmd')
+    script.unless(native(0xcc, native(0x80, argument, integer(len(NAME_ABI))), text(NAME_ABI)), 'freeplay_cmd')
     new_name = native(0xd0, argument, integer(len(NAME_ABI)), integer(64))
     online_game = call(symbol('Core.Object.GetSingleton'), ref(0x20, symbol('ProjectX.OnlineGame_X')))
     script.unless(native(0xce, online_game, bytes_code(b'\x2a')), 'name_missing')
@@ -86,6 +107,36 @@ def changes(p, operators=None, bootstrap=""):
     script.add(bytes_code(b'\x04') + text(NAME_ABI + 'ok'))
     script.mark('name_missing')
     script.add(bytes_code(b'\x04') + text(NAME_ABI + 'unavailable'))
+
+    script.mark('freeplay_cmd')
+    script.unless(native(0xcc, native(0x80, argument, integer(len(FREEPLAY_ABI))), text(FREEPLAY_ABI)), 'lobby_cmd')
+    datastore = ref(0x01, symbol('ProjectX.GFxShell_X.DataStore'))
+    script.unless(native(0xce, datastore, bytes_code(b'\x2a')), 'freeplay_missing')
+    training_class = symbol('GFxData_Training_TA')
+    get_training = value(context(
+        datastore,
+        call(symbol('ProjectX.GFxDataStore_X.CreateObject'), ref(0x20, training_class),
+             bytes_code(b'\x48'), bytes_code(b'\x48')),
+        symbol('ProjectX.GFxDataStore_X.CreateObject.ReturnValue'),
+    ))
+    training = ref(0x2e, training_class) + get_training
+    script.unless(native(0xce, training, bytes_code(b'\x2a')), 'freeplay_missing')
+    script.unless(native(0xcc, argument, text(FREEPLAY_ABI + 'probe')), 'freeplay_arenas')
+    script.add(bytes_code(b'\x04') + text(FREEPLAY_ABI))
+    script.mark('freeplay_arenas')
+    play_freeplay_fn = symbol('GFxData_Training_TA.PlayFreeplayMap')
+    matched_arenas = [(idx, arena) for idx, arena in enumerate(FREEPLAY_ARENAS) if arena in names]
+    for pos, (idx, arena) in enumerate(matched_arenas):
+        next_label = f'freeplay_next_{idx}'
+        script.unless(native(0xcc, argument, text(FREEPLAY_ABI + arena)), next_label)
+        map_name = bytes_code(b'\x21' + struct.pack('<ii', names[arena], 0))
+        script.add(value(context(training, call(play_freeplay_fn, map_name, integer(0)))))
+        script.add(bytes_code(b'\x04') + text(FREEPLAY_ABI + 'ok:' + arena))
+        script.mark(next_label)
+    script.jump('stock')
+    script.mark('freeplay_missing')
+    script.add(bytes_code(b'\x04') + text(FREEPLAY_ABI + 'unavailable'))
+
     script.mark('lobby_cmd')
     script.unless(native(0xcc, native(0x80, argument, integer(len(ABI)+1)), text(ABI+':')), 'stock')
     script.unless(native(0xcc, argument, text(ABI+':probe')), 'commands')
@@ -108,6 +159,11 @@ def changes(p, operators=None, bootstrap=""):
         script.mark('deferred'+str(n)); script.add(bytes_code(b'\x04')+text(ABI+':deferred'))
         script.mark('next'+str(n))
     script.mark('stock')
+    return index, raw, script
+
+
+def changes(p, operators=None, bootstrap=""):
+    index, raw, script = build_command_script(p)
     memory, size = struct.unpack_from('<II', raw, 40)
     from live_appearance import script as appearance_script
     from script_validation import core_operators,validate

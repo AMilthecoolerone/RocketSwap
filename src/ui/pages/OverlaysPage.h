@@ -17,6 +17,7 @@ private:
     // One self-contained card per overlay: header + a live, draggable preview on
     // a mock game screen + inline opacity/size controls.
     void DrawOverlayCard(const ImRect& card, backend::OverlayConfig& overlay, int index);
+    void DrawWorkshopMenuTab(const ImRect& area, PageContext& context);
     InputOverlayPage inputOverlay_;
     int selectedTab_ = 0;
     int selectedOverlay_ = 0;

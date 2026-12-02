@@ -39,6 +39,7 @@
 #include "ui/theme/Theme.h"
 #include "ui/theme/Typography.h"
 #include "app/GameFpsOverlay.h"
+#include "app/WorkshopOverlay.h"
 #include "app/LegacyMigration.h"
 #include "app/Localization.h"
 
@@ -411,6 +412,7 @@ bool Application::Initialize() {
     std::string recoveryError;
     if (!backend::EnsureSessionRecovery(recoveryError)) ui::LogError("Session cleanup", recoveryError);
     GameFpsOverlay::Instance().Initialize(std::filesystem::path(assetsDir_));
+    WorkshopOverlay::Instance().Initialize(std::filesystem::path(assetsDir_));
     LoadPreferences(state_.preferences);
     state_.inventoryLaunchPromptSeen = state_.preferences.ownedInventorySynced;
     SetLanguage(state_.preferences.languageIndex);
@@ -792,9 +794,22 @@ int Application::Run() {
         ui::PollHelperErrors();
         GameFpsOverlay::Instance().Tick();
         MonitorGameEvents();
+        std::filesystem::path workshopCookedDir;
+        bool workshopGameRunning = false;
+        if (backend_ && backend_->hub().game) {
+            const backend::GameStatus gs = backend_->hub().game->Status();
+            workshopGameRunning = gs.running;
+            if (!gs.installPath.empty()) {
+                workshopCookedDir =
+                    std::filesystem::u8path(gs.installPath) / L"TAGame" / L"CookedPCConsole";
+            }
+        }
+        WorkshopOverlay::Instance().Tick(workshopCookedDir, workshopGameRunning);
         if (window_.minimized()) {
-            // Keep the game-only performance overlay alive while RocketSwap is minimized.
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
+            // Keep the game-only overlays alive while RocketSwap is minimized.
+            const DWORD idleWait =
+                WorkshopOverlay::Instance().IsOpen() ? 8 : (workshopGameRunning ? 25 : 100);
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, idleWait, QS_ALLINPUT);
             continue;
         }
         const bool focused = GetForegroundWindow() == window_.handle();
@@ -836,6 +851,7 @@ void Application::Shutdown() {
         std::string rlbotErr;
         backend::RLBotRunner::Instance().StopMatch(rlbotErr);
     }
+    WorkshopOverlay::Instance().Shutdown();
     GameFpsOverlay::Instance().Shutdown();
     SavePreferences(state_.preferences);
     shell_.Shutdown();

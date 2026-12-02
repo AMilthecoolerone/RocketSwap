@@ -253,7 +253,7 @@ def prepare(args):
         if enabled or camber or live_lobby:
             glow_sources={name:expected for name,expected in supported.items() if name in STOCK}
             glow_cache=PreparedCache(state/'underglow-cache',dict(sources=glow_sources,
-                keys=keys_hash,module=module_hash,brightness=brightness,camber=camber,enabled=enabled,appearanceRevision=46,liveLobby=live_lobby,appearanceConfig=appearance_config,coreHash=avatar.digest(cooked/'Core.upk') if live_lobby else '',engineHash=avatar.digest(cooked/'Engine.upk') if live_lobby else ''))
+                keys=keys_hash,module=module_hash,brightness=brightness,camber=camber,enabled=enabled,appearanceRevision=47,liveLobby=live_lobby,appearanceConfig=appearance_config,coreHash=avatar.digest(cooked/'Core.upk') if live_lobby else '',engineHash=avatar.digest(cooked/'Engine.upk') if live_lobby else ''))
             glow_hashes=glow_cache.load_hashes(work,glow_sources)
             if not live_lobby and not camber and not glow_hashes and legacy.load(work,glow_sources):
                 migrated_files+=len(glow_sources)

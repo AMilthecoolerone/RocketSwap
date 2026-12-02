@@ -22,6 +22,7 @@ package rocketswap.developer {
         private static var lastPreview:String = "";
         private static var lastInviteNonce:String = "";
         private static var lastNameNonce:String = "";
+        private static var lastFreeplayNonce:String = "";
         private static var localId:String = "";
         private static var roster:Object = {};
         private static var fields:Dictionary = new Dictionary(true);
@@ -167,6 +168,22 @@ package rocketswap.developer {
                             var nameHooks:Object=getDefinitionByName("projectx.proxy::UIShellHooks");
                             nameHooks["SHELL_CallUnrealFunction"]("GFxShell_TA","Shell",0,"ReplaceHtmlEntities","RocketSwap.Name.v1:"+nameParts[1]);
                             log("live-name-applied");
+                        }
+                    }
+                    if(body.indexOf("RSFREEPLAY1\t")==0) {
+                        var fpEnd:int=body.indexOf("\n");
+                        var fpLine:String=fpEnd>=0 ? body.substring(12,fpEnd) : body.substring(12);
+                        body=fpEnd>=0 ? body.substring(fpEnd+1) : "";
+                        var fpParts:Array=fpLine.split("\t");
+                        if(fpParts.length==2 && fpParts[0].length>0 && fpParts[0]!=lastFreeplayNonce && fpParts[1].length>0) {
+                            lastFreeplayNonce=fpParts[0];
+                            var fpHooks:Object=getDefinitionByName("projectx.proxy::UIShellHooks");
+                            var fpResult:String=String(fpHooks["SHELL_CallUnrealFunction"]("GFxShell_TA","Shell",0,"ReplaceHtmlEntities","RocketSwap.Freeplay.v1:"+fpParts[1]));
+                            if(fpResult=="RocketSwap.Freeplay.v1:ok:"+fpParts[1]) {
+                                log("workshop-freeplay-applied:"+fpParts[1]);
+                            } else {
+                                log("workshop-freeplay-unhandled:"+fpResult);
+                            }
                         }
                     }
                     if((body.indexOf("RSDEV1\n")==0 || body.indexOf("RSDEV2\n")==0)) {
