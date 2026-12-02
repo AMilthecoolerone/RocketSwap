@@ -60,6 +60,8 @@ private:
     void RefreshSlotsAndPending();
     void StartDownload(const backend::WorkshopMap& map);
     void JoinDownloadThread();
+    void SetSearchActive(bool active);
+    void ProcessSearchInputs();
     std::vector<int> FilteredSlotIndices() const;
     std::vector<int> FilteredCatalogIndices() const;
     platform::Texture ResolveThumbnail(const std::string& path);
@@ -97,12 +99,18 @@ private:
     std::string selectedCategory_;
 
     std::string downloadFilter_ = "All";
+    std::string searchQuery_;
+    std::atomic<bool> searchActive_{false};
+    HHOOK searchHook_ = nullptr;
+    std::mutex searchMutex_;
+    std::string searchPendingOps_;
     int catalogPage_ = 0;
     std::thread downloadThread_;
     std::atomic<bool> downloadBusy_{false};
     std::mutex downloadMutex_;
     std::string downloadingMapId_;
     std::string downloadingMapName_;
+    std::string lastInstalledLiveMapId_;
     std::string downloadResultMessage_;
     bool downloadResultOk_ = true;
     std::atomic<bool> pendingRefreshAfterDownload_{false};

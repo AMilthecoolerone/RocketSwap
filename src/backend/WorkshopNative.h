@@ -36,14 +36,16 @@ bool StageMapPackage(const std::string& mapId, const std::filesystem::path& cook
                      const std::filesystem::path& stageDir, StagedMapPackage& out,
                      std::string& error,
                      const std::function<void(const std::string&)>& progress = {});
-// Atomically installs a previously staged package into CookedPCConsole\arena when RL is closed.
+// Atomically installs a previously staged package into CookedPCConsole\arena.
+// When |allowWhileGameRunning| is false (default), refuses while RocketLeague.exe is running.
 bool CommitStagedMap(const std::filesystem::path& stagedMapFile,
                      const std::vector<std::filesystem::path>& dependencies,
                      const std::filesystem::path& cooked, const std::string& arena,
                      std::string& error,
                      const std::function<void(const std::string&)>& progress = {},
                      const MapCommitHook& beforeCommit = {},
-                     InstalledMapReceipt* receipt = nullptr);
+                     InstalledMapReceipt* receipt = nullptr,
+                     bool allowWhileGameRunning = false);
 bool InstallMap(const std::string& mapId, const std::filesystem::path& cooked,
                 const std::string& arena, std::string& error,
                 const std::function<void(const std::string&)>& progress = {},

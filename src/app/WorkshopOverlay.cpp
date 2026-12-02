@@ -41,6 +41,105 @@ std::string LowerAscii(std::string s) {
     return s;
 }
 
+bool ContainsAsciiInsensitive(const std::string& haystack, const std::string& needleLower) {
+    if (needleLower.empty()) return true;
+    return LowerAscii(haystack).find(needleLower) != std::string::npos;
+}
+
+void PopLastUtf8Codepoint(std::string& s) {
+    while (!s.empty()) {
+        const unsigned char b = static_cast<unsigned char>(s.back());
+        s.pop_back();
+        if ((b & 0xC0u) != 0x80u) break;
+    }
+}
+
+struct WorkshopSearchHookState {
+    WorkshopOverlay* owner = nullptr;
+    int toggleVk = VK_F9;
+    std::mutex* mutex = nullptr;
+    std::string* pendingOps = nullptr;
+    std::atomic<bool>* active = nullptr;
+};
+WorkshopSearchHookState gSearchHookState{};
+
+LRESULT CALLBACK WorkshopSearchKeyProc(int code, WPARAM wParam, LPARAM lParam) {
+    if (code == HC_ACTION && gSearchHookState.active && gSearchHookState.active->load() &&
+        (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)) {
+        const auto* kb = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
+        if (kb && !(kb->flags & LLKHF_INJECTED)) {
+            const DWORD vk = kb->vkCode;
+            if (vk == static_cast<DWORD>(gSearchHookState.toggleVk)) {
+                return CallNextHookEx(nullptr, code, wParam, lParam);
+            }
+            if (vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT ||
+                vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL ||
+                vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU ||
+                vk == VK_LWIN || vk == VK_RWIN || vk == VK_CAPITAL) {
+                return CallNextHookEx(nullptr, code, wParam, lParam);
+            }
+            const bool ctrlDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+            const bool altGrDown = (GetAsyncKeyState(VK_RMENU) & 0x8000) != 0;
+            if (vk == VK_ESCAPE) {
+                if (gSearchHookState.mutex && gSearchHookState.pendingOps) {
+                    std::scoped_lock lock(*gSearchHookState.mutex);
+                    gSearchHookState.pendingOps->push_back('\x1B');
+                }
+                return 1;
+            }
+            if (vk == VK_RETURN) {
+                if (gSearchHookState.mutex && gSearchHookState.pendingOps) {
+                    std::scoped_lock lock(*gSearchHookState.mutex);
+                    gSearchHookState.pendingOps->push_back('\n');
+                }
+                return 1;
+            }
+            if (vk == VK_BACK) {
+                if (gSearchHookState.mutex && gSearchHookState.pendingOps) {
+                    std::scoped_lock lock(*gSearchHookState.mutex);
+                    gSearchHookState.pendingOps->push_back(ctrlDown ? '\x7F' : '\b');
+                }
+                return 1;
+            }
+            if (vk == VK_DELETE) {
+                if (gSearchHookState.mutex && gSearchHookState.pendingOps) {
+                    std::scoped_lock lock(*gSearchHookState.mutex);
+                    gSearchHookState.pendingOps->push_back('\x7F');
+                }
+                return 1;
+            }
+            if (ctrlDown && !altGrDown) {
+                return CallNextHookEx(nullptr, code, wParam, lParam);
+            }
+            BYTE keyState[256]{};
+            if (GetAsyncKeyState(VK_SHIFT) & 0x8000) keyState[VK_SHIFT] = 0x80;
+            if (GetKeyState(VK_CAPITAL) & 1) keyState[VK_CAPITAL] = 0x01;
+            if (altGrDown) {
+                keyState[VK_CONTROL] = 0x80;
+                keyState[VK_MENU] = 0x80;
+            }
+            wchar_t wbuf[8]{};
+            const HKL layout = GetKeyboardLayout(0);
+            const int written = ToUnicodeEx(vk, kb->scanCode, keyState, wbuf, 8, 0, layout);
+            if (written > 0) {
+                char utf8[32]{};
+                const int utf8Len =
+                    WideCharToMultiByte(CP_UTF8, 0, wbuf, written, utf8, sizeof(utf8), nullptr, nullptr);
+                if (utf8Len > 0 && gSearchHookState.mutex && gSearchHookState.pendingOps) {
+                    std::scoped_lock lock(*gSearchHookState.mutex);
+                    for (int i = 0; i < utf8Len; ++i) {
+                        if (static_cast<unsigned char>(utf8[i]) >= 0x20u) {
+                            gSearchHookState.pendingOps->push_back(utf8[i]);
+                        }
+                    }
+                }
+            }
+            return 1;
+        }
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
 class OverlayContextGuard {
 public:
     explicit OverlayContextGuard(ImGuiContext* target)
@@ -118,6 +217,7 @@ void WorkshopOverlay::Initialize(const std::filesystem::path& assetsDir) {
 
 void WorkshopOverlay::Shutdown() {
     SetOpen(false);
+    SetSearchActive(false);
     JoinDownloadThread();
     DestroySurface();
     DestroyOverlayWindow();
@@ -152,10 +252,84 @@ void WorkshopOverlay::RefreshSlotsAndPending() {
     }
 }
 
+void WorkshopOverlay::SetSearchActive(bool active) {
+    if (active) {
+        gSearchHookState.owner = this;
+        gSearchHookState.toggleVk = settings_.toggleVk > 0 ? settings_.toggleVk : VK_F9;
+        gSearchHookState.mutex = &searchMutex_;
+        gSearchHookState.pendingOps = &searchPendingOps_;
+        gSearchHookState.active = &searchActive_;
+        if (!searchHook_) {
+            searchHook_ = SetWindowsHookExW(WH_KEYBOARD_LL, WorkshopSearchKeyProc,
+                                            GetModuleHandleW(nullptr), 0);
+        }
+        searchActive_.store(true);
+    } else {
+        searchActive_.store(false);
+        if (searchHook_) {
+            UnhookWindowsHookEx(searchHook_);
+            searchHook_ = nullptr;
+        }
+        if (gSearchHookState.owner == this) {
+            gSearchHookState.owner = nullptr;
+        }
+        std::scoped_lock lock(searchMutex_);
+        searchPendingOps_.clear();
+    }
+}
+
+void WorkshopOverlay::ProcessSearchInputs() {
+    std::string ops;
+    {
+        std::scoped_lock lock(searchMutex_);
+        ops.swap(searchPendingOps_);
+    }
+    if (ops.empty()) return;
+
+    bool queryChanged = false;
+    for (char ch : ops) {
+        if (ch == '\x1B') {
+            if (!searchQuery_.empty()) {
+                searchQuery_.clear();
+                queryChanged = true;
+            }
+            SetSearchActive(false);
+            escWasDown_ = true;
+            break;
+        }
+        if (ch == '\n') {
+            SetSearchActive(false);
+            enterWasDown_ = true;
+            break;
+        }
+        if (ch == '\b') {
+            if (!searchQuery_.empty()) {
+                PopLastUtf8Codepoint(searchQuery_);
+                queryChanged = true;
+            }
+            continue;
+        }
+        if (ch == '\x7F') {
+            if (!searchQuery_.empty()) {
+                searchQuery_.clear();
+                queryChanged = true;
+            }
+            continue;
+        }
+        searchQuery_.push_back(ch);
+        queryChanged = true;
+    }
+    if (queryChanged) {
+        catalogPage_ = 0;
+        scrollToSelected_ = true;
+    }
+}
+
 void WorkshopOverlay::SetOpen(bool open) {
     if (open == open_) return;
     if (!open) {
         open_ = false;
+        SetSearchActive(false);
         nonForegroundSinceMs_ = 0;
         if (hwnd_) ShowWindow(hwnd_, SW_HIDE);
         return;
@@ -233,6 +407,8 @@ void WorkshopOverlay::Tick(const std::filesystem::path& cookedDir, bool gameRunn
 
     if (!open_) return;
 
+    ProcessSearchInputs();
+
     if (pendingRefreshAfterDownload_.exchange(false)) {
         RefreshSlotsAndPending();
     }
@@ -295,20 +471,27 @@ void WorkshopOverlay::HandleTriggers(bool gameForeground, HWND gameWindow) {
     const bool escDown = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
     const bool escPressed = escDown && !escWasDown_;
     escWasDown_ = escDown;
-    if (open_ && gameForeground && escPressed) {
+    if (open_ && gameForeground && escPressed && !searchActive_.load()) {
         SetOpen(false);
     }
 }
 
 std::vector<int> WorkshopOverlay::FilteredSlotIndices() const {
     const std::string wanted = LowerAscii(selectedCategory_);
+    const std::string search = LowerAscii(searchQuery_);
     std::vector<int> visible;
     visible.reserve(slots_.size());
     for (int i = 0; i < static_cast<int>(slots_.size()); ++i) {
         const auto& s = slots_[static_cast<std::size_t>(i)];
-        if (wanted.empty() || LowerAscii(s.category) == wanted) {
-            visible.push_back(i);
+        if (!wanted.empty() && LowerAscii(s.category) != wanted) continue;
+        if (!search.empty() &&
+            !ContainsAsciiInsensitive(s.mapName, search) &&
+            !ContainsAsciiInsensitive(s.author, search) &&
+            !ContainsAsciiInsensitive(s.arenaLabel, search) &&
+            !ContainsAsciiInsensitive(s.mapId, search)) {
+            continue;
         }
+        visible.push_back(i);
     }
     return visible;
 }
@@ -317,19 +500,26 @@ std::vector<int> WorkshopOverlay::FilteredCatalogIndices() const {
     if (!catalog_) return {};
     const auto& allMaps = catalog_->All();
     const std::string needle = LowerAscii(downloadFilter_);
+    const std::string search = LowerAscii(searchQuery_);
     std::vector<int> visible;
     visible.reserve(allMaps.size());
     for (int i = 0; i < static_cast<int>(allMaps.size()); ++i) {
         const auto& m = allMaps[static_cast<std::size_t>(i)];
-        if (needle.empty() || needle == "all") {
-            visible.push_back(i);
+        if (!needle.empty() && needle != "all") {
+            if (!ContainsAsciiInsensitive(m.name, needle) &&
+                !ContainsAsciiInsensitive(m.category, needle) &&
+                !ContainsAsciiInsensitive(m.description, needle)) {
+                continue;
+            }
+        }
+        if (!search.empty() &&
+            !ContainsAsciiInsensitive(m.name, search) &&
+            !ContainsAsciiInsensitive(m.author, search) &&
+            !ContainsAsciiInsensitive(m.category, search) &&
+            !ContainsAsciiInsensitive(m.id, search)) {
             continue;
         }
-        if (LowerAscii(m.name).find(needle) != std::string::npos ||
-            LowerAscii(m.category).find(needle) != std::string::npos ||
-            LowerAscii(m.description).find(needle) != std::string::npos) {
-            visible.push_back(i);
-        }
+        visible.push_back(i);
     }
     return visible;
 }
@@ -341,6 +531,7 @@ void WorkshopOverlay::StartDownload(const backend::WorkshopMap& map) {
         std::scoped_lock lock(downloadMutex_);
         downloadingMapId_ = map.id;
         downloadingMapName_ = map.name;
+        lastInstalledLiveMapId_.clear();
         downloadResultMessage_.clear();
         downloadResultOk_ = true;
     }
@@ -353,26 +544,32 @@ void WorkshopOverlay::StartDownload(const backend::WorkshopMap& map) {
     ui::LogInfo("Workshop", "Downloading " + mapName + " (#" + mapId + ") in-game.");
 
     downloadThread_ = std::thread([this, catalog, mapId, mapName, cookedUtf8]() {
-        backend::PendingWorkshopInstall queued;
-        const bool ok = catalog->QueueDownload(mapId, cookedUtf8, "", &queued);
-        const std::string err = ok ? std::string{} : catalog->LastError();
+        const backend::WorkshopInstallOutcome out = catalog->DownloadAndInstall(mapId, cookedUtf8);
         {
             std::scoped_lock lock(downloadMutex_);
             downloadingMapId_.clear();
             downloadingMapName_.clear();
-            downloadResultOk_ = ok;
-            if (ok) {
+            downloadResultOk_ = out.ok;
+            if (out.ok && out.installedLive) {
+                lastInstalledLiveMapId_ = mapId;
                 downloadResultMessage_ =
-                    "Queued " + mapName + " for " + queued.arenaLabel +
-                    " — auto-installs into Freeplay when Rocket League closes.";
+                    "Installed " + out.mapName + " into " + out.arenaLabel +
+                    " — click Play to start immediately!";
+            } else if (out.ok && out.queuedForExit) {
+                downloadResultMessage_ =
+                    "Queued " + out.mapName + " for " + out.arenaLabel +
+                    " — exit the active match or close RL to finish installing.";
             } else {
-                downloadResultMessage_ = err.empty() ? ("Could not download " + mapName + ".") : err;
+                downloadResultMessage_ =
+                    out.error.empty() ? ("Could not download " + mapName + ".") : out.error;
             }
         }
-        if (ok) {
-            ui::LogInfo("Workshop", "Queued " + mapName + " for " + queued.arenaLabel + " (pending RL exit).");
+        if (out.ok && out.installedLive) {
+            ui::LogInfo("Workshop", "Live-installed " + out.mapName + " into " + out.arenaLabel + ".");
+        } else if (out.ok && out.queuedForExit) {
+            ui::LogInfo("Workshop", "Queued " + out.mapName + " for " + out.arenaLabel + " (arena locked while open).");
         } else {
-            ui::LogWarning("Workshop", "In-game download failed for " + mapName + ": " + err);
+            ui::LogWarning("Workshop", "In-game download failed for " + mapName + ": " + out.error);
         }
         pendingRefreshAfterDownload_.store(true);
         downloadBusy_.store(false);
@@ -422,7 +619,7 @@ void WorkshopOverlay::HandleNavigation() {
         return;
     }
 
-    if (activeTab_ != Tab::Play) return;
+    if (activeTab_ != Tab::Play || searchActive_.load()) return;
 
     const std::vector<int> visible = FilteredSlotIndices();
     if (visible.empty()) return;
@@ -671,11 +868,11 @@ void WorkshopOverlay::Render() {
         ImGui::TextColored(
             theme::ToVec4(pal.textSecondary),
             activeTab_ == Tab::Play
-                ? "Switch between pre-installed Workshop maps and load directly into Freeplay."
-                : "Download BakkesPlugins Workshop maps safely without closing Rocket League.");
+                ? "Switch between installed Workshop maps and load directly into Freeplay."
+                : "Download & install Workshop maps right into Freeplay without closing Rocket League.");
         ImGui::PopFont();
 
-        // Top mode tabs: Pre-installed vs Download maps
+        // Top mode tabs + focus-free live search bar
         {
             ImGui::PushFont(fontSemiBold_, 13.0f);
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * s);
@@ -692,6 +889,7 @@ void WorkshopOverlay::Render() {
                 const float tabW = ImGui::CalcTextSize(label).x + 26.0f * s;
                 if (ImGui::Button(label, ImVec2(tabW, 30.0f * s))) {
                     activeTab_ = tab;
+                    SetSearchActive(false);
                 }
                 ImGui::PopStyleColor(4);
             };
@@ -707,6 +905,68 @@ void WorkshopOverlay::Render() {
             }
             drawTab(dlTab, Tab::Download);
             ImGui::PopStyleVar();
+            ImGui::PopFont();
+
+            // Search box right-aligned on the tabs row (works across both tabs without stealing RL focus)
+            ImGui::SameLine();
+            ImGui::PushFont(fontRegular_, 12.5f);
+            const float availRight = static_cast<float>(width_) - pad - ImGui::GetCursorPosX();
+            const float searchW = std::clamp(availRight, 170.0f * s, 290.0f * s);
+            ImGui::SetCursorPosX(static_cast<float>(width_) - pad - searchW);
+            const ImVec2 sPos = ImGui::GetCursorScreenPos();
+            const float sH = 30.0f * s;
+            const bool hasClear = !searchQuery_.empty();
+            const float clearW = hasClear ? 24.0f * s : 0.0f;
+
+            ImGui::InvisibleButton("##searchHit", ImVec2(searchW - clearW, sH));
+            const bool searchHovered = ImGui::IsItemHovered();
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+                SetSearchActive(true);
+            }
+            const bool activeNow = searchActive_.load();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImRect sRect(sPos, ImVec2(sPos.x + searchW, sPos.y + sH));
+            dl->AddRectFilled(sRect.Min, sRect.Max, pal.surfaceInset, 7.0f * s);
+            dl->AddRect(sRect.Min, sRect.Max,
+                        activeNow ? pal.accentBorder : (searchHovered ? pal.borderStrong : pal.borderSubtle),
+                        7.0f * s, activeNow ? 1.5f : 1.0f, ImDrawFlags_RoundCornersAll);
+
+            const std::string displayText =
+                searchQuery_.empty()
+                    ? (activeNow ? "Type to search..." : "Search maps & authors...")
+                    : searchQuery_;
+            const bool caretOn = activeNow && ((NowMs() / 480) % 2 == 0);
+            const std::string rendered =
+                (searchQuery_.empty() && !activeNow)
+                    ? displayText
+                    : (searchQuery_ + (caretOn ? "|" : ""));
+            dl->PushClipRect(ImVec2(sRect.Min.x + 10.0f * s, sRect.Min.y),
+                             ImVec2(sRect.Max.x - clearW - 6.0f * s, sRect.Max.y), true);
+            const float textY = sRect.Min.y + (sH - ImGui::GetFontSize()) * 0.5f;
+            dl->AddText(ImVec2(sRect.Min.x + 10.0f * s, textY),
+                        (searchQuery_.empty() && !activeNow) ? pal.textTertiary : pal.textPrimary,
+                        rendered.c_str());
+            dl->PopClipRect();
+
+            bool clearClicked = false;
+            if (hasClear) {
+                ImGui::SameLine(0.0f, 0.0f);
+                ImGui::SetCursorScreenPos(ImVec2(sRect.Max.x - clearW, sRect.Min.y + 3.0f * s));
+                ImGui::PushStyleColor(ImGuiCol_Button, theme::ToVec4(theme::WithAlpha(pal.surface, 0.0f)));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::ToVec4(pal.surfaceHover));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.surfaceActive));
+                ImGui::PushStyleColor(ImGuiCol_Text, theme::ToVec4(pal.textSecondary));
+                if (ImGui::Button("x##clearSearch", ImVec2(clearW - 3.0f * s, sH - 6.0f * s))) {
+                    searchQuery_.clear();
+                    catalogPage_ = 0;
+                    scrollToSelected_ = true;
+                    clearClicked = true;
+                }
+                ImGui::PopStyleColor(4);
+            }
+            if (activeNow && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !searchHovered && !clearClicked) {
+                SetSearchActive(false);
+            }
             ImGui::PopFont();
         }
 
@@ -970,12 +1230,14 @@ void WorkshopOverlay::Render() {
 
             std::string activeId;
             std::string activeName;
+            std::string lastLiveId;
             std::string resultMsg;
             bool resultOk = true;
             {
                 std::scoped_lock lock(downloadMutex_);
                 activeId = downloadingMapId_;
                 activeName = downloadingMapName_;
+                lastLiveId = lastInstalledLiveMapId_;
                 resultMsg = downloadResultMessage_;
                 resultOk = downloadResultOk_;
             }
@@ -985,7 +1247,17 @@ void WorkshopOverlay::Render() {
                 ? ("Downloading " + activeName + ": " + (opStatus.empty() ? "Connecting to BakkesPlugins..." : opStatus))
                 : resultMsg;
 
-            const float bannerReserve = (dlBanner.empty() ? 0.0f : 24.0f * s) +
+            const backend::InstalledWorkshopSlot* readyToPlaySlot = nullptr;
+            if (!busy && !lastLiveId.empty()) {
+                for (const auto& slot : slots_) {
+                    if (slot.mapId == lastLiveId && backend::workshop::FreeplaySupportedArena(slot.arenaFile)) {
+                        readyToPlaySlot = &slot;
+                        break;
+                    }
+                }
+            }
+
+            const float bannerReserve = (dlBanner.empty() ? 0.0f : 30.0f * s) +
                                         (pendingInstalls_.empty() ? 0.0f : 22.0f * s);
             const float footerReserve = 32.0f * s;
             const float listHeight = std::max(130.0f * s, ImGui::GetContentRegionAvail().y - bannerReserve - footerReserve);
@@ -1109,8 +1381,28 @@ void WorkshopOverlay::Render() {
             if (!dlBanner.empty()) {
                 ImGui::PushFont(fontRegular_, 12.5f);
                 const ImU32 col = busy ? pal.info : (resultOk ? pal.success : pal.warning);
+                ImGui::AlignTextToFramePadding();
                 ImGui::TextColored(theme::ToVec4(col), "%s", dlBanner.c_str());
                 ImGui::PopFont();
+                if (readyToPlaySlot != nullptr) {
+                    ImGui::SameLine();
+                    ImGui::PushFont(fontSemiBold_, 12.5f);
+                    const std::string quickLbl = "Play " + readyToPlaySlot->arenaLabel + " now";
+                    const float qW = ImGui::CalcTextSize(quickLbl.c_str()).x + 22.0f * s;
+                    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), static_cast<float>(width_) - pad - qW));
+                    ImGui::PushStyleColor(ImGuiCol_Button, theme::ToVec4(pal.success));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::ToVec4(pal.accentHover));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::ToVec4(pal.accentActive));
+                    ImGui::PushStyleColor(ImGuiCol_Text, theme::ToVec4(pal.onAccent));
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f * s);
+                    if (ImGui::Button(quickLbl.c_str(), ImVec2(qW, 24.0f * s))) {
+                        LaunchSlot(*readyToPlaySlot);
+                        activeTab_ = Tab::Play;
+                    }
+                    ImGui::PopStyleVar();
+                    ImGui::PopStyleColor(4);
+                    ImGui::PopFont();
+                }
             }
             if (!pendingInstalls_.empty()) {
                 ImGui::PushFont(fontRegular_, 12.0f);
@@ -1127,7 +1419,7 @@ void WorkshopOverlay::Render() {
             ImGui::PushFont(fontRegular_, 12.0f);
             ImGui::TextColored(
                 theme::ToVec4(pal.textTertiary),
-                "Downloads unpack to staging safely while Rocket League runs, then install automatically on exit.");
+                "Installs live into unused Freeplay arenas so you can play immediately without restarting Rocket League.");
             ImGui::PopFont();
         }
     }

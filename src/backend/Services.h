@@ -104,6 +104,10 @@ public:
                                const std::string& = {}, PendingWorkshopInstall* = nullptr) {
         return false;
     }
+    virtual WorkshopInstallOutcome DownloadAndInstall(const std::string&, const std::string&,
+                                                      const std::string& = {}) {
+        return {};
+    }
     virtual bool InstallPending(const std::string&, int* = nullptr) { return true; }
     virtual bool Restore(const std::string& cooked, const std::string& arena) = 0;
     virtual bool RestoreAll(const std::string&) { return false; }

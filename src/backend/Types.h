@@ -220,6 +220,16 @@ struct PendingWorkshopInstall {
     std::int64_t queuedAt = 0;
 };
 
+struct WorkshopInstallOutcome {
+    bool ok = false;
+    bool installedLive = false;
+    bool queuedForExit = false;
+    std::string arenaFile;
+    std::string arenaLabel;
+    std::string mapName;
+    std::string error;
+};
+
 struct WorkshopOverlaySettings {
     bool enabled = true;
     int toggleVk = 0x78;  // VK_F9

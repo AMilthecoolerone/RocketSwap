@@ -1033,7 +1033,8 @@ bool CommitStagedMap(const std::filesystem::path& stagedMapFile,
                      std::string& error,
                      const std::function<void(const std::string&)>& progress,
                      const MapCommitHook& beforeCommit,
-                     InstalledMapReceipt* receipt) {
+                     InstalledMapReceipt* receipt,
+                     bool allowWhileGameRunning) {
     if (receipt) *receipt = InstalledMapReceipt{};
     std::lock_guard lock(mapInstallMutex);
     error.clear();
@@ -1041,7 +1042,7 @@ bool CommitStagedMap(const std::filesystem::path& stagedMapFile,
         error = "Choose a valid Labs replacement arena.";
         return false;
     }
-    if (RocketLeagueRunning()) {
+    if (!allowWhileGameRunning && RocketLeagueRunning()) {
         error = "Close Rocket League before installing a Workshop map.";
         return false;
     }
@@ -1108,10 +1109,12 @@ bool CommitStagedMap(const std::filesystem::path& stagedMapFile,
         added.push_back(live);
     }
     if (!MoveFileExW(mapPath.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        const DWORD lastErr = GetLastError();
         for (const auto& path : added) {
             std::error_code ignored;
             std::filesystem::remove(path, ignored);
         }
+        SetLastError(lastErr);
         error = WindowsError("RocketSwap could not replace the selected arena");
         return false;
     }
