@@ -464,3 +464,22 @@ target_link_libraries(RocketSwapDecalStudioContracts PRIVATE miniz bcrypt winhtt
 if(MSVC)
     target_compile_options(RocketSwapDecalStudioContracts PRIVATE /W4 /permissive- /UNDEBUG /utf-8)
 endif()
+
+add_executable(RocketSwapRLBotContracts EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/rlbot-test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/backend/RLBotWire.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/backend/RLBotService.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/update/UpdateSignature.cpp")
+target_include_directories(RocketSwapRLBotContracts PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/single_include")
+target_compile_definitions(RocketSwapRLBotContracts PRIVATE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+    UNICODE
+    _UNICODE
+    _SILENCE_CXX20_U8PATH_DEPRECATION_WARNING)
+target_link_libraries(RocketSwapRLBotContracts PRIVATE bcrypt winhttp ws2_32)
+if(MSVC)
+    target_compile_options(RocketSwapRLBotContracts PRIVATE /W4 /permissive- /UNDEBUG /utf-8)
+endif()

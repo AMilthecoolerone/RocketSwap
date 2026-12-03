@@ -27,6 +27,7 @@ enum class PageId {
     DecalStudio,
     CarColors,
     WorkshopMaps,
+    RLBot,
     Tracker,
     Overlays,
     InputOverlay,

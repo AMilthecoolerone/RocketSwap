@@ -30,6 +30,7 @@
 #include "ui/pages/RankSpoofingPage.h"
 #include "ui/pages/OverlaysPage.h"
 #include "ui/pages/PresetsPage.h"
+#include "ui/pages/RLBotPage.h"
 #include "ui/pages/SettingsPage.h"
 #include "ui/pages/TitlesPage.h"
 #include "ui/pages/TrackerPage.h"
@@ -88,6 +89,7 @@ void Shell::Initialize(const backend::ServiceHub& services, app::AppState* state
     pages_[static_cast<size_t>(PageId::CarColors)] = std::make_unique<CarColorsPage>();
     pages_[static_cast<size_t>(PageId::Miscellaneous)] = std::make_unique<MiscellaneousPage>();
     pages_[static_cast<size_t>(PageId::WorkshopMaps)] = std::make_unique<WorkshopMapsPage>();
+    pages_[static_cast<size_t>(PageId::RLBot)] = std::make_unique<RLBotPage>();
     pages_[static_cast<size_t>(PageId::Tracker)] = std::make_unique<TrackerPage>();
     pages_[static_cast<size_t>(PageId::Overlays)] = std::make_unique<OverlaysPage>();
     pages_[static_cast<size_t>(PageId::InputOverlay)] = std::make_unique<InputOverlayPage>();

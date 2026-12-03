@@ -143,7 +143,8 @@ Get it at **[rocketswap.dev](https://rocketswap.dev/)**.
       <b>⚙️ App</b><br><br>
       ✅ <b>Epic Games, Steam &amp; Heroic</b> · <b>Signed Auto-Updates</b><br>
       ✅ <b>Repair Tool &amp; Error Reports</b> · <b>Discord Rich Presence</b><br>
-      ✅ <b>EN / ES / FR / DE</b> · <b>Refreshed UI &amp; Snow Background</b>
+      ✅ <b>EN / ES / FR / DE</b> · <b>Refreshed UI &amp; Snow Background</b><br>
+      🧪 <b>RLBot</b> — play offline against community AI bots (powered by <a href="https://rlbot.org">RLBot</a>)
     </td>
   </tr>
 </table>
@@ -219,7 +220,7 @@ Bug reports, fixes and new features are welcome. Please read **[CONTRIBUTING.md]
 
 ## License
 
-RocketSwap is licensed under the **GNU General Public License v3.0**: see [LICENSE](LICENSE). Third-party code keeps its own license: Dear ImGui, nlohmann/json and miniz in `third_party/` (all MIT), and the notices in `assets/licenses/`.
+RocketSwap is licensed under the **GNU General Public License v3.0**: see [LICENSE](LICENSE). Third-party code keeps its own license: Dear ImGui, nlohmann/json and miniz in `third_party/` (all MIT), and the notices in `assets/licenses/`. Offline bot matches are powered by **[RLBot](https://rlbot.org)** ([github.com/RLBot](https://github.com/RLBot), MIT License — see `assets/licenses/RLBot.LICENSE.txt`).
 
 The artwork in `.github/readme` was made for this repository. RocketSwap is not affiliated with Psyonix or Epic Games.
 

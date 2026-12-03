@@ -24,6 +24,7 @@ const std::vector<NavEntry>& NavEntries() {
         {PageId::FakeFriends, "Fake Friends", icons::Icon::User, nullptr, nullptr},
         {PageId::Miscellaneous, "Miscellaneous", icons::Icon::Misc, nullptr, nullptr},
         {PageId::WorkshopMaps, "Workshop", icons::Icon::Workshop, "Game tools", "Ctrl 8"},
+        {PageId::RLBot, "RLBot", icons::Icon::Cube, nullptr, nullptr},
         {PageId::Tracker, "Tracker", icons::Icon::Tracker, nullptr, nullptr},
         {PageId::Overlays, "Overlays", icons::Icon::Overlays, nullptr, nullptr},
         {PageId::Launch, "Launch", icons::Icon::Launch, nullptr, "Ctrl L"},

@@ -12,6 +12,7 @@
 #include "backend/LaunchPreparation.h"
 #include "backend/MatchMap.h"
 #include "app/SpecialTitles.h"
+#include "backend/RLBotService.h"
 #include "update/GameKeys.h"
 
 #include <windows.h>
@@ -831,6 +832,10 @@ void Application::Shutdown() {
     // on the user's profile after the app is gone.
     discordPresence_.SetEnabled(false);
     SpecialTitles::Instance().Stop();
+    {
+        std::string rlbotErr;
+        backend::RLBotRunner::Instance().StopMatch(rlbotErr);
+    }
     GameFpsOverlay::Instance().Shutdown();
     SavePreferences(state_.preferences);
     shell_.Shutdown();

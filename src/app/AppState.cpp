@@ -32,6 +32,7 @@ const char* PageTitle(PageId page) {
         case PageId::DecalStudio: return Tr("Decal Studio");
         case PageId::CarColors: return Tr("Car Colors");
         case PageId::WorkshopMaps: return Tr("Workshop Maps");
+        case PageId::RLBot: return Tr("RLBot");
         case PageId::Tracker: return Tr("Tracker");
         case PageId::Overlays: return Tr("Overlays");
         case PageId::InputOverlay: return Tr("Input Overlay");
@@ -72,6 +73,8 @@ const char* PageDescription(PageId page) {
             return "Build custom primary and accent color rows without replacing the stock palette.";
         case PageId::WorkshopMaps:
             return "Find community maps and manage the ones you have installed.";
+        case PageId::RLBot:
+            return "Play offline matches against community AI bots powered by RLBot.";
         case PageId::Tracker:
             return "Rank, session and match history.";
         case PageId::Overlays:
