@@ -15,6 +15,7 @@
 #include "backend/NativeAvatar.h"
 #include "backend/Appearance.h"
 #include "backend/CustomCars.h"
+#include "backend/WheelTrim.h"
 #include "backend/NativeUnderglow.h"
 #include "backend/NativePing.h"
 #include "backend/NativeInventory.h"
@@ -3727,6 +3728,8 @@ public:
         if (!cars.first) { lastError_ = cars.second; return false; }
         const auto appearance = RestoreAppearance(assets);
         if (!appearance.first) { lastError_ = appearance.second; return false; }
+        const auto wheelTrim = RestoreWheelTrim(assets);
+        if (!wheelTrim.first) { lastError_ = wheelTrim.second; return false; }
         auto settings = LoadAppearance();
         settings.headlightsEnabled = false;
         settings.flipResetEnabled = false;

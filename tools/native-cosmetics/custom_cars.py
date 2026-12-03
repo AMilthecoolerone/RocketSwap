@@ -239,12 +239,21 @@ def restore(state, token=None):
         raise ValueError('The car package is redirected.')
     current = digest(body)
     if current != original_hash:
-        if current != record['bodyHash']:
+        if current == record['bodyHash']:
+            backup = Path(state)/'backups'/(original_hash+'.upk')
+            if digest(backup) != original_hash:
+                raise ValueError('The original ' + ('game package' if runtime_file == 'TAGame.upk' else 'Octane') + ' backup failed verification.')
+            avatar.atomic(body, backup.read_bytes())
+        elif runtime_file == 'TAGame.upk' and current in avatar.verified_stock('TAGame.upk'):
+            # TAGame.upk is already a verified stock revision (restored by
+            # NativeUnderglow, launcher verify, or a game update). Retire the
+            # stale journal without overwriting stock; backups stay intact.
+            pass
+        else:
+            if runtime_file == 'TAGame.upk':
+                feature = 'Wheel Trim' if Path(state).name == 'WheelTrim' else 'Custom Cars'
+                raise ValueError(f'TAGame.upk changed outside {feature}; it was preserved.')
             raise ValueError('The Octane file changed outside Custom Cars; it was preserved.')
-        backup = Path(state)/'backups'/(original_hash+'.upk')
-        if digest(backup) != original_hash:
-            raise ValueError('The original Octane backup failed verification.')
-        avatar.atomic(body, backup.read_bytes())
     for item in record['models']:
         name = item['name']
         if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*\.upk', name):

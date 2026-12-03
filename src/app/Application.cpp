@@ -4,7 +4,10 @@
 #include "backend/DiagnosticContext.h"
 #include "backend/ArenaColors.h"
 #include "backend/LaunchSupport.h"
+#include "backend/Appearance.h"
 #include "backend/CarColors.h"
+#include "backend/CustomCars.h"
+#include "backend/WheelTrim.h"
 #include "backend/GameClose.h"
 #include "backend/LaunchPreparation.h"
 #include "backend/MatchMap.h"
@@ -324,6 +327,13 @@ bool RevertRocketSwapGameMods(backend::ServiceHub hub, const std::filesystem::pa
             ui::LogError("Arena colors", "Original arena colors could not be restored; the backup was retained.");
         }
     }
+
+    const auto customCars = backend::RestoreCustomCars(assets);
+    if (!customCars.first) { ok = false; ui::LogError("Custom Cars", customCars.second); }
+    const auto appearance = backend::RestoreAppearance(assets);
+    if (!appearance.first) { ok = false; ui::LogError("Appearance", appearance.second); }
+    const auto wheelTrim = backend::RestoreWheelTrim(assets);
+    if (!wheelTrim.first) { ok = false; ui::LogError("Wheel Trim", wheelTrim.second); }
 
     const auto colors = backend::RestoreCarColors(game.installPath, assets);
     if (!colors.first) { ok = false; ui::LogError("Car Colors", colors.second); }

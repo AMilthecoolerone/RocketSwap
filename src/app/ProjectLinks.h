@@ -16,7 +16,7 @@
 
 // Page where users open a new issue with a copied error report.
 #ifndef ROCKETSWAP_ISSUES_URL
-#define ROCKETSWAP_ISSUES_URL "https://github.com/" ROCKETSWAP_RELEASES_REPO "/issues/new"
+#define ROCKETSWAP_ISSUES_URL "https://github.com/RocketSwapDev/RocketSwap/issues/new"
 #endif
 
 // Public endpoint for optional Discord role sync and signed special title rosters.

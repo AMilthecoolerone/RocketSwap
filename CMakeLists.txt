@@ -40,7 +40,7 @@ endif()
 # source repository is private; existing installs update from there.
 set(ROCKETSWAP_RELEASES_REPO "AC-Storm-YT/RocketSwap_data" CACHE STRING "owner/name of the repository whose releases carry rocketswap.zip")
 set(ROCKETSWAP_CHANGELOG_URL "https://raw.githubusercontent.com/AC-Storm-YT/RocketSwap_data/main/changelog.txt" CACHE STRING "Raw URL of the plain-text changelog")
-set(ROCKETSWAP_ISSUES_URL "https://github.com/${ROCKETSWAP_RELEASES_REPO}/issues/new" CACHE STRING "Page for opening a new issue")
+set(ROCKETSWAP_ISSUES_URL "https://github.com/RocketSwapDev/RocketSwap/issues/new" CACHE STRING "Page for opening a new issue")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

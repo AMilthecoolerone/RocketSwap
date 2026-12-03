@@ -174,6 +174,47 @@ class InProcess(unittest.TestCase):
                          'stage=inventory_recovery_check package=ProjectX.upk observed_sha256=' + sha(b'projectx unknown'))
         self.assertTrue(s.journal.exists())
 
+    def test_wheel_trim_stale_journal_retired_when_tagame_is_verified_stock(self):
+        import custom_cars
+        cooked = self.root/'wt_game/TAGame/CookedPCConsole'
+        cooked.mkdir(parents=True)
+        (cooked/'TAGame.upk').write_bytes(self.old)  # clean stock TAGame.upk
+        state = self.root/'WheelTrim'
+        (state/'backups').mkdir(parents=True)
+        # Simulate v2.6.x WheelTrim layered on top of Underglow (H1 -> H2) while
+        # TAGame.upk was restored underneath to stock H0 (self.old).
+        underglow_h1 = b'tagame with underglow'
+        wheeltrim_h2 = b'tagame with underglow and wheeltrim'
+        (state/'backups'/(sha(underglow_h1)+'.upk')).write_bytes(underglow_h1)
+        journal = state/'session.json'
+        journal.write_text(json.dumps(dict(
+            kind='customCars', runtimeFile='TAGame.upk', token='wt-old',
+            cooked=str(cooked), original=sha(underglow_h1), bodyHash=sha(wheeltrim_h2), models=[]
+        )), encoding='utf-8')
+        custom_cars.restore(state)
+        self.assertFalse(journal.exists())
+        self.assertEqual(sha((cooked/'TAGame.upk').read_bytes()), sha(self.old))
+        self.assertTrue((state/'backups'/(sha(underglow_h1)+'.upk')).exists())
+
+    def test_wheel_trim_unknown_tagame_preserved_with_accurate_message(self):
+        import custom_cars
+        cooked = self.root/'wt_unknown/TAGame/CookedPCConsole'
+        cooked.mkdir(parents=True)
+        unknown = b'tagame modified by another tool'
+        (cooked/'TAGame.upk').write_bytes(unknown)
+        state = self.root/'WheelTrim'
+        (state/'backups').mkdir(parents=True)
+        journal = state/'session.json'
+        journal.write_text(json.dumps(dict(
+            kind='customCars', runtimeFile='TAGame.upk', token='wt-old',
+            cooked=str(cooked), original=sha(b'h1'), bodyHash=sha(b'h2'), models=[]
+        )), encoding='utf-8')
+        with self.assertRaises(ValueError) as caught:
+            custom_cars.restore(state)
+        self.assertEqual(str(caught.exception), 'TAGame.upk changed outside Wheel Trim; it was preserved.')
+        self.assertTrue(journal.exists())
+        self.assertEqual(sha((cooked/'TAGame.upk').read_bytes()), sha(unknown))
+
 
 @unittest.skipUnless(STOCK_PACKAGES, 'set ROCKETSWAP_STOCK_PACKAGES to a verified stock CookedPCConsole folder')
 class EndToEnd(unittest.TestCase):
