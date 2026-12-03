@@ -77,6 +77,13 @@ internal static class LocalWebHost
         if (path == "/api/player_ranks")
             return await RankService.PlayerRanksAsync(c.Request.QueryString["players"]);
 
+        if (path == "/api/streaks")
+        {
+            string? mode = c.Request.QueryString["mode"]; // e.g. ?mode=2v2
+            var (cur, maxW, maxL) = ComputeStreaks(s.Recent, mode);
+            return new { mode = string.IsNullOrWhiteSpace(mode) ? "all" : mode, current_streak = cur, max_win_streak = maxW, max_loss_streak = maxL };
+        }
+
         object value = path switch
         {
             "/api/ping" => new { ok = true, local_only = true },
@@ -134,15 +141,69 @@ internal static class LocalWebHost
         try { while (ws.State == WebSocketState.Open) { byte[] bytes=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { type="state", data=State(tracker!.Snapshot) },Json));await ws.SendAsync(bytes,WebSocketMessageType.Text,true,CancellationToken.None);await Task.Delay(400); } } catch { } finally { try { ws.Dispose(); } catch { } }
     }
     private static JsonObject State(Snapshot s)
-    {
+    { 
+        var (curStreak, maxWin, maxLoss) = ComputeStreaks(s.Recent);
         var core = new
         {
             connected=s.Connected, api_connected=s.Connected, rl_running=s.Connected, current_account=s.Live.Name, player_name=s.Live.Name, app_start_ts=DateTimeOffset.Now.Subtract(s.Duration).ToUnixTimeSeconds(),
-            session=new { wins=s.Wins, losses=s.Losses, matches_played=s.Wins+s.Losses, win_rate=s.Wins+s.Losses==0?0:Math.Round(s.Wins*100.0/(s.Wins+s.Losses),1), score=0, avg_score=0.0, goals=s.Goals, assists=s.Assists, saves=s.Saves, shots=s.Shots, touches=0, demos=0, crossbars=0, mvps=0, current_streak=0, max_win_streak=0, max_loss_streak=0 },
+            session=new { wins=s.Wins, losses=s.Losses, matches_played=s.Wins+s.Losses, win_rate=s.Wins+s.Losses==0?0:Math.Round(s.Wins*100.0/(s.Wins+s.Losses),1), score=0, avg_score=0.0, goals=s.Goals, assists=s.Assists, saves=s.Saves, shots=s.Shots, touches=0, demos=0, crossbars=0, mvps=0, current_streak=curStreak, max_win_streak=maxWin, max_loss_streak=maxLoss },
             match=new { active=s.Live.Active, status=s.Live.Active?"in progress":"waiting", blue_score=s.Live.Blue, orange_score=s.Live.Orange, time_seconds=s.Live.Time, overtime=s.Live.Overtime, my_team=s.Live.Team, arena="", ball_speed=s.Live.BallSpeed, mode=s.Live.Playlist },
             scoreboard=s.Live.Players.Select(p=>new { name=p.Name,team=p.Team,score=p.Score,goals=p.Goals,assists=p.Assists,saves=p.Saves,shots=p.Shots,touches=p.Touches,crossbars=0,demos=p.Demos,primary_id=p.PrimaryId,platform=PlatformOf(p.PrimaryId),tracker_id=TrackerIdOf(p.Name,p.PrimaryId),is_me=p.Name==s.Live.Name }).ToArray(), log=Array.Empty<object>(), current_players=s.Live.Players.Select(p=>p.Name).ToArray(), api_port=49123, web_port=8765, speed_unit="km/h", local_only=true,
         };
         return JsonSerializer.SerializeToNode(core, Json)!.AsObject();
+    }
+
+    private static bool MatchesPlaylist(MatchRow m, string? playlist) =>
+        string.IsNullOrWhiteSpace(playlist) || m.Playlist.Equals(playlist, StringComparison.OrdinalIgnoreCase);
+
+    private static (int current, int maxWin, int maxLoss) ComputeStreaks(MatchRow[] recent, string? playlist = null)
+    {
+        if (recent.Length == 0) return (0, 0, 0);
+
+        // 1. Current streak: recent[0] is the newest match.
+        // Stop as soon as a matching game has a different result.
+        int current = 0;
+        string? first = null;
+        foreach (MatchRow m in recent)
+        {
+            if (!MatchesPlaylist(m, playlist)) continue;
+
+            if (first == null)
+            {
+                first = m.Result;
+                if (first != "win" && first != "loss") break;
+            }
+
+            if (m.Result != first) break;
+            current += (first == "win") ? 1 : -1; // +3 = 3 win streak, -2 = 2 loss streak
+        }
+
+        // 2. Best win streak & longest loss streak across recent history.
+        int winRun = 0, lossRun = 0, maxWin = 0, maxLoss = 0;
+        foreach (MatchRow m in recent)
+        {
+            if (!MatchesPlaylist(m, playlist)) continue;
+
+            if (m.Result == "win")
+            {
+                winRun++;
+                lossRun = 0;
+                maxWin = Math.Max(maxWin, winRun);
+            }
+            else if (m.Result == "loss")
+            {
+                lossRun++;
+                winRun = 0;
+                maxLoss = Math.Max(maxLoss, lossRun);
+            }
+            else
+            {
+                winRun = 0;
+                lossRun = 0;
+            }
+        }
+
+        return (current, maxWin, maxLoss);
     }
     private static long ToUnix(this DateTime value)=>new DateTimeOffset(value).ToUnixTimeSeconds();
 }

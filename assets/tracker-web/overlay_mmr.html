@@ -1,44 +1,178 @@
 <!doctype html>
 <html lang="en">
+
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MMR Tracker</title>
-<style>
-  :root { --primary:#f2f5fa; --muted:rgba(233,238,247,.5); --up:#43e08a; --down:#ff6b6b; --tier:#6ea8fe; }
-  * { margin:0; padding:0; box-sizing:border-box; }
-  html,body { width:100%; height:100%; background:transparent; overflow:hidden;
-    font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif; -webkit-font-smoothing:antialiased;
-    user-select:none; cursor:default; }
-  /* Boxless: a tier-tinted mark, the rank text and a big +/- delta. */
-  #wrap { position:absolute; inset:0; display:flex; align-items:center; gap:3%; padding:0 3% 0 2%;
-    text-shadow:0 2px 9px rgba(0,0,0,.9), 0 0 2px rgba(0,0,0,.75); transition:opacity 120ms ease; }
-  #mark { height:64%; aspect-ratio:1; flex:0 0 auto; color:var(--tier);
-    filter:drop-shadow(0 2px 5px rgba(0,0,0,.55)); }
-  #mark svg { width:100%; height:100%; }
-  #text { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; justify-content:center; gap:4%; }
-  #rank { font-size:25vh; font-weight:800; color:var(--tier); line-height:1.05;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #rank .div { color:var(--primary); opacity:.75; font-weight:700; }
-  #sub { font-size:19vh; font-weight:600; color:var(--muted); line-height:1.05;
-    white-space:nowrap; display:flex; align-items:center; gap:.5em; }
-  #sub .n { color:var(--primary); font-weight:800; font-variant-numeric:tabular-nums; }
-  #sub .dot { width:.34em; height:.34em; border-radius:50%; background:var(--tier); flex:0 0 auto; }
-  #delta { flex:0 0 auto; font-size:38vh; font-weight:800; font-variant-numeric:tabular-nums;
-    letter-spacing:-.02em; padding-left:2%; opacity:0; transition:opacity .25s ease; }
-  #delta.show { opacity:1; }
-  #delta.fresh { animation:pop 1s cubic-bezier(.2,.9,.2,1); }
-  #delta.up { color:var(--up); } #delta.down { color:var(--down); }
-  @keyframes pop { 0%{ transform:translateY(-7px) scale(1.4);} 55%{ transform:translateY(0) scale(1);} 100%{ transform:none; } }
-  #wrap.unavailable { opacity:.55; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MMR Tracker</title>
+  <style>
+    :root {
+      --primary: #f2f5fa;
+      --muted: rgba(233, 238, 247, .5);
+      --up: #43e08a;
+      --down: #ff6b6b;
+      --tier: #6ea8fe;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      cursor: default;
+    }
+
+    /* Boxless: a tier-tinted mark, the rank text and a big +/- delta. */
+    #wrap {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      gap: 3%;
+      padding: 0 3% 0 2%;
+      text-shadow: 0 2px 9px rgba(0, 0, 0, .9), 0 0 2px rgba(0, 0, 0, .75);
+      transition: opacity 120ms ease;
+    }
+
+    #mark {
+      height: 64%;
+      aspect-ratio: 1;
+      flex: 0 0 auto;
+      color: var(--tier);
+      filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .55));
+    }
+
+    #mark svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    #text {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4%;
+    }
+
+    #rank {
+      font-size: 25vh;
+      font-weight: 800;
+      color: var(--tier);
+      line-height: 1.05;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #rank .div {
+      color: var(--primary);
+      opacity: .75;
+      font-weight: 700;
+    }
+
+    #sub {
+      font-size: 19vh;
+      font-weight: 600;
+      color: var(--muted);
+      line-height: 1.05;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: .5em;
+    }
+
+    #sub .n {
+      color: var(--primary);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #sub .dot {
+      width: .34em;
+      height: .34em;
+      border-radius: 50%;
+      background: var(--tier);
+      flex: 0 0 auto;
+    }
+
+    #sub .streak {
+      font-weight: 800;
+    }
+
+    #sub .streak.win {
+      color: var(--up);
+    }
+
+    #sub .streak.loss {
+      color: var(--down);
+    }
+
+    #delta {
+      flex: 0 0 auto;
+      font-size: 38vh;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -.02em;
+      padding-left: 2%;
+      opacity: 0;
+      transition: opacity .25s ease;
+    }
+
+    #delta.show {
+      opacity: 1;
+    }
+
+    #delta.fresh {
+      animation: pop 1s cubic-bezier(.2, .9, .2, 1);
+    }
+
+    #delta.up {
+      color: var(--up);
+    }
+
+    #delta.down {
+      color: var(--down);
+    }
+
+    @keyframes pop {
+      0% {
+        transform: translateY(-7px) scale(1.4);
+      }
+
+      55% {
+        transform: translateY(0) scale(1);
+      }
+
+      100% {
+        transform: none;
+      }
+    }
+
+    #wrap.unavailable {
+      opacity: .55;
+    }
+  </style>
 </head>
+
 <body>
   <div id="wrap">
     <div id="mark">
       <svg viewBox="0 0 24 24" fill="none">
-        <path d="M12 2 21 8v8l-9 6-9-6V8z" stroke="currentColor" stroke-width="1.4"/>
-        <path d="M12 6.5 16.5 9.5v5L12 17.5 7.5 14.5v-5z" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-width="1.1"/>
+        <path d="M12 2 21 8v8l-9 6-9-6V8z" stroke="currentColor" stroke-width="1.4" />
+        <path d="M12 6.5 16.5 9.5v5L12 17.5 7.5 14.5v-5z" fill="currentColor" fill-opacity=".2" stroke="currentColor"
+          stroke-width="1.1" />
       </svg>
     </div>
     <div id="text">
@@ -47,74 +181,95 @@
     </div>
     <div id="delta"></div>
   </div>
-<script>
-(function () {
-  var wrap=document.getElementById('wrap'), root=document.documentElement,
-      rankEl=document.getElementById('rank'), subEl=document.getElementById('sub'),
-      deltaEl=document.getElementById('delta');
+  <script>
+    (function () {
+      var wrap = document.getElementById('wrap'), root = document.documentElement,
+        rankEl = document.getElementById('rank'), subEl = document.getElementById('sub'),
+        deltaEl = document.getElementById('delta');
 
-  var params=new URLSearchParams(location.search), o=parseFloat(params.get('o'));
-  wrap.style.opacity=isFinite(o)?Math.min(1,Math.max(.2,o)):0.92;
-  window.__setOpacity=function(v){ v=parseFloat(v); if(isFinite(v)) wrap.style.opacity=Math.min(1,Math.max(.2,v)); };
+      var params = new URLSearchParams(location.search), o = parseFloat(params.get('o'));
+      wrap.style.opacity = isFinite(o) ? Math.min(1, Math.max(.2, o)) : 0.92;
+      window.__setOpacity = function (v) { v = parseFloat(v); if (isFinite(v)) wrap.style.opacity = Math.min(1, Math.max(.2, v)); };
 
-  // Colour the rank text + mark by tier, no rank image needed.
-  function tierColor(tier){
-    var t=(tier||'').toLowerCase();
-    if(t.indexOf('supersonic')>=0) return '#f0f3ff';
-    if(t.indexOf('grand champion')>=0) return '#ff5a5f';
-    if(t.indexOf('champion')>=0) return '#c56cf0';
-    if(t.indexOf('diamond')>=0) return '#5aa3ff';
-    if(t.indexOf('platinum')>=0) return '#54d6c6';
-    if(t.indexOf('gold')>=0) return '#f5c542';
-    if(t.indexOf('silver')>=0) return '#c2ccd8';
-    if(t.indexOf('bronze')>=0) return '#c08457';
-    return '#6ea8fe';
-  }
-  function shortDiv(div){ return (div||'').replace(/division/i,'Div').trim(); }
+      // Colour the rank text + mark by tier, no rank image needed.
+      function tierColor(tier) {
+        var t = (tier || '').toLowerCase();
+        if (t.indexOf('supersonic') >= 0) return '#f0f3ff';
+        if (t.indexOf('grand champion') >= 0) return '#ff5a5f';
+        if (t.indexOf('champion') >= 0) return '#c56cf0';
+        if (t.indexOf('diamond') >= 0) return '#5aa3ff';
+        if (t.indexOf('platinum') >= 0) return '#54d6c6';
+        if (t.indexOf('gold') >= 0) return '#f5c542';
+        if (t.indexOf('silver') >= 0) return '#c2ccd8';
+        if (t.indexOf('bronze') >= 0) return '#c08457';
+        return '#6ea8fe';
+      }
+      function shortDiv(div) { return (div || '').replace(/division/i, 'Div').trim(); }
 
-  function setSub(mmr, mode){
-    subEl.innerHTML='';
-    var n=document.createElement('span'); n.className='n'; n.textContent=mmr; subEl.appendChild(n);
-    subEl.appendChild(document.createTextNode(' MMR'));
-    if(mode){ var d=document.createElement('span'); d.className='dot'; subEl.appendChild(d);
-      subEl.appendChild(document.createTextNode(mode)); }
-  }
+      function setSub(mmr, mode, streak) {
+        subEl.innerHTML = '';
+        var n = document.createElement('span'); n.className = 'n'; n.textContent = mmr; subEl.appendChild(n);
+        subEl.appendChild(document.createTextNode(' MMR'));
+        if (mode) {
+          var d = document.createElement('span'); d.className = 'dot'; subEl.appendChild(d);
+          subEl.appendChild(document.createTextNode(mode));
+        }
+        if (streak) {
+          var d2 = document.createElement('span'); d2.className = 'dot'; subEl.appendChild(d2);
+          var st = document.createElement('span');
+          st.className = 'streak ' + (streak > 0 ? 'win' : 'loss');
+          st.textContent = Math.abs(streak) + (streak > 0 ? 'W' : 'L');
+          subEl.appendChild(st);
+        }
+      }
 
-  var lastDeltaAt=0;
-  function apply(d){
-    if(!d || !d.ok){
-      wrap.classList.add('unavailable'); root.style.setProperty('--tier','#6ea8fe');
-      rankEl.textContent='Rank unavailable'; setSub('—',''); deltaEl.className=''; return;
-    }
-    var mode=d.mode||'';
-    var available=d.available!==false && Number(d.mmr)>0;
-    wrap.classList.toggle('unavailable', !available);
+      var lastDeltaAt = 0;
+      function apply(d, streak) {
+        if (!d || !d.ok) {
+          wrap.classList.add('unavailable'); root.style.setProperty('--tier', '#6ea8fe');
+          rankEl.textContent = 'Rank unavailable'; setSub('—', ''); deltaEl.className = ''; return;
+        }
+        var mode = d.mode || '';
+        var available = d.available !== false && Number(d.mmr) > 0;
+        wrap.classList.toggle('unavailable', !available);
 
-    if(available){
-      root.style.setProperty('--tier', tierColor(d.tier));
-      var tier=(d.tier||'').trim(), div=shortDiv(d.div);
-      rankEl.innerHTML = tier ? (div ? tier+' <span class="div">'+div+'</span>' : tier) : 'Ranked';
-      setSub(d.mmr, mode);
-    } else {
-      root.style.setProperty('--tier','#6ea8fe');
-      rankEl.textContent = 'Ranked '+mode;
-      setSub('—', mode);
-    }
+        if (available) {
+          root.style.setProperty('--tier', tierColor(d.tier));
+          var tier = (d.tier || '').trim(), div = shortDiv(d.div);
+          rankEl.innerHTML = tier ? (div ? tier + ' <span class="div">' + div + '</span>' : tier) : 'Ranked';
+          setSub(d.mmr, mode, streak);
+        } else {
+          root.style.setProperty('--tier', '#6ea8fe');
+          rankEl.textContent = 'Ranked ' + mode;
+          setSub('—', mode, streak);
+        }
 
-    if(available && typeof d.delta==='number' && d.delta!==0 && d.delta_at){
-      var age=Date.now()/1000 - d.delta_at, visible=age < 6*3600, fresh=age < 14;
-      if(visible){
-        deltaEl.textContent=(d.delta>0?'+':'')+d.delta;
-        deltaEl.className='show '+(fresh?'fresh ':'')+(d.delta>0?'up':'down');
-        if(fresh && d.delta_at!==lastDeltaAt){ deltaEl.classList.remove('fresh'); void deltaEl.offsetWidth; deltaEl.classList.add('fresh'); }
-        lastDeltaAt=d.delta_at;
-      } else { deltaEl.className=''; deltaEl.textContent=''; }
-    } else { deltaEl.className=''; deltaEl.textContent=''; }
-  }
+        if (available && typeof d.delta === 'number' && d.delta !== 0 && d.delta_at) {
+          var age = Date.now() / 1000 - d.delta_at, visible = age < 6 * 3600, fresh = age < 14;
+          if (visible) {
+            deltaEl.textContent = (d.delta > 0 ? '+' : '') + d.delta;
+            deltaEl.className = 'show ' + (fresh ? 'fresh ' : '') + (d.delta > 0 ? 'up' : 'down');
+            if (fresh && d.delta_at !== lastDeltaAt) { deltaEl.classList.remove('fresh'); void deltaEl.offsetWidth; deltaEl.classList.add('fresh'); }
+            lastDeltaAt = d.delta_at;
+          } else { deltaEl.className = ''; deltaEl.textContent = ''; }
+        } else { deltaEl.className = ''; deltaEl.textContent = ''; }
+      }
 
-  async function poll(){ try { apply(await (await fetch('/api/my_mmr',{cache:'no-store'})).json()); } catch(e){} }
-  poll(); setInterval(poll, 2500);
-})();
-</script>
+      async function poll() {
+        try {
+          var d = await (await fetch('/api/my_mmr', { cache: 'no-store' })).json();
+          var streak = 0;
+          try {
+            var q = d && d.mode ? ('?mode=' + encodeURIComponent(d.mode)) : '';
+            var s = await (await fetch('/api/streaks' + q, { cache: 'no-store' })).json();
+            if (s && typeof s.current_streak === 'number') streak = s.current_streak;
+          } catch (e) { }
+          apply(d, streak);
+        } catch (e) { }
+
+      } poll(); setInterval(poll, 2500);
+    })();
+  </script>
 </body>
+
 </html>
