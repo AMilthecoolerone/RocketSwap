@@ -23,3 +23,12 @@
 #ifndef ROCKETSWAP_TITLES_API_URL
 #define ROCKETSWAP_TITLES_API_URL "https://rocket-swap-auth.alphymods.workers.dev"
 #endif
+
+// Public Discord Developer Application ID and invite URL used for local Discord Rich Presence.
+#ifndef ROCKETSWAP_DISCORD_CLIENT_ID
+#define ROCKETSWAP_DISCORD_CLIENT_ID "1519516927377145986"
+#endif
+
+#ifndef ROCKETSWAP_DISCORD_INVITE_URL
+#define ROCKETSWAP_DISCORD_INVITE_URL "https://discord.gg/Gfdvwjdwz4"
+#endif

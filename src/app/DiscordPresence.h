@@ -5,6 +5,8 @@
 #include <string>
 #include <thread>
 
+#include "app/ProjectLinks.h"
+
 namespace rs::app {
 
 class DiscordPresence {
@@ -23,9 +25,10 @@ private:
 
     HANDLE pipe_ = INVALID_HANDLE_VALUE;
     std::atomic_bool enabled_{false};
+    bool loggedConnectError_ = false;
     std::thread worker_;
-    std::string clientId_ = "1519516927377145986";
-    std::string joinUrl_ = "https://discord.gg/Gfdvwjdwz4";
+    std::string clientId_ = ROCKETSWAP_DISCORD_CLIENT_ID;
+    std::string joinUrl_ = ROCKETSWAP_DISCORD_INVITE_URL;
 };
 
 }  // namespace rs::app

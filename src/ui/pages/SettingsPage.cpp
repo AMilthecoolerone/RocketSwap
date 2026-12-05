@@ -212,7 +212,7 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     const float toggleWidth = ToggleSize().x;
     const char* certificateHelp = "Off: approve once and keep it installed. On: remove it when the game closes; Windows asks again next launch.";
     const float certificateHeight = height(certificateHelp, toggleWidth);
-    const char* presenceHelp = "Show RocketSwap activity on your Discord profile.";
+    const char* presenceHelp = "Show RocketSwap and live match activity on Discord Desktop while Rocket League is running.";
     const float presenceHeight = height(presenceHelp, toggleWidth);
     auto privacyRows = BeginSettingsPanel(area, certificateHeight + presenceHeight);
     Toggle("##automaticCertificateRemoval",

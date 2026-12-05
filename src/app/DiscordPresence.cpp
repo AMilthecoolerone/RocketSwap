@@ -85,6 +85,13 @@ bool DiscordPresence::ReadFrame(int& opcode, std::string& json, DWORD timeoutMs)
 
 bool DiscordPresence::Connect() {
     Disconnect();
+    if (clientId_.empty()) {
+        if (!loggedConnectError_) {
+            loggedConnectError_ = true;
+            rs::ui::LogWarning("Discord Rich Presence", "No Discord application ID is configured.");
+        }
+        return false;
+    }
     for (int index = 0; index < 10 && enabled_; ++index) {
         const std::wstring name = L"\\\\.\\pipe\\discord-ipc-" + std::to_wstring(index);
         pipe_ = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -93,7 +100,25 @@ bool DiscordPresence::Connect() {
         if (!Send(0, handshake.dump())) { Disconnect(); continue; }
         int opcode = 0; std::string payload;
         if (!ReadFrame(opcode, payload, 2500) || opcode != 1) { Disconnect(); continue; }
-        if(!PresenceReadyHasUser(payload)) { Disconnect(); continue; }
+        if(!PresenceReadyHasUser(payload)) {
+            if (!loggedConnectError_) {
+                loggedConnectError_ = true;
+                std::string reason = "Discord rejected the Rich Presence handshake.";
+                try {
+                    const auto reply = nlohmann::json::parse(payload);
+                    if (PresenceReplyIsError(reply)) {
+                        const auto data = reply.value("data", nlohmann::json::object());
+                        if (data.is_object() && data.contains("message") && data["message"].is_string()) {
+                            reason = data["message"].get<std::string>();
+                        }
+                    }
+                } catch (...) {}
+                rs::ui::LogWarning("Discord Rich Presence", reason);
+            }
+            Disconnect();
+            continue;
+        }
+        loggedConnectError_ = false;
         return true;
     }
     return false;
@@ -112,8 +137,10 @@ void DiscordPresence::Run() {
             const std::string details = PresenceDetails(match);
             const std::string state = PresenceScore(match);
             nlohmann::json activityData{{"name", "RocketSwap"}, {"details", details},
-                {"timestamps", {{"start", started}}},
-                {"buttons", nlohmann::json::array({{{"label", "Join The Discord"}, {"url", joinUrl_}}})}};
+                {"timestamps", {{"start", started}}}};
+            if (!joinUrl_.empty()) {
+                activityData["buttons"] = nlohmann::json::array({{{"label", "Join The Discord"}, {"url", joinUrl_}}});
+            }
             if (!state.empty()) activityData["state"] = state;
             if (PresenceMatch(match) && !match.overtime && match.seconds > 0)
                 activityData["timestamps"] = {{"end", static_cast<std::int64_t>(time(nullptr)) + match.seconds}};
