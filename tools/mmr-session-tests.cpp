@@ -59,5 +59,21 @@ int main() {
     assert(!offline.Presence(10,false,true,true).active);
     log.Line("PartyChallenge: InitializeCompetitiveChallenges Online_X.UniqueNetIDToString(OnlinePlayer.PlayerID)=(Epic|test-local|0)");
     assert(log.primaryId=="Epic|test-local|0");
+
+    MatchLogContext mmrLog;
+    mmrLog.Line("[0054.34] Matchmaking: OnlineGameMatchmaking_X::RecordStart");
+    mmrLog.Line("[0054.34] Matchmaking: Pre-divide PartyLeaderMMR: 64.6767");
+    mmrLog.Line("[0054.34] Matchmaking: StartMatchmaking at 2026-12-05 01:11:43 in EU5 for playlists 2 on game server ");
+    mmrLog.Line("[0054.34] Matchmaking: PreferredRegions.Length=(1) PreferredPlaylists.Length=(1) Party.GetOrderedPartyMemberIDs().Length=(1)");
+    mmrLog.Line("[0074.49] JoinGame: StartJoin Reservation=((Playlist=2)) JoinSettings=((PlaylistId=2))");
+    mmrLog.Line("[0079.89] DevNet: Browse: 127.0.0.1:50406/Stadium_P?Name=.");
+    assert(mmrLog.OnlineMmr(2) == 1394 && mmrLog.OnlineMmr(11) == 0);
+    mmrLog.Line("[0090.00] Matchmaking: OnlineGameMatchmaking_X::RecordStart");
+    mmrLog.Line("[0090.00] Matchmaking: Pre-divide PartyLeaderMMR: 70.0000");
+    mmrLog.Line("[0090.00] Matchmaking: StartMatchmaking at 2026-12-05 01:15:00 in EU5 for playlists 11 on game server ");
+    mmrLog.Line("[0090.00] Matchmaking: PreferredRegions.Length=(1) PreferredPlaylists.Length=(1) Party.GetOrderedPartyMemberIDs().Length=(2)");
+    mmrLog.Line("[0095.00] JoinGame: StartJoin Reservation=((Playlist=11)) JoinSettings=((PlaylistId=11))");
+    mmrLog.Line("[0099.00] DevNet: Browse: 127.0.0.1:50407/Stadium_P?Name=.");
+    assert(mmrLog.OnlineMmr(11) == 0);
     std::cout << "Ranked session and game playlist tests passed\n";
 }

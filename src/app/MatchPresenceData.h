@@ -54,7 +54,7 @@ inline std::string PresenceDetails(const MatchPresence& m) {
     if(m.active && m.replay) return "Watching a replay";
     if(!PresenceMatch(m)) return "Playing Rocket League";
     return (m.ranked ? "Ranked " : "")+m.playlist+
-        (m.ranked && m.mmr>0 ? " | MMR: "+std::to_string(m.mmr) : "");
+        (m.mmr>0 ? " | MMR: "+std::to_string(m.mmr) : "");
 }
 inline std::string PresenceScore(const MatchPresence& m) {
     if(!PresenceMatch(m)) return "";

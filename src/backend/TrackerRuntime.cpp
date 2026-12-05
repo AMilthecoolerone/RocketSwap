@@ -1733,6 +1733,9 @@ struct Runtime::Impl {
                 if (rank.mmr > 0) live.mmr = rank.mmr;
             }
         }
+        if (live.mmr <= 0 && live.active && !live.freeplay && !live.replay) {
+            live.mmr = logContext.OnlineMmr(live.playlistId);
+        }
         // Fetch ratings as soon as players appear. Waiting until the user
         // opens the scoreboard leaves only loading placeholders at kickoff.
         if (LoadOverlayEntry("Magic Rank").enabled ||

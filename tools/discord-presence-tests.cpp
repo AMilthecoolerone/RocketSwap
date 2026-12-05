@@ -19,7 +19,8 @@ int main() {
     assert(PresenceScore(m)=="Score 3 - 2 | 2:05 remaining");
     m.overtime=true; assert(PresenceScore(m)=="Score 3 - 2 | Overtime");
     m.mmr=0; assert(PresenceDetails(m)=="Ranked 2v2");
-    m.ranked=false; m.mmr=1450; assert(PresenceDetails(m)=="2v2");
+    m.ranked=false; m.mmr=1450; assert(PresenceDetails(m)=="2v2 | MMR: 1450");
+    m.mmr=0; assert(PresenceDetails(m)=="2v2");
     m.replay=true; assert(PresenceDetails(m)=="Watching a replay" && PresenceScore(m).empty());
     m=Read("L\t1\tHoops\t1\t2\t60\t0\t0\tTester\t0\t900\t27\t0\t0\t1000\n");
     assert(PresenceDetails(m)=="Ranked Hoops | MMR: 900");
