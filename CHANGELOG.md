@@ -1,5 +1,6 @@
 # Unreleased
 
+- Name Spoofing's **Auto-fill** finds your Epic Account ID again with the new Epic Games Launcher. It now reads the new launcher's signed-in account, and still works with the old launcher.
 - Refreshed the RLBot page layout, and RLBot, Fake Friends and Decal Studio now have their own sidebar icons.
 - Lobby and Match Map in Miscellaneous now show a picture of each map, so you can tell them apart without knowing the names.
 - Added **Aerial Trainer** (Miscellaneous): in Freeplay your car is held mid-air at the centre of the field while ghost cars (Octane, Fennec or Dominus) fly in from ahead; match each ghost's orientation before it reaches you for score, accuracy and combo over a 256-ghost run, with a suggested-input stick guide, optional hitbox outlines and Easy/Medium/Hard. Built as a reversible game-script edit restored after the game closes; no injection or BakkesMod. Concept by TKO.
