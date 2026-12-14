@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <windows.h>
 
+#include "backend/EpicAccount.h"
 #include "ui/components/Button.h"
 #include "ui/components/PageHeader.h"
 #include "ui/components/Panel.h"
@@ -35,28 +36,7 @@ std::string DetectEpicId() {
     wchar_t p[32768]{};
     const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", p, static_cast<DWORD>(std::size(p)));
     if (n == 0 || n >= std::size(p)) return {};
-    const auto dir = std::filesystem::path(p) / L"EpicGamesLauncher" / L"Saved" / L"Data";
-    std::filesystem::file_time_type newest{};
-    std::string found;
-    std::error_code ec;
-    try {
-        for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
-            if (ec) { ec.clear(); continue; }
-            std::error_code fileEc;
-            if (!e.is_regular_file(fileEc) || fileEc || e.path().extension() != L".dat") continue;
-            std::string stem = e.path().stem().string();
-            if (stem.rfind("OC_", 0) == 0) stem.erase(0, 3);
-            const bool valid = stem.size() == 32 &&
-                               std::all_of(stem.begin(), stem.end(),
-                                           [](unsigned char c) { return std::isxdigit(c) != 0; });
-            const auto time = e.last_write_time(fileEc);
-            if (valid && !fileEc && time > newest) { newest = time; found = stem; }
-        }
-    } catch (const std::filesystem::filesystem_error&) {
-    }
-    std::transform(found.begin(), found.end(), found.begin(),
-                   [](unsigned char c) { return (char)std::tolower(c); });
-    return found;
+    return backend::DetectEpicAccountId(std::filesystem::path(p));
 }
 
 bool ValidId(const std::string& id) {
@@ -175,7 +155,7 @@ void NameSpoofingPage::Draw(const ImRect& content, PageContext& context) {
             else {
                 accountId_ = detected;
                 PushToast(ToastTone::Success, "Epic Account ID found",
-                          "Filled from the most recent Epic Launcher account file.");
+                          "Filled from the account that last signed in to the Epic Games Launcher.");
             }
         }
     }

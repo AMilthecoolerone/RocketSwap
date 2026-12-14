@@ -386,6 +386,9 @@ add_executable(RocketSwapGameInstallContracts EXCLUDE_FROM_ALL tools/game-instal
 add_executable(RocketSwapEpicInstallContracts EXCLUDE_FROM_ALL tools/epic-install-test.cpp)
 target_include_directories(RocketSwapEpicInstallContracts PRIVATE src third_party/json/single_include)
 set_target_properties(RocketSwapEpicInstallContracts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+add_executable(RocketSwapEpicAccountContracts EXCLUDE_FROM_ALL tools/epic-account-test.cpp)
+target_include_directories(RocketSwapEpicAccountContracts PRIVATE src third_party/json/single_include)
+set_target_properties(RocketSwapEpicAccountContracts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_executable(RocketSwapInstantSuiteContracts EXCLUDE_FROM_ALL tools/instant-suite-settings-test.cpp src/backend/NativeAvatar.cpp
     src/app/PrivateBuildArchive.cpp)
 target_include_directories(RocketSwapInstantSuiteContracts PRIVATE src third_party/json/single_include)
