@@ -1,14 +1,18 @@
-# Unreleased
+# RocketSwap v2.7.3
 
-- Name Spoofing's **Auto-fill** finds your Epic Account ID again with the new Epic Games Launcher. It now reads the new launcher's signed-in account, and still works with the old launcher.
-- Refreshed the RLBot page layout, and RLBot, Fake Friends and Decal Studio now have their own sidebar icons.
-- Lobby and Match Map in Miscellaneous now show a picture of each map, so you can tell them apart without knowing the names.
-- Map Merge now shows a picture of the field arena and the surroundings arena you picked.
-- Added **Aerial Trainer** (Miscellaneous): in Freeplay your car is held mid-air at the centre of the field while ghost cars (Octane, Fennec or Dominus) fly in from ahead; match each ghost's orientation before it reaches you for score, accuracy and combo over a 256-ghost run, with a suggested-input stick guide, optional hitbox outlines and Easy/Medium/Hard. Built as a reversible game-script edit restored after the game closes; no injection or BakkesMod. Concept by TKO.
-- Added **Decal Studio**: native Direct3D 11 3D car viewport and synced 2D UV canvas to paint, fill, layer, and stamp PNG decals onto locally extracted Rocket League vehicles, then save packs directly to Custom Decals or export RocketSwap-compatible decal ZIPs and diffuse PNGs.
-- Added **In-Game Workshop Map Switcher & Downloader**: pre-install multiple Workshop maps across Rocket League's Freeplay-supported `Labs_*_P` arenas, toggle a non-activating overlay in-game (`F9` or controller `LB + RB + Back`, configurable under Overlays -> Workshop menu) to switch & launch directly into Freeplay or search, download & live-install BakkesPlugins maps into unused Freeplay slots without closing Rocket League (falling back to exit-time install if an arena is locked).
-- Fixed Auto-detect for Epic Games not finding Rocket League in the newer launcher's default folder (`C:\Users\<you>\Epic Games`). It now checks Epic's install list, then `C:\Program Files\Epic Games` and your user folder.
-- Decal Studio has a new layout: a tool rail, 3D, UV map and split views, and a collapsible inspector for tools, layers, car paint and export. You can import PNG or JPG images as their own layers and move, scale, rotate, flip, tint, blend and fade them. 212 of 219 cars and most stock decals now load, instead of only a handful.
+RLBot, Decal Studio, Workshop Menu, Aerial Trainer & Game Update - December 14, 2026.
+
+- Updated RocketSwap for the December 14, 2026 Rocket League game update (build 261208) and fixed package header layout alignment across live lobby, menu, aerial trainer, wheel trim, and custom car patchers.
+- Added **RLBot** tab: play offline matches against community RLBot v5 AI bots directly from RocketSwap with real bot icons, drag-and-drop team setup, custom `bot.toml` / folder support, `*.bot.toml` multi-variant detection (e.g. Ripple v1.0 & v1.1), collapsible match mutators, on-demand SHA-256 verified RLBotServer download, and RLBot attribution.
+- Added **Decal Studio**: native Direct3D 11 3D car viewport, UV map, and split view with a tool rail (Orbit, Brush, Eraser, Fill, Image, Pick) and collapsible inspector. Import PNG/JPG images as movable, scalable, rotatable, tinted, and blendable layers with full undo/redo, save directly to Custom Decals or export ZIP/PNG packs, with support expanded to 212 of 219 cars and diffuse-style decals.
+- Added **In-Game Workshop Map Switcher & Downloader**: pre-install multiple Workshop maps across Rocket League's Freeplay-supported `Labs_*_P` arenas, toggle a non-activating overlay in-game (`F9` or controller `LB + RB + Back`, configurable under Overlays -> Workshop menu) to switch & launch directly into Freeplay or search, download & live-install BakkesPlugins maps into unused Freeplay slots without closing Rocket League.
+- Added **Map Merge** (Miscellaneous): play one arena's field inside another arena's surroundings (online matches included) via the Match Map pipeline, with arena preview pictures.
+- Added **Aerial Trainer** (Miscellaneous): in-Freeplay aerial orientation trainer where your car is held mid-air while ghost cars (Octane, Fennec, or Dominus) approach from ahead; tracks score, accuracy, and combo over a 256-ghost run with a suggested-input stick guide, optional hitbox outlines, and Easy/Medium/Hard difficulty (concept by TKO).
+- Added arena preview photos for **Lobby**, **Match Map**, and **Map Merge** in Miscellaneous, plus dedicated sidebar icons for RLBot, Fake Friends, and Decal Studio.
+- Added win/loss streak calculation (`current_streak`, `max_win_streak`, `max_loss_streak`, `GET /api/streaks`) and a live streak badge (`3W` / `2L`) in the MMR overlay.
+- Improved **Discord Rich Presence** with active match MMR across all online playlists, configurable Client ID / invite URL, and handshake error diagnostics.
+- Fixed Auto-detect for Epic Games not finding Rocket League in the newer Epic Games Launcher's default folder (`C:\Users\<you>\Epic Games`), and fixed Name Spoofing's **Auto-fill** to read the signed-in account from the new Epic Games Launcher (`com.epicgames.eglv2`) as well as the old launcher.
+- Fixed stale Wheel Trim recovery sessions over stock `TAGame.upk` blocking launch, and updated in-app issue reporting links to `RocketSwapDev/RocketSwap`.
 
 # RocketSwap v2.7.2
 
