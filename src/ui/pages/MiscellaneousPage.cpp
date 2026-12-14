@@ -96,20 +96,23 @@ int MapGridColumns(float width, float scale) {
     return width >= 700.f * scale ? 3 : (width >= 420.f * scale ? 2 : 1);
 }
 
-// Clickable arena card: the game's menu preview art with the name on a dark band.
-bool MapPreviewCard(const char* id, const ImRect& box, const platform::Texture& tex, const char* label, bool selected) {
+// Arena card: the game's menu preview art with the name on a dark band.
+// Clickable by default; with clickable=false it is a picture only (no hover, never pressed).
+bool MapPreviewCard(const char* id, const ImRect& box, const platform::Texture& tex, const char* label, bool selected,
+                    bool clickable = true) {
     const auto& m = theme::M();
     const auto& c = theme::C();
     const float scale = theme::Active().scale();
     auto* dl = ImGui::GetWindowDrawList();
     const Interaction it = Interactive(id, box);
-    if (it.hovered) SetCursor(Cursor::Hand);
-    if (!it.visible) return it.pressed;
+    const float hover = clickable ? it.hover : 0.f;
+    if (clickable && it.hovered) SetCursor(Cursor::Hand);
+    if (!it.visible) return clickable && it.pressed;
 
     const float r = m.radiusMd;
     if (tex.valid()) {
         // Slightly dimmed at rest so hover and selection read clearly.
-        const int lum = static_cast<int>(205.f + 50.f * std::max(it.hover, selected ? 1.f : 0.f));
+        const int lum = static_cast<int>(205.f + 50.f * std::max(hover, selected ? 1.f : 0.f));
         draw::ImageCover(dl, tex.id, tex.size, box, r, IM_COL32(lum, lum, lum, 255));
     } else {
         dl->AddRectFilled(box.Min, box.Max, c.surfaceRaised, r);
@@ -136,10 +139,10 @@ bool MapPreviewCard(const char* id, const ImRect& box, const platform::Texture& 
         icons::DrawCentered(dl, icons::Icon::Check, cc, checkS * 0.62f, c.onAccent);
         draw::RectOutline(dl, box, c.accent, r, 2.f * scale);
     } else {
-        draw::RectOutline(dl, box, it.hover > 0.01f ? IM_COL32(255, 255, 255, static_cast<int>(30 + 50 * it.hover)) : c.borderSubtle,
+        draw::RectOutline(dl, box, hover > 0.01f ? IM_COL32(255, 255, 255, static_cast<int>(30 + 50 * hover)) : c.borderSubtle,
                           r, 1.f);
     }
-    return it.pressed;
+    return clickable && it.pressed;
 }
 
 } // namespace
@@ -977,7 +980,10 @@ void MiscellaneousPage::DrawMapMerge(const ImRect& content, PageContext& context
         "arena, online matches included, loads the merged map. Changes apply on your next RocketSwap launch.";
     const float pickerW = area.GetWidth() - m.xl * 2.f;
     const float noteH = draw::TextWrappedHeight(type::Role::Caption, pickerW, note);
-    const float panelH = m.lg * 2.f + labelH + m.xs + DropdownHeight() + m.lg + noteH;
+    // A picture of each chosen arena under its picker, same 2:1 shape as the Match Map cards.
+    const float previewH = matchMaps_.empty() ? 0.f : std::round((pickerW - m.md) * 0.5f * 0.5f);
+    const float panelH = m.lg * 2.f + labelH + m.xs + DropdownHeight() + (previewH > 0.f ? m.sm + previewH : 0.f) +
+                         m.lg + noteH;
     ImRect panel = TakeTop(area, panelH);
     Surface(panel);
     ImRect body = Inset(panel, m.xl, m.lg);
@@ -1005,6 +1011,16 @@ void MiscellaneousPage::DrawMapMerge(const ImRect& content, PageContext& context
             const std::string msg = "Surroundings: " + matchMaps_[backgroundIndex].label + ".";
             save(msg.c_str());
         }
+        SkipTop(body, m.sm);
+        ImRect previewRow = TakeTop(body, previewH);
+        const ImRect fieldPreview = TakeLeft(previewRow, columnW);
+        previewRow.Min.x += m.md;
+        const auto& field = matchMaps_[fieldIndex];
+        const auto& background = matchMaps_[backgroundIndex];
+        MapPreviewCard("##mapMergeFieldPreview", fieldPreview, context.Image(MapPreviewPath(field.file)),
+                       field.label.c_str(), false, false);
+        MapPreviewCard("##mapMergeBackgroundPreview", previewRow, context.Image(MapPreviewPath(background.file)),
+                       background.label.c_str(), false, false);
     }
     SkipTop(body, m.lg);
     draw::TextWrapped(dl, type::Role::Caption, body.Min, pickerW, c.textTertiary, note);
