@@ -1,4 +1,4 @@
-# RocketSwap v2.7.3
+# RocketSwap v2.8.0
 
 RLBot, Decal Studio, Workshop Menu, Aerial Trainer & Game Update - December 14, 2026.
 
