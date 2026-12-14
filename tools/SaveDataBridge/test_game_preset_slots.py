@@ -362,5 +362,39 @@ class GamePresetSlots(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'50 presets'):garage.create_slot(self.save,'One too many')
         self.assertEqual(self.save.read_bytes(),original)
 
+    def test_secondary_local_profile_is_ignored_in_favor_of_primary_profile(self):
+        parsed = s.parse_savedata(self.save)
+        p2_loadout = {'__type': 'TAGame.ProfileLoadoutSave_TA', 'LoadoutSets': [1], 'EquippedLoadoutSet': 1}
+        p2_idx = len(parsed['objects'])
+        parsed['objects'].append(p2_loadout)
+        p1_profile_idx = len(parsed['objects'])
+        parsed['objects'].append({'__type': 'TAGame.Profile_TA', 'ProfileName': 'Player 1', 'SaveObjects': [0]})
+        p2_profile_idx = len(parsed['objects'])
+        parsed['objects'].append({'__type': 'TAGame.Profile_TA', 'LocalId': 1, 'ProfileName': 'Player 2', 'SaveObjects': [p2_idx]})
+        parsed['properties']['Profiles'] = [p2_profile_idx, p1_profile_idx]
+        idx, value = garage.profile(parsed)
+        self.assertEqual(idx, 0)
+        self.assertEqual(value['LoadoutSets'], [1, 2])
+        self.assertEqual(car.equipped_set(parsed)[0], 1)
+
+    def test_profile_allows_existing_saves_with_more_than_50_presets(self):
+        parsed = s.parse_savedata(self.save)
+        refs = list(parsed['objects'][0]['LoadoutSets'])
+        for n in range(53):
+            ref = len(parsed['objects'])
+            parsed['objects'].append({'__type': 'TAGame.LoadoutSet_TA', 'LoadoutSetName': f'Legacy {n}', 'Loadouts': [3, 4]})
+            refs.append(ref)
+        parsed['objects'][0]['LoadoutSets'] = refs
+        parsed['objects'][0]['EquippedLoadoutSet'] = refs[-1]
+        idx, value = garage.profile(parsed)
+        self.assertEqual(idx, 0)
+        self.assertEqual(len(value['LoadoutSets']), 55)
+
+    def test_multiple_loadout_saves_without_profiles_table_are_still_rejected(self):
+        parsed = s.parse_savedata(self.save)
+        parsed['objects'].append({'__type': 'TAGame.ProfileLoadoutSave_TA', 'LoadoutSets': [1], 'EquippedLoadoutSet': 1})
+        with self.assertRaisesRegex(ValueError, 'unsupported garage profile'):
+            garage.profile(parsed)
+
 
 if __name__=='__main__': unittest.main()

@@ -15,13 +15,9 @@ import local_product_registry as registry
 
 
 def profile(parsed):
-    matches = [(i, o) for i, o in enumerate(parsed['objects'])
-               if o.get('__type') == 'TAGame.ProfileLoadoutSave_TA']
-    if len(matches) != 1:
-        raise ValueError('This save has an unsupported garage profile.')
-    index, value = matches[0]
+    index, value = car.primary_loadout_profile(parsed)
     refs = value.get('LoadoutSets')
-    if not isinstance(refs, list) or len(refs) > 50 or any(type(ref) is not int for ref in refs) or len(set(refs)) != len(refs):
+    if not isinstance(refs, list) or not refs or any(type(ref) is not int for ref in refs) or len(set(refs)) != len(refs):
         raise ValueError('The saved garage preset list is invalid.')
     for ref in refs:
         if type(ref) is not int or not 0 <= ref < len(parsed['objects']):
