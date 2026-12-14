@@ -215,6 +215,45 @@ class InProcess(unittest.TestCase):
         self.assertTrue(journal.exists())
         self.assertEqual(sha((cooked/'TAGame.upk').read_bytes()), sha(unknown))
 
+    def test_appearance_stale_journal_retired_when_tagame_is_verified_stock(self):
+        import appearance
+        cooked = self.root/'app_game/TAGame/CookedPCConsole'
+        cooked.mkdir(parents=True)
+        (cooked/'TAGame.upk').write_bytes(self.new)
+        state = self.root/'Appearance'
+        (state/'backups').mkdir(parents=True)
+        stale_before = sha(b'old tagame before appearance')
+        stale_after = sha(b'old tagame after appearance')
+        (state/'backups'/stale_before).write_bytes(b'old tagame before appearance')
+        journal = state/'session.json'
+        journal.write_text(json.dumps(dict(
+            kind='appearance', token='app-old', cooked=str(cooked),
+            changes=[dict(name='TAGame.upk', offset=0, size=len(self.new), before=stale_before, after=stale_after)]
+        )), encoding='utf-8')
+        appearance.restore(state)
+        self.assertFalse(journal.exists())
+        self.assertEqual((cooked/'TAGame.upk').read_bytes(), self.new)
+        self.assertTrue((state/'backups'/stale_before).exists())
+
+    def test_appearance_unknown_tagame_preserved_and_keeps_journal(self):
+        import appearance
+        cooked = self.root/'app_unknown/TAGame/CookedPCConsole'
+        cooked.mkdir(parents=True)
+        unknown = b'tagame modified by another tool'
+        (cooked/'TAGame.upk').write_bytes(unknown)
+        state = self.root/'Appearance'
+        (state/'backups').mkdir(parents=True)
+        journal = state/'session.json'
+        journal.write_text(json.dumps(dict(
+            kind='appearance', token='app-old', cooked=str(cooked),
+            changes=[dict(name='TAGame.upk', offset=0, size=len(unknown), before=sha(b'h1'), after=sha(b'h2'))]
+        )), encoding='utf-8')
+        with self.assertRaises(ValueError) as caught:
+            appearance.restore(state)
+        self.assertEqual(str(caught.exception), 'Appearance file changed elsewhere; recovery backup preserved.')
+        self.assertTrue(journal.exists())
+        self.assertEqual((cooked/'TAGame.upk').read_bytes(), unknown)
+
 
 @unittest.skipUnless(STOCK_PACKAGES, 'set ROCKETSWAP_STOCK_PACKAGES to a verified stock CookedPCConsole folder')
 class EndToEnd(unittest.TestCase):

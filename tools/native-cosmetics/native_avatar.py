@@ -91,6 +91,10 @@ def verified_stock(name):
     if name == 'ProjectX.upk':
         from inventory_package import SUPPORTED_STOCK
         known |= SUPPORTED_STOCK
+    if name == 'TAGame.upk':
+        import native_underglow
+        known.add(native_underglow.STOCK['TAGame.upk'])
+        known |= native_underglow.UPDATED_TAGAME
     return known
 
 
