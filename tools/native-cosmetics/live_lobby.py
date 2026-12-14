@@ -42,6 +42,10 @@ ARENAS = (
     'MMBG_Mall', 'MMBG_Paris', 'MMBG_FuturaNight', 'MMBG_ParisSnowy',
 )
 FUNCTION_HASH = 'cb45d5491d6cce069c69c58ff285953800b3fcddaf5675e5fdf7d36dd8ae4651'
+SUPPORTED_FUNCTION_HASHES = frozenset({
+    FUNCTION_HASH,
+    'ae397826c4f80c81ef78d1a51b4c5e72dbe270ba4d3d83e42a5c330dadb00e9b',
+})
 
 
 def wire(root):
@@ -73,7 +77,7 @@ def build_command_script(p):
     def text(s): return bytes_code(b'\x1f'+s.encode('ascii')+b'\0')
     index = symbol('GFxShell_TA.ReplaceHtmlEntities')
     raw = p.object_data(p.exports[index-1])
-    if hashlib.sha256(raw).hexdigest() != FUNCTION_HASH:
+    if hashlib.sha256(raw).hexdigest() not in (SUPPORTED_FUNCTION_HASHES | {FUNCTION_HASH}):
         raise ValueError('Unsupported live lobby shell function')
     enum = p.object_data(p.exports[symbol('_Types_TA.EMainMenuBackground')-1])
     import rl_upk_editor as editor
@@ -142,8 +146,10 @@ def build_command_script(p):
     script.unless(native(0xcc, argument, text(ABI+':probe')), 'commands')
     script.add(bytes_code(b'\x04')+text(ABI))
     script.mark('commands')
-    for n, arena in enumerate(('MMBG_Default',)+ARENAS):
-        if arena not in ids: raise ValueError('Missing lobby enum: '+arena)
+    if 'MMBG_Default' not in ids: raise ValueError('Missing lobby enum: MMBG_Default')
+    supported_arenas = tuple(a for a in ARENAS if a in ids)
+    if not supported_arenas: raise ValueError('No supported lobby arenas found in EMainMenuBackground')
+    for n, arena in enumerate(('MMBG_Default',) + supported_arenas):
         script.unless(native(0xcc, argument, text(ABI+':'+arena)), 'next'+str(n))
         script.unless(native(0xce, menu, bytes_code(b'\x2a')), 'deferred'+str(n))
         script.unless(native(0xce, owner, bytes_code(b'\x2a')), 'missing'+str(n))

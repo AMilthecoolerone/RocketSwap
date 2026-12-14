@@ -41,10 +41,17 @@ UPDATE60_STOCK = {
     'GFxShell_SF.upk': '936ffb471c126bcb678836d7a76136d0b6041a8eecd6376371b70d008f839382',
 }
 UPDATE60_SHELL = '34585783ac498de6ac6553d5fe2084959587d5b1d197e67fc5de0781a8647efa'
+UPDATE61_STOCK = {
+    'Startup.upk': 'bb792e247316a7b2491c5b14cb3384ac9f66db546f6a77569eb043c707c22a75',
+    'GFxShell_SF.upk': '5918e62740d77e9c00907aa8c33c4e545c73c4926a9aec5db50621f93539f40c',
+    'GFX_StartMenu_SF.upk': '71d3061ffe1e4fcf6545c5bd97de7182eaa7779cedde0145ea2dd7802106c742',
+}
+UPDATE61_SHELL = 'f9e5bfb2b9f2f10f26ec60782fb8e55fbe3ebec466a70854b2dabe55efe19a85'
 SHELL_ORIGINALS = {
     SHELL: STOCK['GFxShell_SF.upk'],
     UPDATED_SHELL: UPDATED_STOCK['GFxShell_SF.upk'],
     UPDATE60_SHELL: UPDATE60_STOCK['GFxShell_SF.upk'],
+    UPDATE61_SHELL: UPDATE61_STOCK['GFxShell_SF.upk'],
 }
 INSTANT_PACKAGES = {'GFxShell_SF.upk'}
 # Extra verified stock revisions per package, registered by the feature modules
@@ -79,7 +86,7 @@ PACKAGE_COMPATIBILITY_MESSAGE = ('Profile Pictures and Instant Suite do not supp
 def verified_stock(name):
     """Every unmodified game revision of this package that RocketSwap has verified."""
     known = set(VERIFIED_STOCK.get(name, ()))
-    for table in (STOCK, UPDATED_STOCK, UPDATE60_STOCK):
+    for table in (STOCK, UPDATED_STOCK, UPDATE60_STOCK, UPDATE61_STOCK):
         if name in table: known.add(table[name])
     if name == 'ProjectX.upk':
         from inventory_package import SUPPORTED_STOCK
@@ -469,12 +476,12 @@ def prepare(args):
             # pixel_payload=None already leaves all avatar imagery unchanged.
             closed()
             source=cooked/name;before=digest(source)
-            if before in (UPDATED_STOCK.get(name), UPDATE60_STOCK.get(name)): expected = before
+            if before in (UPDATED_STOCK.get(name), UPDATE60_STOCK.get(name), UPDATE61_STOCK.get(name)): expected = before
             if name=='Startup.upk' and before!=expected:
                 try:
                     nd=json.loads((state.parent/'CustomTextures/Backups/Custom Decals/_Active/no_decal_slot.json').read_text('utf-8'))
                     if (nd.get('body')=='Startup.upk' and nd.get('patchedHash')==before and
-                            nd.get('originalHash') in (STOCK.get(name),UPDATED_STOCK.get(name),UPDATE60_STOCK.get(name))):
+                            nd.get('originalHash') in (STOCK.get(name),UPDATED_STOCK.get(name),UPDATE60_STOCK.get(name),UPDATE61_STOCK.get(name))):
                         expected=before
                 except Exception:
                     pass
@@ -488,7 +495,7 @@ def prepare(args):
                     title_package_status(state,name,before)
                     return 'Developer titles are unavailable for this game package. The game file was preserved.'
                 features=(['profile_picture'] if picture else [])+(['instant_suite'] if instant is not None and name in INSTANT_PACKAGES else [])
-                supported={STOCK[name]}|{table[name] for table in (UPDATED_STOCK,UPDATE60_STOCK) if name in table}
+                supported={STOCK[name]}|{table[name] for table in (UPDATED_STOCK,UPDATE60_STOCK,UPDATE61_STOCK) if name in table}
                 if name=='GFxShell_SF.upk':supported|=set(SHELL_ORIGINALS)
                 raise PackageCompatibilityError(name,before,supported,features)
             if digest(original)!=expected: raise ValueError('The original game package failed verification: '+name)

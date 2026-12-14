@@ -693,11 +693,8 @@ def build(source, output, keys, work, difficulty='hard', body='octane', hitboxes
         raise ValueError('Aerial trainer export table size changed.')
     data[merged.summary.export_offset:merged.summary.depends_offset] = table
     u.build_reencrypted_package(source, bytes(data), provider, Path(output))
-    original = source.read_bytes()
-    rebuilt = bytearray(Path(output).read_bytes())
-    at = u._find_file_compression_metadata_offsets(io.BytesIO(original))['last_block_size_offset']
-    rebuilt[at:at + 4] = original[at:at + 4]
-    Path(output).write_bytes(rebuilt)
+    from map_merge import _stock_header_layout
+    _stock_header_layout(source, Path(output), provider)
     check = work / 'trainer.check'
     u.unpack_package(str(output), str(check), provider)
     if check.read_bytes()[merged.summary.name_offset:] != data[merged.summary.name_offset:]:

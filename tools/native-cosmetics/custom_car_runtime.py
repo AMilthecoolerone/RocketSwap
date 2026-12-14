@@ -170,11 +170,9 @@ def build(source,output,keys,mesh_path,work,spec=None):
     data[p.summary.export_offset:p.summary.depends_offset]=table
     # Visual cleanup adds Engine imports, so the export-only writer cannot
     # restore the old header. Preserve only the opaque loader block field.
-    import io
     u.build_reencrypted_package(Path(source),bytes(data),provider,Path(output))
-    original=Path(source).read_bytes();rebuilt=bytearray(Path(output).read_bytes())
-    at=u._find_file_compression_metadata_offsets(io.BytesIO(original))['last_block_size_offset']
-    rebuilt[at:at+4]=original[at:at+4];Path(output).write_bytes(rebuilt)
+    from map_merge import _stock_header_layout
+    _stock_header_layout(Path(source), Path(output), provider)
     u.unpack_package(str(output),str(check),provider)
     if check.read_bytes()[p.summary.name_offset:]!=data[p.summary.name_offset:]: raise ValueError('Car runtime byte roundtrip failed.')
     return dict(applied=avatar.digest(output),original=avatar.digest(source))

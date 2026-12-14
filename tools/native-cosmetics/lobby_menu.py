@@ -49,7 +49,11 @@ ISOLATED_LOBBY_MAPS = (
     'eurostadium_snownight_p',
 )
 STOCK='391894eb19637aaa2e134ee50ccbff58553ccb639472a1771b178ccd411c5493'
-SUPPORTED={STOCK,'685663aca35d41941d4dda6cde7939b9b1eee8b8ab6e9d19ceb36933bebc45c4'}
+SUPPORTED={
+    STOCK,
+    '685663aca35d41941d4dda6cde7939b9b1eee8b8ab6e9d19ceb36933bebc45c4',
+    '10545a484683bd2a3036c9978496e75c9608570ad89b33fa34fb103d0e25aeab',
+}
 REQUIRED_EXPORTS={
     1048:'Sequence',
     1423:'WorldInfo',
@@ -277,9 +281,8 @@ def build(source, target, keys, work, isolated_aliases=None):
     data[p.summary.export_offset:p.summary.depends_offset] = table
     if grew:
         editor.build_reencrypted_package(source, bytes(data), provider, target)
-        with source.open('rb') as orig_f, target.open('r+b') as staged_f:
-            at = editor._find_file_compression_metadata_offsets(orig_f)['last_block_size_offset']
-            orig_f.seek(at); staged_f.seek(at); staged_f.write(orig_f.read(4))
+        from map_merge import _stock_header_layout
+        _stock_header_layout(source, target, provider)
     else:
         avatar.write_package(source, target, data, provider)
     check = work / 'lobby-menu.checked'

@@ -118,12 +118,15 @@ def build(source=None,output=None,keys=None,module=None,quiet=False,brightness=1
         data[p.summary.export_offset:p.summary.depends_offset]=table
         target=output/'TAGame.upk'
         if live_lobby:
-            # Importing the rotation properties grows the header. Preserve the
-            # loader's opaque block field, but keep the regenerated table offsets.
+            # Importing the rotation properties grows the header. Recompute
+            # garbage_size and last_block_size so the rebuilt header satisfies
+            # all three stock DecryptAESBlock invariants:
+            #   total_header_size == chunks[0].compressed_offset
+            #   total_header_size - garbage_size - name_offset == chunk_table_end
+            #   last_block_size == physical_gap % 16
             editor.build_reencrypted_package(source,bytes(data),provider,target)
-            with source.open('rb') as original, target.open('r+b') as staged:
-                at=editor._find_file_compression_metadata_offsets(original)['last_block_size_offset']
-                original.seek(at);staged.seek(at);staged.write(original.read(4))
+            from map_merge import _stock_header_layout
+            _stock_header_layout(source, target, provider)
         else:
             avatar.write_package(source,target,data,provider)
         check=folder/'check.upk';editor.unpack_package(str(target),str(check),provider)

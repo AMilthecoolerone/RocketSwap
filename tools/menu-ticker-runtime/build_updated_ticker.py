@@ -17,7 +17,11 @@ import native_avatar
 import rl_upk_editor as editor
 
 STOCK = '5a636b32161918571b4a46111b995ad3d50fcd6a41c4c8ace89d97f307c1bdf1'
-SUPPORTED_STOCK = frozenset({STOCK, '936ffb471c126bcb678836d7a76136d0b6041a8eecd6376371b70d008f839382'})
+SUPPORTED_STOCK = frozenset({
+    STOCK,
+    '936ffb471c126bcb678836d7a76136d0b6041a8eecd6376371b70d008f839382',
+    '5918e62740d77e9c00907aa8c33c4e545c73c4926a9aec5db50621f93539f40c',
+})
 BRIDGE = '9cdb6ae3e740e0a7e7b9073c9deb7b029cb19e4c0b7f8b8c7d8e9feb50b0cfb5'
 MOVIES = {'CodeLibrary', 'EngagementIcon', 'UIShell'}
 

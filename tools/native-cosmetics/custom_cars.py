@@ -193,14 +193,8 @@ def build_body(source, model, car, output, keys, work):
     table = b''.join(u.serialize_export_entry(e,merged.summary) for e in merged.exports)
     data[merged.summary.export_offset:merged.summary.export_offset+len(table)] = table
     u.build_reencrypted_package(Path(source), data, provider, Path(output))
-    # Header tables have deliberately grown. The export-only alignment helper
-    # must not be used here: it would restore the original table offsets.
-    original_bytes = Path(source).read_bytes()
-    rebuilt = bytearray(Path(output).read_bytes())
-    offsets = u._find_file_compression_metadata_offsets(io.BytesIO(original_bytes))
-    at = offsets['last_block_size_offset']
-    rebuilt[at:at+4] = original_bytes[at:at+4]
-    Path(output).write_bytes(rebuilt)
+    from map_merge import _stock_header_layout
+    _stock_header_layout(Path(source), Path(output), provider)
     check = Path(work)/'check.plain'
     u.unpack_package(str(output), str(check), provider)
     actual = check.read_bytes()
