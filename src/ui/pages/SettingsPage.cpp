@@ -4,6 +4,7 @@
 #include "backend/LaunchSupport.h"
 #include "backend/LaunchPreparation.h"
 #include "backend/GameInstallPath.h"
+#include "backend/EpicGameInstall.h"
 #include "backend/SaveHelperVersion.h"
 #include "ui/ConsoleLog.h"
 #include <array>
@@ -88,6 +89,9 @@ bool ImportPreset(const std::filesystem::path& zipPath,PageContext& context,std:
     return true;}catch(...){error="The preset JSON is damaged.";return false;}
 }
 std::filesystem::path PickFolder(){IFileOpenDialog* dialog=nullptr;if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return{};DWORD flags=0;dialog->GetOptions(&flags);dialog->SetOptions(flags|FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM);dialog->SetTitle(L"Select the rocketleague folder");std::filesystem::path result;if(SUCCEEDED(dialog->Show(GetActiveWindow()))){IShellItem* item=nullptr;if(SUCCEEDED(dialog->GetResult(&item))){PWSTR path=nullptr;if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&path))){result=path;CoTaskMemFree(path);}item->Release();}}dialog->Release();return result;}
+std::filesystem::path EnvironmentFolder(const wchar_t* name){wchar_t value[32768]{};const DWORD length=GetEnvironmentVariableW(name,value,32768);return length&&length<32768?std::filesystem::path(value):std::filesystem::path{};}
+// Epic's install records, then Program Files\Epic Games (older launchers) and %USERPROFILE%\Epic Games (newer launchers).
+std::filesystem::path DetectEpicGameFolder(){return backend::FindEpicGameFolder(EnvironmentFolder(L"PROGRAMDATA"),EnvironmentFolder(L"ProgramFiles"),EnvironmentFolder(L"USERPROFILE"));}
 bool ValidGameFolder(const std::filesystem::path& folder){return !backend::NormalizeGameInstallRoot(folder).empty();}
 bool SaveGameFolder(const std::filesystem::path& folder){const auto game=backend::NormalizeGameInstallRoot(folder);if(game.empty())return false;std::error_code ec;std::filesystem::create_directories(DataRoot(),ec);std::ofstream out(DataRoot()/L"game-path.txt",std::ios::binary|std::ios::trunc);const auto path=game.u8string();out.write(reinterpret_cast<const char*>(path.data()),static_cast<std::streamsize>(path.size()));return static_cast<bool>(out);}
 
@@ -431,15 +435,20 @@ void SettingsPage::DrawPresets(ImRect& area, PageContext& context) {
 void SettingsPage::DrawFolderSetup(PageContext& context) {
     auto&s=context.state->settings;if(s.folderSetupOpen){OpenModal("Rocket League folder");s.folderSetupOpen=false;}
     bool required=true;{std::ifstream saved(DataRoot()/L"game-path.txt",std::ios::binary);std::string selected;std::getline(saved,selected);if(!selected.empty())required=!ValidGameFolder(std::filesystem::u8path(selected));}
-    ModalOptions options;options.title="Select the rocketleague folder";options.description="Choose the folder named rocketleague that contains TAGame and Binaries. RocketSwap can check the usual Epic Games and Steam locations for you.";options.icon=icons::Icon::Folder;options.width=620.0f*theme::Active().scale();options.showCloseButton=!required;options.closeOnEscape=!required;
-    const auto&m=theme::M();const float bodyHeight=m.rowHeight*3+m.md*2;const ModalFrame frame=BeginModal("Rocket League folder",options,bodyHeight,ButtonHeight(ButtonSize::Medium));if(!frame.open){EndModal(frame);return;}
+    ModalOptions options;options.title="Select the rocketleague folder";options.description="Choose the folder named rocketleague that contains TAGame and Binaries.";options.icon=icons::Icon::Folder;options.width=620.0f*theme::Active().scale();options.showCloseButton=!required;options.closeOnEscape=!required;
+    // The footer only holds Cancel, so it is left out when a folder is required.
+    const auto&m=theme::M();const float bodyHeight=m.rowHeight*3+m.md*2;const ModalFrame frame=BeginModal("Rocket League folder",options,bodyHeight,required?0.0f:ButtonHeight(ButtonSize::Medium));if(!frame.open){EndModal(frame);return;}
     auto save=[&](const std::filesystem::path& folder,const char* source){
         // A launch in progress keeps the folder it started with.
         if(backend::LaunchSelectionLocked()){PushToast(ToastTone::Error,"Launch in progress","Wait for RocketSwap to finish preparing the game, then change the Rocket League folder.");return;}
         if(!SaveGameFolder(folder)){PushToast(ToastTone::Error,"Rocket League folder not found",(std::string(source)+" was checked, but TAGame and Binaries were not found there.").c_str());return;}context.services.game->Refresh();PushToast(ToastTone::Success,"Rocket League folder saved","Rocket League's game folder is ready.");CloseModal();};
-    ImRect body=frame.body;struct Location{const char* name;const char* path;std::filesystem::path folder;};const Location locations[]={{"Epic Games","C:\\Program Files\\Epic Games\\rocketleague",L"C:\\Program Files\\Epic Games\\rocketleague"},{"Steam","C:\\Program Files (x86)\\Steam\\steamapps\\common\\rocketleague",L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\rocketleague"}};
-    ButtonOptions use;use.variant=ButtonVariant::Secondary;for(int i=0;i<2;++i){ImRect row=TakeTop(body,m.rowHeight);const float bw=ButtonWidth("Auto-detect",use);char id[32];std::snprintf(id,sizeof(id),"##autoFolder%d",i);if(Button(id,ListRow(row,locations[i].name,locations[i].path,bw),"Auto-detect",use))save(locations[i].folder,locations[i].name);RowDivider(ImRect(frame.body.Min.x,row.Max.y,frame.body.Max.x,row.Max.y));}
-    ImRect other=TakeTop(body,m.rowHeight);ButtonOptions browse;browse.variant=ButtonVariant::Secondary;browse.leadingIcon=icons::Icon::Folder;const float browseW=ButtonWidth("Browse...",browse);if(Button("##browseRlFolder",ListRow(other,"Another location","Select the folder named rocketleague.",browseW),"Browse...",browse)){auto folder=PickFolder();if(!folder.empty())save(folder,"The selected folder");}
+    // One card of three single-line rows, like Feature checks: dividers and text share the card's inset, and every button has the same width.
+    const ImRect card=frame.body;Surface(card);ImRect rows=Inset(card,0,m.md);
+    ButtonOptions detect;detect.variant=ButtonVariant::Secondary;ButtonOptions browse=detect;browse.leadingIcon=icons::Icon::Folder;
+    const float buttonW=std::max(ButtonWidth("Auto-detect",detect),ButtonWidth("Browse...",browse));
+    const ImRect epicRow=TakeTop(rows,m.rowHeight);if(Button("##autoFolderEpic",ListRow(epicRow,"Epic Games",nullptr,buttonW),"Auto-detect",detect))save(DetectEpicGameFolder(),"Epic Games");
+    const ImRect steamRow=TakeTop(rows,m.rowHeight);RowDivider(steamRow,m.xl);if(Button("##autoFolderSteam",ListRow(steamRow,"Steam",nullptr,buttonW),"Auto-detect",detect))save(L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\rocketleague","Steam");
+    const ImRect otherRow=TakeTop(rows,m.rowHeight);RowDivider(otherRow,m.xl);if(Button("##browseRlFolder",ListRow(otherRow,"Another location",nullptr,buttonW),"Browse...",browse)){auto folder=PickFolder();if(!folder.empty())save(folder,"The selected folder");}
     if(!required){ButtonOptions later;later.variant=ButtonVariant::Ghost;const float laterW=ButtonWidth("Cancel",later);if(Button("##folderLater",ImRect(frame.footer.Max.x-laterW,frame.footer.Min.y,frame.footer.Max.x,frame.footer.Max.y),"Cancel",later))CloseModal();}EndModal(frame);
 }
 

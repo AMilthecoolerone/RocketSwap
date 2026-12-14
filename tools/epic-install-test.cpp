@@ -120,10 +120,33 @@ int main(int argc, char** argv) {
     Write(legacy.parent_path() / "GAME.ITEM", item.dump());
     Check(FindEpicRocketLeagueRoot(data) == other, "Uppercase manifest extension missed");
 
+    fs::remove(legacy.parent_path() / "GAME.ITEM");
+    using rs::backend::FindEpicGameFolder;
+    const auto programFiles = fixture / "Program Files";
+    const auto userProfile = fixture / "Users/player";
+    const auto oldDefault = programFiles / "Epic Games/rocketleague";
+    const auto newDefault = userProfile / "Epic Games/rocketleague";
+    Check(FindEpicGameFolder(data, programFiles, userProfile).empty(), "Missing default folders detected a game");
+    for (const auto& root : {oldDefault, newDefault}) {
+        Write(root / "Binaries/Win64/RocketLeague.exe", "fixture only");
+        fs::create_directories(root / "TAGame/CookedPCConsole");
+    }
+    Check(FindEpicGameFolder(data, programFiles, userProfile) == oldDefault, "Old Program Files default was missed");
+    fs::remove_all(oldDefault);
+    Check(FindEpicGameFolder(data, programFiles, userProfile) == newDefault, "New user folder default was missed");
+    Check(FindEpicGameFolder(data, {}, userProfile) == newDefault, "Missing Program Files blocked the user folder");
+    Check(FindEpicGameFolder(data, programFiles, {}).empty(), "Missing user folder detected a game");
+    Check(FindEpicGameFolder(data, programFiles, "Users/player").empty(), "Relative user folder accepted");
+    changed = egi;
+    changed["v4"]["dir"] = pathText(other);
+    Write(current, changed.dump());
+    Check(FindEpicGameFolder(data, programFiles, userProfile) == other, "Install record did not take precedence");
+    fs::remove(current);
+
     using rs::backend::EpicLaunchGameRoot;
     Check(EpicLaunchGameRoot({}, unicode, true) == unicode, "Saved game folder left launch disabled");
     Check(EpicLaunchGameRoot({}, unicode, false).empty(), "Manual folder invented an installed launcher");
     Check(EpicLaunchGameRoot(other, unicode, false) == other, "Registered game no longer detected");
     Check(EpicLaunchGameRoot({}, fixture / "missing", true).empty(), "Invalid manual folder accepted");
-    std::cout << "PASS Epic detection: EGI-only, legacy, installation list, Unicode, malformed/oversized/stale metadata, manual fallback\n";
+    std::cout << "PASS Epic detection: EGI-only, legacy, installation list, Unicode, malformed/oversized/stale metadata, old and new default folders, manual fallback\n";
 }

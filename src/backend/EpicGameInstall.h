@@ -97,6 +97,21 @@ inline std::filesystem::path FindEpicRocketLeagueRoot(const std::filesystem::pat
     return {};
 }
 
+// Auto-detect for the folder dialog: Epic's own install records first, then the
+// launcher's default folders. Older launchers install to Program Files\Epic Games;
+// newer ones default to %USERPROFILE%\Epic Games.
+inline std::filesystem::path FindEpicGameFolder(const std::filesystem::path& programData,
+        const std::filesystem::path& programFiles, const std::filesystem::path& userProfile) {
+    const auto registered = FindEpicRocketLeagueRoot(programData);
+    if (!registered.empty()) return registered;
+    for (const auto& base : {programFiles, userProfile}) {
+        if (base.empty() || !base.is_absolute()) continue;
+        const auto root = NormalizeGameInstallRoot(base / L"Epic Games" / L"rocketleague");
+        if (!root.empty()) return root;
+    }
+    return {};
+}
+
 inline std::filesystem::path EpicLaunchGameRoot(const std::filesystem::path& detected,
         const std::filesystem::path& manual, bool launcherRegistered) {
     const auto root = NormalizeGameInstallRoot(detected);
