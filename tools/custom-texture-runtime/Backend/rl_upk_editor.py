@@ -795,11 +795,7 @@ def find_key_for_encrypted_upk(encrypted_path: Path, provider: DecryptionProvide
 
 def build_reencrypted_package(original_encrypted_path: Path, modified_decrypted_bytes: bytes, provider: DecryptionProvider, output_path: Path, *, override_key: Optional[bytes] = None) -> Path:
     summary, meta, original_encrypted_data, valid_key = find_valid_key(original_encrypted_path, provider)
-    # If the caller wants to encrypt with a different key (e.g. sourced from a
-    # donor encrypted UPK), use that key for the output instead of the key that
-    # was used to decrypt the original package.
-    if override_key is not None:
-        valid_key = override_key
+    encrypt_key = override_key if override_key is not None else valid_key
     modified_summary = parse_file_summary(io.BytesIO(modified_decrypted_bytes))
     original_plain = bytearray(DecryptionProvider.decrypt_ecb(valid_key, original_encrypted_data))
     original_file_size = Path(original_encrypted_path).stat().st_size
@@ -871,7 +867,7 @@ def build_reencrypted_package(original_encrypted_path: Path, modified_decrypted_
     if table_end > len(header_plain):
         raise ValueError("Rebuilt compressed chunk table does not fit inside encrypted header")
     header_plain[new_chunk_table_offset:table_end] = chunk_table
-    encrypted_header = DecryptionProvider.encrypt_ecb(valid_key, bytes(header_plain))
+    encrypted_header = DecryptionProvider.encrypt_ecb(encrypt_key, bytes(header_plain))
 
     prefix = bytearray(original_bytes[:summary.name_offset])
     summary_offsets = _find_summary_offsets(modified_decrypted_bytes)
