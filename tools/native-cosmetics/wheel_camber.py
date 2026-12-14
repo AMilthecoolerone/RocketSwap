@@ -15,6 +15,13 @@ def supported_bodies():
     return json.loads(Path(__file__).with_name('WheelCamberBodies.json').read_text('utf-8'))
 
 
+def legacy_bodies():
+    path = Path(__file__).with_name('WheelCamberBodiesLegacy.json')
+    if not path.is_file():
+        return {}
+    return json.loads(path.read_text('utf-8'))
+
+
 def selected_bodies(config, cooked, manifest):
     all_cars=config.get('camberAllCars',False)
     if not isinstance(all_cars,bool):raise ValueError('Choose selected car or all supported cars for camber')

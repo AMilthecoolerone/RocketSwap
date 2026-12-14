@@ -215,6 +215,36 @@ class InProcess(unittest.TestCase):
         self.assertTrue(journal.exists())
         self.assertEqual(sha((cooked/'TAGame.upk').read_bytes()), sha(unknown))
 
+    def test_underglow_stale_body_journal_retired_after_game_update(self):
+        import native_underglow
+        import wheel_camber
+        legacy = wheel_camber.legacy_bodies()
+        self.assertIn('Body_Octane_SF.upk', legacy)
+        old_hash = legacy['Body_Octane_SF.upk'][0]
+        new_hash = native_underglow.BODY_STOCK['Body_Octane_SF.upk']
+        self.assertNotEqual(old_hash, new_hash)
+        avatar.STOCK.update(native_underglow.BODY_STOCK)
+        for name, revisions in native_underglow.VERIFIED_STOCK.items():
+            avatar.VERIFIED_STOCK.setdefault(name, set()).update(revisions)
+        cooked = self.root/'ug_body/TAGame/CookedPCConsole'
+        cooked.mkdir(parents=True)
+        (cooked/'Body_Octane_SF.upk').write_bytes(b'updated stock body')
+        state = self.root/'NativeUnderglow'
+        (state/'backups').mkdir(parents=True)
+        journal = state/'session.json'
+        journal.write_text(json.dumps(dict(
+            cooked=str(cooked), token='ug-old',
+            files={'Body_Octane_SF.upk': dict(original=old_hash, before=old_hash, applied='a' * 64)}
+        )), encoding='utf-8')
+        orig_digest = avatar.digest
+        avatar.digest = lambda path: new_hash if Path(path).name == 'Body_Octane_SF.upk' else orig_digest(path)
+        try:
+            avatar.restore_coordinated(state)
+        finally:
+            avatar.digest = orig_digest
+        self.assertFalse(journal.exists())
+        self.assertEqual((cooked/'Body_Octane_SF.upk').read_bytes(), b'updated stock body')
+
 
 @unittest.skipUnless(STOCK_PACKAGES, 'set ROCKETSWAP_STOCK_PACKAGES to a verified stock CookedPCConsole folder')
 class EndToEnd(unittest.TestCase):
