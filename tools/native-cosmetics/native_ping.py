@@ -16,7 +16,11 @@ import rl_upk_editor as editor
 from prepared_cache import PreparedCache
 
 STOCK = {'Engine.upk': '0c11d52c1ebb973c2a352fbeb6e8eb1b677316c1065c77312ea2e80523ddfe21'}
-SUPPORTED_STOCK = frozenset({STOCK['Engine.upk'], '6430c58670a9b0b14d9778fc3c5d631dd5fe85cf5957ff031a64b0f2d237f107'})
+SUPPORTED_STOCK = frozenset({
+    STOCK['Engine.upk'],
+    '6430c58670a9b0b14d9778fc3c5d631dd5fe85cf5957ff031a64b0f2d237f107',
+    '3c588cf7a743d05cff65ec8467749ddb2f7c3bd85e4f9b480a32c0915ee47ef2',
+})
 SCRIPT = bytes.fromhex(
     '07cc00ce01180700002a165e19000118070000130000000000001cb35e00002b7532000016'
     '07cc00b1af5e1900016f0400000900b92e00000001b92e000001b273000016383f2c0416'

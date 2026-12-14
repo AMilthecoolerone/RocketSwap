@@ -21,7 +21,8 @@ STOCK={
 }
 # Later verified stock TAGame revisions (same set as probe_underglow_tab.SUPPORTED_HASHES).
 UPDATED_TAGAME = frozenset({'6294bbe9ed83f7590e68dfde6a2b4ce7a3dd4268966ef89a0c4f69ac639bccb9',
-                            '599bbd96ae751d7700484c287a94906b090ecd4c1e4c77493e5c9628cce34215'})
+                            '599bbd96ae751d7700484c287a94906b090ecd4c1e4c77493e5c9628cce34215',
+                            'b233261704826de92b5b58332152e3ec986da1febbac712629681a9a7adea0a1'})
 VERIFIED_STOCK = {'TAGame.upk': UPDATED_TAGAME}
 
 
@@ -240,7 +241,7 @@ def prepare(args):
                     ephemeral_links.append(dst_upk.name)
             menu_cache = PreparedCache(state / 'lobby-menu-cache', dict(
                 source=menu_revision, keys=keys_hash,
-                isolatedAliases=isolated_aliases, lobbyMenuRevision=1))
+                isolatedAliases=isolated_aliases, lobbyMenuRevision=2))
             menu_hashes = menu_cache.load_hashes(work, ['MENU_Main_p.upk'])
             if menu_hashes:
                 report['files']['MENU_Main_p.upk'] = {'applied': menu_hashes['MENU_Main_p.upk']}
@@ -255,7 +256,7 @@ def prepare(args):
         if enabled or camber or live_lobby:
             glow_sources={name:expected for name,expected in supported.items() if name in STOCK}
             glow_cache=PreparedCache(state/'underglow-cache',dict(sources=glow_sources,
-                keys=keys_hash,module=module_hash,brightness=brightness,camber=camber,enabled=enabled,appearanceRevision=47,liveLobby=live_lobby,appearanceConfig=appearance_config,coreHash=avatar.digest(cooked/'Core.upk') if live_lobby else '',engineHash=avatar.digest(cooked/'Engine.upk') if live_lobby else ''))
+                keys=keys_hash,module=module_hash,brightness=brightness,camber=camber,enabled=enabled,appearanceRevision=48,liveLobby=live_lobby,appearanceConfig=appearance_config,coreHash=avatar.digest(cooked/'Core.upk') if live_lobby else '',engineHash=avatar.digest(cooked/'Engine.upk') if live_lobby else ''))
             glow_hashes=glow_cache.load_hashes(work,glow_sources)
             if not live_lobby and not camber and not glow_hashes and legacy.load(work,glow_sources):
                 migrated_files+=len(glow_sources)

@@ -17,8 +17,14 @@ SEND='RocketSwap.DeveloperTitles.v2:send:'
 POLL='RocketSwap.DeveloperTitles.v2:poll'
 ABI='RocketSwap.DeveloperTitles.v2'
 HASHES={
-    'GFxShell_X.CopyToClipboard':'363d7104154cf66779ece1e7a739908d79ff02b1323c3ad4a9613184ecf46b72',
-    'GFxShell_X.PasteFromClipboard':'4fa5dabe7633ce29817800010e8a140b20b369e9c879c95da8a7d3298ee176c5',
+    'GFxShell_X.CopyToClipboard':{
+        '363d7104154cf66779ece1e7a739908d79ff02b1323c3ad4a9613184ecf46b72',
+        '5ec10e84fe74016518c52efae934015fadc2e41b8176d057e015a7dbda26d750',
+    },
+    'GFxShell_X.PasteFromClipboard':{
+        '4fa5dabe7633ce29817800010e8a140b20b369e9c879c95da8a7d3298ee176c5',
+        '51ff1c8d12abd89b33ee4051ebf7adc33367b6ebcfdb9efbbddf7f170f56cdfd',
+    },
 }
 
 
@@ -84,7 +90,7 @@ def changes(p):
     edits={}
     for name,addition in [('GFxShell_X.CopyToClipboard',send.finish()),('GFxShell_X.PasteFromClipboard',receive.finish())]:
         index=symbol(name);raw=p.object_data(p.exports[index-1]);memory,size=struct.unpack_from('<II',raw,40)
-        if hashlib.sha256(raw).hexdigest()!=HASHES[name]:raise ValueError('Unsupported native shell bridge: '+name)
+        if hashlib.sha256(raw).hexdigest() not in HASHES[name]:raise ValueError('Unsupported native shell bridge: '+name)
         old=raw[48:48+size]
         if not old.endswith(b'\x4c'):raise ValueError('Unsupported shell bridge function.')
         data=bytearray(raw[:48]+addition.data+old+raw[48+size:])

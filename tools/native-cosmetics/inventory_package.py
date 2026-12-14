@@ -8,7 +8,11 @@ import native_avatar as avatar
 from underglow_package import Code, Script, bytes_code, ref, integer, number, cat, call, native, context, value
 
 STOCK = '860325bd64cbbfd9094c21518f19ff20058a6d06544cb58f9b91353d0f88094d'
-SUPPORTED_STOCK = frozenset({STOCK, '9f91e50889c3a069cb01fff3d3a537887c9272e29047cbac09cff11798238c24'})
+SUPPORTED_STOCK = frozenset({
+    STOCK,
+    '9f91e50889c3a069cb01fff3d3a537887c9272e29047cbac09cff11798238c24',
+    'ce6ae0c552a0bd481c4ce53b85879be5e6198c6a38e1048d84e231e3ef83dac8',
+})
 
 
 class InventoryPackageError(ValueError):
@@ -26,11 +30,26 @@ def supported_stock_hash(source):
 
 
 HASHES = {
-    'SendMessage':'7cc696629d5506db3b468c890716c9ec3f04060fb4627bd6cab8d7ceb0f00552',
-    'HandleWebSocketConnect':'4c53f525655c54e68bccc20ce947add81a03b8dc4c95e4c6c3d6be2f2d91c15d',
-    'Dispose':'3c3604d70d575ea805127cdabba94414c1d33f4922ff55b8193faa083a75c600',
-    'SendPingMessage':'02956fc48f2ab8c3f5c6a7bf64e9b23ccaf6de5c180ffdce1f53a94dc97eed44',
-    'GetNickname':'bd8b970db6e4a34d22f247cd6f8a99b9a18c5cd300dd28d677b3ea893a41cfb1',
+    'SendMessage': {
+        '7cc696629d5506db3b468c890716c9ec3f04060fb4627bd6cab8d7ceb0f00552',
+        'e084262edcdf1da935c90f220fa1d48e6a5f4a85234bd698a7bf95dba0974e50',
+    },
+    'HandleWebSocketConnect': {
+        '4c53f525655c54e68bccc20ce947add81a03b8dc4c95e4c6c3d6be2f2d91c15d',
+        'c377034d3412fa686bf9f2e42545f60d6eab15fe573a81f592be08e4da88e820',
+    },
+    'Dispose': {
+        '3c3604d70d575ea805127cdabba94414c1d33f4922ff55b8193faa083a75c600',
+        'a37032d08d592c8006771366422e3f9257e0d69f7abccaa6380d4f34a14ce583',
+    },
+    'SendPingMessage': {
+        '02956fc48f2ab8c3f5c6a7bf64e9b23ccaf6de5c180ffdce1f53a94dc97eed44',
+        '50fe0bcea61be42c68c71688d7393c2eb971ae644fa00bd2632735c40a9adc0e',
+    },
+    'GetNickname': {
+        'bd8b970db6e4a34d22f247cd6f8a99b9a18c5cd300dd28d677b3ea893a41cfb1',
+        'efcec1b1510f07ed04b0eb2144ae9a70e3401647efeff3efbb7b4301b23e1dd5',
+    },
 }
 
 
@@ -41,7 +60,7 @@ def changes(p, capability):
     def text(s):return bytes_code(b'\x1f'+s.encode('ascii')+b'\0')
     def checked(name):
         index=paths['PsyNetConnection_X.'+name];raw=p.object_data(p.exports[index-1])
-        if hashlib.sha256(raw).hexdigest()!=HASHES[name]:raise ValueError('Unsupported inventory transport function: '+name)
+        if hashlib.sha256(raw).hexdigest() not in HASHES[name]:raise ValueError('Unsupported inventory transport function: '+name)
         return index,raw
     def replacement(raw, code):
         size=struct.unpack_from('<I',raw,44)[0]
@@ -55,7 +74,12 @@ def changes(p, capability):
     # Their numerical byte patterns occur only in obsolete, unreachable cooked
     # payload and (11279) another object's NetIndex, never in a property/script.
     # Whole-package build identity is also checked before this function runs.
-    poll,local=18872,11279
+    def _is_empty_rec(idx):
+        if idx < 1 or idx > len(p.exports): return False
+        e=p.exports[idx-1]
+        return (e.class_index==e.super_index==e.outer_index==e.archetype_index==e.serial_size==e.serial_offset==e.object_flags==0
+                and not e.net_objects and p.resolve_name(e.object_name)=='None')
+    poll,local=(18872,11279) if _is_empty_rec(18872) else (15856,11279)
     live_ranges=[(e.serial_offset,e.serial_offset+e.serial_size) for e in p.exports if e.serial_size]
     starts={a for a,b in live_ranges}
     for index in (poll,local):
@@ -125,7 +149,7 @@ def changes(p, capability):
     nick_idx=paths.get('LocalPlayer_X.GetNickname')
     if nick_idx is not None:
         nick_raw=p.object_data(p.exports[nick_idx-1])
-        if hashlib.sha256(nick_raw).hexdigest()==HASHES['GetNickname']:
+        if hashlib.sha256(nick_raw).hexdigest() in HASHES['GetNickname']:
             online_player=ref(1,paths['LocalPlayer_X.OnlinePlayer'])
             player_name=value(context(
                 online_player,

@@ -250,9 +250,8 @@ def build(source,output,keys,config,work,phase='full'):
     package=u.parse_decrypted_package(plain);engine=u.parse_decrypted_package(engine_plain)
     merged,data=build_changes(package,engine,config,phase)
     u.build_reencrypted_package(Path(source),data,provider,Path(output))
-    original=Path(source).read_bytes();rebuilt=bytearray(Path(output).read_bytes())
-    offsets=u._find_file_compression_metadata_offsets(io.BytesIO(original));at=offsets['last_block_size_offset']
-    rebuilt[at:at+4]=original[at:at+4];Path(output).write_bytes(rebuilt)
+    from map_merge import _stock_header_layout
+    _stock_header_layout(Path(source), Path(output), provider)
     check=work/'trim.check';u.unpack_package(str(output),str(check),provider)
     if check.read_bytes()[merged.summary.name_offset:]!=data[merged.summary.name_offset:]:
         raise ValueError('Wheel material runtime failed its roundtrip check.')
