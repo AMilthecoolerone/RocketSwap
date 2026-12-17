@@ -153,6 +153,13 @@ add_executable(RocketSwapUpdateBootstrap WIN32
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/update-bootstrap/main.cpp")
 set_target_properties(RocketSwapUpdateBootstrap PROPERTIES OUTPUT_NAME "RocketSwap.UpdateBootstrap")
 target_link_libraries(RocketSwapUpdateBootstrap PRIVATE miniz shell32 user32)
+# AlphaConsole catalog rows and download addresses (Custom Textures).
+add_executable(RocketSwapAlphaConsoleCatalogContracts EXCLUDE_FROM_ALL tools/alphaconsole-catalog-test.cpp)
+target_include_directories(RocketSwapAlphaConsoleCatalogContracts PRIVATE src)
+if(MSVC)
+    target_compile_options(RocketSwapAlphaConsoleCatalogContracts PRIVATE /W4 /UNDEBUG /utf-8)
+endif()
+set_target_properties(RocketSwapAlphaConsoleCatalogContracts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 # The bootstrap's lock checks against a disposable fixture install; run with a
 # new empty folder as the argument.
 add_executable(RocketSwapUpdateBootstrapContracts EXCLUDE_FROM_ALL tools/update-bootstrap-test.cpp)

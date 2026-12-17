@@ -3,15 +3,20 @@
 #include "backend/CatalogPaintability.h"
 #include "backend/DecalStudio.h"
 #include "backend/LoadoutBody.h"
+#include "backend/NativeUnderglow.h"
 #include <sstream>
 
 #include <algorithm>
 #include <chrono>
 #include <cctype>
+#include <cmath>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -19,15 +24,21 @@
 
 #include <windows.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <wincodec.h>
 
 #include <nlohmann/json.hpp>
 
+#include "backend/AlphaConsoleDownload.h"
 #include "backend/ZipArchive.h"
 #include "ui/ConsoleLog.h"
 #include "ui/components/Button.h"
 #include "ui/components/Dropdown.h"
 #include "ui/components/EmptyState.h"
+#include "ui/components/IconButton.h"
+#include "ui/components/Pagination.h"
+#include "ui/components/StatusBadge.h"
+#include "ui/components/Tabs.h"
 #include "ui/components/PageHeader.h"
 #include "ui/components/Panel.h"
 #include "ui/components/SegmentedControl.h"
@@ -417,7 +428,28 @@ std::pair<bool, std::string> ImportBall(const std::filesystem::path& source) {
         score -= 60;
       return score;
     };
-    image = *std::max_element(
+    // AlphaConsole and BakkesMod ball packs name their texture in a JSON
+    // file ({"Ball": {"Params": {"Diffuse": "ball.png"}}}); prefer that.
+    std::optional<std::filesystem::path> declared;
+    for (const auto& jsonPath : FilesWithExtension(temporary, ".json")) {
+      try {
+        Json root;
+        std::ifstream in(jsonPath, std::ios::binary);
+        in >> root;
+        if (!root.is_object()) continue;
+        for (const auto& [entryName, entry] : root.items()) {
+          const Json* params = JsonField(entry, {"Params"});
+          const Json* diffuse = JsonField(params ? *params : entry, {"Diffuse"});
+          if (diffuse && diffuse->is_string())
+            declared = FindReferencedImage(temporary, jsonPath,
+                                           diffuse->get<std::string>());
+          if (declared) break;
+        }
+      } catch (...) {
+      }
+      if (declared) break;
+    }
+    image = declared ? *declared : *std::max_element(
         images.begin(), images.end(),
         [&](const std::filesystem::path& a, const std::filesystem::path& b) {
           const int sa = scoreBallImage(a);
@@ -942,6 +974,92 @@ const char* CategoryDescription(int category) {
          "HUD.";
 }
 
+// --- AlphaConsole ---------------------------------------------------------
+
+namespace ac = backend::alphaconsole;
+
+constexpr std::uint64_t kMaxArchiveBytes = 64ull * 1024 * 1024;
+constexpr std::uint64_t kMaxPreviewBytes = 8ull * 1024 * 1024;
+constexpr int kCatalogPageSize = 24;
+
+int CategoryOf(ac::Kind kind) {
+  return kind == ac::Kind::Ball         ? Balls
+         : kind == ac::Kind::BoostMeter ? BoostHud
+                                        : Decals;
+}
+
+ac::Kind KindOf(int category) {
+  return category == Balls      ? ac::Kind::Ball
+         : category == BoostHud ? ac::Kind::BoostMeter
+                                : ac::Kind::Decal;
+}
+
+std::vector<ac::Item> LoadAlphaConsoleCatalog() {
+  std::ifstream in(ExeFolder() / L"assets" / L"catalog" / L"alphaconsole.tsv",
+                   std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)), {});
+  return ac::ParseCatalog(text);
+}
+
+std::filesystem::path PreviewPath(const ac::Item& item) {
+  return LocalRoot() / L"AlphaConsolePreviews" /
+         std::filesystem::u8path(item.id + "_" + std::to_string(item.version) +
+                                 "." + item.imageExt);
+}
+
+std::set<std::filesystem::path> ManifestPaths(int category) {
+  std::set<std::filesystem::path> paths;
+  std::error_code ec;
+  const auto root =
+      LocalRoot() / L"Mods" / std::filesystem::u8path(kCategoryNames[category]);
+  for (const auto& file :
+       std::filesystem::recursive_directory_iterator(root, ec))
+    if (file.is_regular_file() &&
+        file.path().filename().string().ends_with(".RocketSwapcustom"))
+      paths.insert(file.path());
+  return paths;
+}
+
+// Marks packs created from an AlphaConsole download, so the browse view can
+// show them as installed and credit their creator.
+void StampAlphaConsolePack(const std::filesystem::path& manifestPath,
+                           const ac::Item& item) {
+  try {
+    Json manifest;
+    {
+      std::ifstream in(manifestPath, std::ios::binary);
+      in >> manifest;
+    }
+    manifest["alphaconsoleId"] = item.id;
+    manifest["alphaconsoleVersion"] = item.version;
+    manifest["author"] = item.author;
+    std::ofstream out(manifestPath, std::ios::binary | std::ios::trunc);
+    out << manifest.dump(2);
+  } catch (...) {
+  }
+}
+
+std::string CompactCount(int value) {
+  char text[32];
+  if (value >= 1000000)
+    std::snprintf(text, sizeof(text), "%.1fM", value / 1000000.0);
+  else if (value >= 10000)
+    std::snprintf(text, sizeof(text), "%dK", (value + 500) / 1000);
+  else if (value >= 1000)
+    std::snprintf(text, sizeof(text), "%.1fK", value / 1000.0);
+  else
+    std::snprintf(text, sizeof(text), "%d", value);
+  return text;
+}
+
+// "Rank Boost Meter · 1 bronze" -> "1 bronze".
+std::string VariantLabel(const std::string& packName) {
+  const std::string separator = " \xC2\xB7 ";
+  const auto at = packName.rfind(separator);
+  return at == std::string::npos ? DisplayPackName(packName)
+                                 : packName.substr(at + separator.size());
+}
+
 }  // namespace
 
 bool CustomTexturesPage::RestoreSessionTextures(
@@ -1012,6 +1130,62 @@ bool CustomTexturesPage::RestoreSessionTextures(
 }
 
 #ifndef ROCKETSWAP_TEXTURE_VALIDATION_TEST
+std::pair<bool, std::string> CustomTexturesPage::SettleDecalUnderUnderglow(
+    const std::filesystem::path& assets, const std::string& installPath) try {
+  // A decal applied while Underglow's session held body_grain_SF.upk sits on
+  // top of Underglow's copy, so Underglow's restore refuses the file (RS-R02).
+  // Undo the decal (its backup is Underglow's copy), let Underglow restore,
+  // then apply the same decal again from its saved job.
+  const std::string name = ActivePackName(Decals);
+  if (name.empty()) return {false, "No custom decal is applied."};
+  const auto applyJob =
+      LocalRoot() / L"Configs" / std::filesystem::u8path(Sanitize(name) + "_apply.json");
+  if (!std::filesystem::is_regular_file(applyJob))
+    return {false, "The applied custom decal's job was not found."};
+  const auto textures = assets / L"tools" / L"rocketswap-textures" / L"RocketSwap.Textures.exe";
+  const auto restoreRuntime =
+      std::filesystem::is_regular_file(RecordPath(Decals))
+          ? assets / L"tools" / L"custom-textures" / L"runtime" /
+                L"rocketswap_custom_texture_injector.exe"
+          : textures;
+  Json job;
+  {
+    std::ifstream input(applyJob, std::ios::binary);
+    input >> job;
+  }
+  job["action"] = "restore";
+  auto undoJob = applyJob;
+  undoJob += L".settle.json";
+  {
+    std::ofstream output(undoJob, std::ios::binary | std::ios::trunc);
+    output << job.dump(2);
+  }
+  const auto undone = RunBackend(restoreRuntime, undoJob);
+  std::error_code ignored;
+  std::filesystem::remove(undoJob, ignored);
+  if (!undone.first) return {false, "The custom decal could not be undone: " + undone.second};
+  const auto glow = backend::RestoreNativeUnderglow(assets, std::filesystem::u8path(installPath));
+  if (!glow.first) return glow;
+  const auto applied = RunBackend(textures, applyJob);
+  if (!applied.first) {
+    // Underglow's files are clean again, so the launch can go on; say the
+    // decal is off instead of failing the launch.
+    std::filesystem::remove(BackupFolder(Decals) / L"active-pack.txt", ignored);
+    return {true, std::string(kDecalNotReapplied) + DisplayPackName(name) + ": " +
+                      applied.second + " Apply it again in Custom Textures."};
+  }
+  std::ofstream marker(BackupFolder(Decals) / L"active-pack.txt",
+                       std::ios::binary | std::ios::trunc);
+  marker << name;
+  return {true, "Re-applied the custom decal under Underglow: " + DisplayPackName(name) + "."};
+} catch (const std::exception& error) {
+  return {false, error.what()};
+}
+
+bool CustomTexturesPage::CustomDecalApplied() {
+  return !ActivePackName(Decals).empty();
+}
+
 void CustomTexturesPage::Refresh() {
   packs_.clear();
   std::error_code ec;
@@ -1025,12 +1199,27 @@ void CustomTexturesPage::Refresh() {
       continue;
     std::string name = file.path().parent_path().filename().string();
     std::string equipTarget;
+    std::string alphaconsoleId;
+    std::string author;
+    std::string image;
     try {
       Json manifest;
       std::ifstream in(file.path(), std::ios::binary);
       in >> manifest;
       name = manifest.value("name", name);
       equipTarget = manifest.value("equipTarget", std::string{});
+      alphaconsoleId = manifest.value("alphaconsoleId", std::string{});
+      author = manifest.value("author", std::string{});
+      ResolveManifestPaths(manifest, file.path().parent_path());
+      if (manifest.contains("diffusePath") && manifest["diffusePath"].is_string())
+        image = manifest["diffusePath"].get<std::string>();
+      else if (manifest.contains("textures") && manifest["textures"].is_object())
+        for (const char* key : {"Fill", "Background"})
+          if (manifest["textures"].contains(key) &&
+              manifest["textures"][key].is_string()) {
+            image = manifest["textures"][key].get<std::string>();
+            break;
+          }
       if (category_ == Decals) {
         const int bodyId = manifest.value("bodyId", -1);
         equipTarget = bodyId >= 0 ? EquipTargetLabel(bodyId, 0)
@@ -1038,7 +1227,8 @@ void CustomTexturesPage::Refresh() {
       }
     } catch (...) {
     }
-    packs_.push_back({name, category_, file.path().string(), equipTarget});
+    packs_.push_back({name, category_, file.path().string(), equipTarget,
+                      alphaconsoleId, author, image});
   }
   std::sort(packs_.begin(), packs_.end(), [](const Pack& a, const Pack& b) {
     return Lower(a.name) < Lower(b.name);
@@ -1341,11 +1531,58 @@ void CustomTexturesPage::Start(const Pack& pack, bool restore,
   workingName_ = pack.name;
   restoring_ = restore;
   auto* swaps = context.services.swaps;
+  // Underglow keeps a session between launches that patches every car body
+  // package, including the No Decal body (body_grain_SF.upk) custom decals
+  // change. Changing that file under the session makes the next launch stop
+  // with RS-R02, so the session is undone first; Underglow prepares itself
+  // again over the result at the next launch.
+  const bool settleUnderglow =
+      pack.category == Decals &&
+      std::filesystem::is_regular_file(LocalRoot().parent_path() /
+                                       L"NativeUnderglow" / L"session.json");
+  const bool decalActive =
+      pack.category == Decals && !ActivePackName(Decals).empty();
+  const auto assets = tools.parent_path().parent_path();
+  const auto gameRoot = std::filesystem::u8path(game.installPath);
   task_ = std::async(std::launch::async, [injector, configPath, marker, restore,
                                           name = pack.name, redirectMaterial,
                                           swaps, targetItem, sourceItem,
                                           noPaint, previousRedirect,
-                                          redirectRecord] {
+                                          redirectRecord, settleUnderglow,
+                                          decalActive, assets, gameRoot] {
+    bool decalAlreadyRestored = false;
+    if (settleUnderglow) {
+      auto glow = backend::RestoreNativeUnderglow(assets, gameRoot);
+      if (!glow.first && decalActive) {
+        // A decal was applied while Underglow held the body file (builds
+        // before this fix). Its backup is Underglow's version of the file:
+        // undo the decal, then Underglow.
+        Json undo;
+        {
+          std::ifstream input(configPath, std::ios::binary);
+          input >> undo;
+        }
+        undo["action"] = "restore";
+        auto undoPath = configPath;
+        undoPath += L".settle.json";
+        {
+          std::ofstream output(undoPath, std::ios::binary | std::ios::trunc);
+          output << undo.dump(2);
+        }
+        const auto undone = RunBackend(injector, undoPath);
+        std::error_code ignored;
+        std::filesystem::remove(undoPath, ignored);
+        if (undone.first) {
+          decalAlreadyRestored = true;
+          glow = backend::RestoreNativeUnderglow(assets, gameRoot);
+        }
+      }
+      if (!glow.first)
+        return std::pair{false,
+                         "Underglow's changes to the car files could not be "
+                         "undone before changing the decal: " +
+                             glow.second};
+    }
     // Only the currently selected replacement may point to this artwork.
     // Otherwise applying a second pack also changes every earlier target.
     if (previousRedirect) {
@@ -1363,7 +1600,10 @@ void CustomTexturesPage::Start(const Pack& pack, bool restore,
       std::error_code ignored;
       std::filesystem::remove(redirectRecord, ignored);
     }
-    std::pair<bool, std::string> result = RunBackend(injector, configPath);
+    std::pair<bool, std::string> result =
+        restore && decalAlreadyRestored
+            ? std::pair<bool, std::string>{true, "Original decal restored."}
+            : RunBackend(injector, configPath);
     if (result.first && redirectMaterial) {
       const backend::AppliedSwap mapping{targetItem.name, sourceItem.name,
                                          "Decal", "none"};
@@ -1507,6 +1747,396 @@ bool CustomTexturesPage::Rename(const Pack& pack,
   }
 }
 
+// Downloads previews one at a time on a background thread. Only previews of
+// cards on screen are requested; finished files stay cached on disk.
+struct CustomTexturesPage::PreviewQueue {
+  std::mutex mutex;
+  std::deque<std::pair<std::wstring, std::filesystem::path>> jobs;
+  std::set<std::string> queued, ready, failed;
+  bool running = false;
+};
+
+namespace {
+
+// Returns the preview's path once it is on disk, otherwise queues it.
+std::string PreviewFile(
+    const std::shared_ptr<CustomTexturesPage::PreviewQueue>& queue,
+    const ac::Item& item) {
+  const auto path = PreviewPath(item);
+  const std::string key = Utf8(path.wstring());
+  std::lock_guard lock(queue->mutex);
+  if (queue->ready.count(key)) return key;
+  if (queue->failed.count(key) || queue->queued.count(key)) return {};
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(path, ec)) {
+    queue->ready.insert(key);
+    return key;
+  }
+  queue->queued.insert(key);
+  queue->jobs.emplace_back(ac::PreviewUrl(item), path);
+  if (!queue->running) {
+    queue->running = true;
+    std::thread([queue] {
+      for (;;) {
+        std::pair<std::wstring, std::filesystem::path> job;
+        {
+          std::lock_guard guard(queue->mutex);
+          if (queue->jobs.empty()) {
+            queue->running = false;
+            return;
+          }
+          job = std::move(queue->jobs.front());
+          queue->jobs.pop_front();
+        }
+        std::string error;
+        const bool ok =
+            ac::DownloadFile(job.first, job.second, kMaxPreviewBytes, error);
+        std::lock_guard guard(queue->mutex);
+        (ok ? queue->ready : queue->failed).insert(Utf8(job.second.wstring()));
+      }
+    }).detach();
+  }
+  return {};
+}
+
+}  // namespace
+
+void CustomTexturesPage::DownloadAlphaConsole(const ac::Item& item) {
+  if (working_) return;
+  const int category = CategoryOf(item.kind);
+  working_ = importing_ = true;
+  workingName_ = item.name;
+  downloadingId_ = item.id;
+  downloadProgress_->store(0.0f);
+  task_ = std::async(
+      std::launch::async,
+      [item, category,
+       progress = downloadProgress_]() -> std::pair<bool, std::string> {
+        const auto folder =
+            LocalRoot() / L"Downloads" / std::filesystem::u8path(item.id);
+        // The importer names packs after the file, so use the item's name.
+        const auto archive =
+            folder / std::filesystem::u8path(Sanitize(item.name) + ".zip");
+        std::error_code ec;
+        std::string error;
+        if (!ac::DownloadFile(ac::ArchiveUrl(item), archive, kMaxArchiveBytes,
+                              error,
+                              [progress](std::uint64_t got, std::uint64_t total) {
+                                if (total)
+                                  progress->store(
+                                      static_cast<float>(double(got) / total));
+                              })) {
+          std::filesystem::remove_all(folder, ec);
+          return {false, error};
+        }
+        progress->store(1.0f);
+        const auto before = ManifestPaths(category);
+        auto result = ImportPack(category, archive);
+        std::filesystem::remove_all(folder, ec);
+        if (!result.first) return result;
+        for (const auto& path : ManifestPaths(category))
+          if (!before.count(path)) StampAlphaConsolePack(path, item);
+        result.second = item.name + " by " +
+                        (item.author.empty() ? "an AlphaConsole creator"
+                                             : item.author) +
+                        ": " + result.second;
+        return result;
+      });
+}
+
+namespace {
+
+// Everything a texture card shows besides its buttons.
+struct CardView {
+  std::string image;  // absolute path; empty shows a placeholder
+  std::string title;
+  std::string subtitle;
+  const char* badge = nullptr;  // "Applied", "Downloaded"
+  bool badgeAccent = false;
+  bool outlined = false;
+  float progress = -1.0f;  // 0..1 draws a progress bar over the picture
+};
+
+float CardImageHeight(float width) { return std::round(width * 0.78f); }
+
+float TextureCardHeight(float width) {
+  const auto& m = theme::M();
+  const float scale = theme::Active().scale();
+  return CardImageHeight(width) + m.sm + std::round(19.0f * scale) +
+         std::round(16.0f * scale) + m.sm + ButtonHeight(ButtonSize::Small) +
+         m.sm;
+}
+
+// Draws the card and returns the row left for its buttons.
+ImRect DrawTextureCard(const ImRect& card, const CardView& view,
+                       PageContext& context) {
+  const auto& m = theme::M();
+  const auto& c = theme::C();
+  const float scale = theme::Active().scale();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  Surface(card);
+
+  const ImRect image(card.Min.x, card.Min.y, card.Max.x,
+                     card.Min.y + CardImageHeight(card.GetWidth()));
+  platform::Texture texture;
+  if (!view.image.empty() && context.textures)
+    texture = context.textures->Get(view.image);
+  if (texture.valid()) {
+    draw::ImageCover(dl, texture.id, texture.size, image, m.radiusLg,
+                     IM_COL32_WHITE, ImDrawFlags_RoundCornersTop);
+  } else {
+    draw::Rect(dl, image, c.surfaceInset, m.radiusLg, ImDrawFlags_RoundCornersTop);
+    icons::DrawCentered(dl, icons::Icon::Image, image.GetCenter(),
+                        std::round(24.0f * scale), c.textTertiary);
+  }
+  if (view.badge) {
+    BadgeOptions badge;
+    badge.tone = view.badgeAccent ? BadgeTone::Accent : BadgeTone::Neutral;
+    badge.solid = true;
+    badge.compact = true;
+    StatusBadge(ImVec2(image.Min.x + m.sm, image.Min.y + m.sm), view.badge, badge);
+  }
+  if (view.progress >= 0.0f) {
+    ImRect track(image.Min.x, image.Max.y - 4.0f * scale, image.Max.x, image.Max.y);
+    draw::Rect(dl, track, c.scrim);
+    track.Max.x = track.Min.x + track.GetWidth() * std::clamp(view.progress, 0.0f, 1.0f);
+    draw::Rect(dl, track, c.accent);
+  }
+  if (view.outlined)
+    draw::RectOutline(dl, card, c.accent, m.radiusLg, 1.5f * scale);
+
+  ImRect body = Inset(card, m.sm, image.GetHeight() + m.sm, m.sm, m.sm);
+  const float width = body.GetWidth();
+  draw::TextIn(dl, type::Role::Label, TakeTop(body, std::round(19.0f * scale)),
+               c.textPrimary,
+               draw::Truncate(type::Role::Label, view.title.c_str(), width).c_str(),
+               draw::Align::Left);
+  draw::TextIn(dl, type::Role::Caption, TakeTop(body, std::round(16.0f * scale)),
+               c.textTertiary,
+               draw::Truncate(type::Role::Caption, view.subtitle.c_str(), width).c_str(),
+               draw::Align::Left);
+  SkipTop(body, m.sm);
+  return TakeTop(body, ButtonHeight(ButtonSize::Small));
+}
+
+std::string ImportSubtitle(const std::string& equipTarget, int category) {
+  if (category == Decals) {
+    const auto arrow = equipTarget.find(" -> ");
+    return (arrow == std::string::npos ? std::string("Car") : equipTarget.substr(0, arrow)) +
+           " decal  \xC2\xB7  your import";
+  }
+  return category == Balls ? "Ball  \xC2\xB7  your import" : "Boost HUD  \xC2\xB7  your import";
+}
+
+bool PackMatches(const std::string& name, const std::string& query) {
+  return query.empty() || Lower(name).find(Lower(query)) != std::string::npos;
+}
+
+}  // namespace
+
+void CustomTexturesPage::DrawGrid(ImRect& area, float width, PageContext& context,
+                                  const std::string& activeName, bool hasRecord) {
+  const auto& m = theme::M();
+  const float scale = theme::Active().scale();
+
+  // Your own imports first, then AlphaConsole's items. Packs downloaded from
+  // AlphaConsole live on their catalog card.
+  struct Entry {
+    const Pack* pack = nullptr;
+    const ac::Item* item = nullptr;
+  };
+  std::vector<Entry> entries;
+  for (const Pack& pack : packs_) {
+    const bool fromCatalog =
+        !pack.alphaconsoleId.empty() &&
+        std::any_of(catalog_.begin(), catalog_.end(),
+                    [&](const ac::Item& i) { return i.id == pack.alphaconsoleId; });
+    if (!fromCatalog && PackMatches(DisplayPackName(pack.name), catalogSearch_))
+      entries.push_back({&pack, nullptr});
+  }
+  const ac::Kind kind = KindOf(category_);
+  std::vector<const ac::Item*> items;
+  for (const auto& item : catalog_)
+    if (item.kind == kind && ac::Matches(item, catalogSearch_)) items.push_back(&item);
+  std::stable_sort(items.begin(), items.end(),
+                   [sort = catalogSort_](const ac::Item* a, const ac::Item* b) {
+                     if (sort == 1 && a->likes != b->likes) return a->likes > b->likes;
+                     if (sort == 2) return Lower(a->name) < Lower(b->name);
+                     return a->downloads > b->downloads;
+                   });
+  for (const ac::Item* item : items) entries.push_back({nullptr, item});
+
+  if (entries.empty()) {
+    EmptyStateOptions options;
+    options.icon = catalog_.empty() ? icons::Icon::Package : icons::Icon::Search;
+    options.title = !catalogSearch_.empty() ? "No matching textures" : "Nothing here yet";
+    options.description = !catalogSearch_.empty()
+                              ? "Try another name or creator."
+                              : "Import a ZIP or 7Z pack to add your own.";
+    EmptyState("##texturesEmpty", TakeTop(area, std::round(200.0f * scale)), options);
+    return;
+  }
+
+  const int total = static_cast<int>(entries.size());
+  catalogPage_ = std::clamp(catalogPage_, 0, std::max(0, (total - 1) / kCatalogPageSize));
+  const int first = catalogPage_ * kCatalogPageSize;
+  const int count = std::min(kCatalogPageSize, total - first);
+  bool refresh = false;
+
+  const GridSpec grid = ComputeGrid(width, 190.0f * scale, m.md, 2, 8);
+  const float cardH = TextureCardHeight(grid.cellWidth);
+  const float iconSize = IconButtonSize(ButtonSize::Small);
+  for (int index = 0; index < count; index += grid.columns) {
+    const ImRect row = TakeTop(area, cardH);
+    for (int column = 0; column < grid.columns && index + column < count; ++column) {
+      const float x = row.Min.x + column * (grid.cellWidth + grid.gap);
+      const ImRect card(x, row.Min.y, x + grid.cellWidth, row.Max.y);
+      if (!InView(card)) continue;
+      const Entry& entry = entries[first + index + column];
+
+      // Packs this card owns: the import itself, or what was downloaded.
+      std::vector<const Pack*> owned;
+      if (entry.pack)
+        owned.push_back(entry.pack);
+      else
+        for (const Pack& pack : packs_)
+          if (pack.alphaconsoleId == entry.item->id) owned.push_back(&pack);
+      const Pack* activePack = nullptr;
+      for (const Pack* pack : owned)
+        if (hasRecord && pack->name == activeName) activePack = pack;
+      const bool downloading = entry.item && working_ && downloadingId_ == entry.item->id;
+      const bool busy = working_ && !downloading &&
+                        std::any_of(owned.begin(), owned.end(),
+                                    [&](const Pack* p) { return p->name == workingName_; });
+      const std::string id = entry.item ? "##ac" + entry.item->id : "##lib" + entry.pack->manifest;
+      const bool renaming = entry.pack && renamingManifest_ == entry.pack->manifest;
+
+      CardView view;
+      if (entry.item) {
+        view.image = PreviewFile(previews_, *entry.item);
+        view.title = entry.item->name;
+        view.subtitle = (entry.item->author.empty() ? std::string("Unknown creator")
+                                                    : entry.item->author) +
+                        "  \xC2\xB7  " + CompactCount(entry.item->downloads) + " downloads";
+      } else {
+        view.image = entry.pack->image;
+        view.title = DisplayPackName(entry.pack->name);
+        view.subtitle = ImportSubtitle(entry.pack->equipTarget, entry.pack->category);
+      }
+      if (activePack) {
+        view.badge = "Applied";
+        view.badgeAccent = view.outlined = true;
+      } else if (entry.item && !owned.empty()) {
+        view.badge = "Downloaded";
+      }
+      if (downloading) view.progress = downloadProgress_->load();
+      ImRect actions = DrawTextureCard(card, view, context);
+
+      if (renaming) {
+        ButtonOptions save;
+        save.size = ButtonSize::Small;
+        save.variant = ButtonVariant::Primary;
+        ImRect saveBox = TakeRight(actions, ButtonWidth("Save", save));
+        actions.Max.x -= m.xs;
+        TextFieldOptions nameOptions;
+        nameOptions.placeholder = "Name";
+        nameOptions.maxLength = 80;
+        TextField((id + "name").c_str(), actions, renameValue_, nameOptions);
+        if (Button((id + "save").c_str(), saveBox, "Save", save)) {
+          if (Rename(*entry.pack, renameValue_)) refresh = true;
+          else PushToast(ToastTone::Error, "Rename failed", "Choose a valid name and try again.");
+          renamingManifest_.clear();
+          renameValue_.clear();
+        }
+        continue;
+      }
+
+      // Small icon actions on the right.
+      if (entry.item) {
+        IconButtonOptions open;
+        open.size = ButtonSize::Small;
+        open.tooltip = "Open on alphaconsole.io";
+        const ImRect openBox = TakeRight(actions, iconSize);
+        actions.Max.x -= m.xs;
+        if (IconButton((id + "open").c_str(), openBox, icons::Icon::ExternalLink, open)) {
+          const std::wstring url = L"https://alphaconsole.io/view/" + ac::Widen(entry.item->id);
+          ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+      }
+      if (!owned.empty()) {
+        IconButtonOptions trash;
+        trash.size = ButtonSize::Small;
+        trash.disabled = working_;
+        trash.tooltip = activePack ? "Restore the original and remove" : "Remove";
+        const ImRect trashBox = TakeRight(actions, iconSize);
+        actions.Max.x -= m.xs;
+        if (IconButton((id + "remove").c_str(), trashBox, icons::Icon::Trash, trash)) {
+          // A download with several car variants removes the chosen one.
+          const int chosen = std::clamp(variantChoice_[id], 0, static_cast<int>(owned.size()) - 1);
+          const Pack* target = activePack ? activePack : owned[chosen];
+          Remove(*target, activePack != nullptr, context);
+        }
+      }
+      if (entry.pack) {
+        IconButtonOptions rename;
+        rename.size = ButtonSize::Small;
+        rename.disabled = working_;
+        rename.tooltip = "Rename";
+        const ImRect renameBox = TakeRight(actions, iconSize);
+        actions.Max.x -= m.xs;
+        if (IconButton((id + "rename").c_str(), renameBox, icons::Icon::Sliders, rename)) {
+          renamingManifest_ = entry.pack->manifest;
+          renameValue_ = DisplayPackName(entry.pack->name);
+        }
+      }
+      actions.Max.x -= m.xs;
+
+      // Main action, with a variant picker when a download added several cars.
+      int& variant = variantChoice_[id];
+      variant = std::clamp(variant, 0, std::max(0, static_cast<int>(owned.size()) - 1));
+      ButtonOptions action;
+      action.size = ButtonSize::Small;
+      action.disabled = working_;
+      if (owned.empty()) {
+        action.variant = ButtonVariant::Primary;
+        action.leadingIcon = downloading ? icons::Icon::None : icons::Icon::Download;
+        const std::string label =
+            !downloading ? "Download"
+            : view.progress >= 1.0f
+                ? "Importing..."
+                : std::to_string(static_cast<int>(std::clamp(view.progress, 0.0f, 1.0f) * 100.0f)) + "%";
+        if (Button((id + "download").c_str(), actions, label.c_str(), action))
+          DownloadAlphaConsole(*entry.item);
+      } else if (activePack) {
+        action.variant = ButtonVariant::Secondary;
+        if (Button((id + "restore").c_str(), actions, busy ? "Restoring..." : "Restore original",
+                   action))
+          Start(*activePack, true, context);
+      } else {
+        if (owned.size() > 1 && actions.GetWidth() > 150.0f * scale) {
+          DropdownOptions options;
+          options.disabled = working_;
+          std::vector<std::string> labels;
+          for (const Pack* pack : owned) labels.push_back(VariantLabel(pack->name));
+          ImRect pick = TakeLeft(actions, std::round(actions.GetWidth() * 0.55f));
+          actions.Min.x += m.xs;
+          pick.Min.y = pick.Max.y - std::min(pick.GetHeight(), DropdownHeight());
+          Dropdown((id + "variant").c_str(), pick, labels, variant, options);
+        }
+        action.variant = ButtonVariant::Primary;
+        if (Button((id + "apply").c_str(), actions, busy ? "Applying..." : "Apply", action))
+          Start(*owned[variant], false, context);
+      }
+    }
+    SkipTop(area, m.md);
+  }
+
+  if (total > kCatalogPageSize)
+    Pagination("##texturePages", TakeTop(area, PaginationHeight()), catalogPage_,
+               kCatalogPageSize, total, "textures");
+  if (refresh) Refresh();
+}
+
 void CustomTexturesPage::Draw(const ImRect& content, PageContext& context) {
   const uint64_t libRev = backend::CustomTexturesLibraryRevision();
   if (!loaded_ || libraryRevision_ != libRev) Refresh();
@@ -1543,6 +2173,8 @@ void CustomTexturesPage::Draw(const ImRect& content, PageContext& context) {
             : "In the Garage, equip " + pendingDecalEquipTarget_ + ".";
     pendingDecalEquipTarget_.clear();
     working_ = importing_ = removing_ = false;
+    downloadingId_.clear();
+    downloadProgress_->store(-1.0f);
     pendingRemoval_.clear();
     workingName_.clear();
     if (result.first) Refresh();
@@ -1556,271 +2188,146 @@ void CustomTexturesPage::Draw(const ImRect& content, PageContext& context) {
   }
 
   const auto& m = theme::M();
+  const auto& c = theme::C();
+  const float scale = theme::Active().scale();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
   ImGui::SetCursorScreenPos(content.Min);
   if (!BeginScrollArea("##customTextures", content.GetSize())) {
     EndScrollArea();
     return;
   }
-  ImRect area = PageColumn(content.GetWidth());
+  ImRect area = PageColumn(content.GetWidth(), m.pageWideMaxWidth);
   const float width = area.GetWidth();
-  PageHeader(
-      TakeTop(area, PageHeaderHeight(CategoryDescription(category_), width)),
-      "Custom Textures", CategoryDescription(category_));
-  const std::vector<std::string> categories = {"Decals", "Balls", "Boost HUD"};
-  const int previous = category_;
-  SegmentedOptions tabs;
-  if (SegmentedControl("##textureCategories",
-                       TakeTop(area, SegmentedHeight(tabs)), categories,
-                       category_, tabs) &&
-      category_ != previous) {
-    loaded_ = false;
-    Refresh();
-  }
-  SkipTop(area, m.lg);
-  ButtonOptions upload;
-  upload.variant = ButtonVariant::Primary;
-  upload.disabled = working_;
-  const char* uploadLabel = importing_
-                                ? "Importing..."
-                                : (category_ == Decals  ? "Import decal pack"
-                                   : category_ == Balls ? "Import ball texture"
-                                                        : "Import boost HUD");
-  ImRect actionRow = TakeTop(area, ButtonHeight(upload.size));
-  if (category_ == Decals && context.state != nullptr) {
-    ButtonOptions studio;
-    studio.variant = ButtonVariant::Secondary;
-    studio.leadingIcon = icons::Icon::Cube;
-    const char* studioLabel = app::Tr("Open Decal Studio");
-    const float studioW = ButtonWidth(studioLabel, studio);
-    if (studioW + m.sm + ButtonWidth(uploadLabel, upload) <= actionRow.GetWidth()) {
-      ImRect studioBox = TakeRight(actionRow, studioW);
-      actionRow.Max.x -= m.sm;
-      if (Button("##openDecalStudio", studioBox, studioLabel, studio))
-        context.state->Navigate(app::PageId::DecalStudio);
+  dl = ImGui::GetWindowDrawList();
+  const char* description =
+      "Download community textures from AlphaConsole or import your own "
+      "packs, then apply them to your local game.";
+  PageHeader(TakeTop(area, PageHeaderHeight(description, width)),
+             "Custom Textures", description);
+
+  // Category on the left, page actions on the right.
+  {
+    ButtonOptions importButton;
+    importButton.variant = ButtonVariant::Secondary;
+    importButton.leadingIcon = icons::Icon::Package;
+    importButton.disabled = working_;
+    const char* importLabel =
+        importing_ && downloadingId_.empty() ? "Importing..." : "Import pack";
+    const float rowH = std::max(SegmentedHeight(), ButtonHeight(importButton.size));
+    ImRect row = TakeTop(area, rowH);
+    ImRect importBox = RightCenter(
+        row, ImVec2(ButtonWidth(importLabel, importButton), ButtonHeight(importButton.size)));
+    row.Max.x = importBox.Min.x - m.sm;
+    if (Button("##uploadTexturePack", importBox, importLabel, importButton))
+      Upload(context);
+    TooltipForRect("##uploadTextureHint", importBox,
+                   category_ == Balls ? "Import a ZIP, 7Z, PNG or JPG ball texture"
+                                      : "Import a ZIP or 7Z texture pack");
+    if (category_ == Decals && context.state != nullptr) {
+      ButtonOptions studio;
+      studio.variant = ButtonVariant::Subtle;
+      studio.leadingIcon = icons::Icon::Cube;
+      const char* studioLabel = app::Tr("Open Decal Studio");
+      const ImVec2 size(ButtonWidth(studioLabel, studio), ButtonHeight(studio.size));
+      if (size.x + 380.0f * scale < row.GetWidth()) {
+        const ImRect studioBox = RightCenter(row, size);
+        row.Max.x = studioBox.Min.x - m.sm;
+        if (Button("##openDecalStudio", studioBox, studioLabel, studio))
+          context.state->Navigate(app::PageId::DecalStudio);
+      }
+    }
+    const std::vector<std::string> categories = {"Decals", "Balls", "Boost HUD"};
+    SegmentedOptions tabs;
+    tabs.icons = {icons::Icon::Sticker, icons::Icon::Sparkle, icons::Icon::Bolt};
+    const ImRect segment = LeftCenter(
+        row, ImVec2(std::min(row.GetWidth(), SegmentedWidth(categories, tabs)),
+                    SegmentedHeight(tabs)));
+    const int previous = category_;
+    if (SegmentedControl("##textureCategories", segment, categories, category_,
+                         tabs) &&
+        category_ != previous) {
+      loaded_ = false;
+      Refresh();
+      catalogPage_ = 0;
+      renamingManifest_.clear();
     }
   }
-  if (Button("##uploadTexturePack", actionRow, uploadLabel, upload))
-    Upload(context);
   SkipTop(area, m.xl);
 
+  // What is applied now, with the one Restore original action.
   const std::string activeName = ActivePackName(category_);
   const bool hasRecord =
       std::filesystem::is_regular_file(RecordPath(category_)) ||
       std::filesystem::is_regular_file(BackupFolder(category_) /
                                        L"active-pack.txt");
-  const bool activePackVisible =
-      std::any_of(packs_.begin(), packs_.end(),
-                  [&](const Pack& pack) { return pack.name == activeName; });
-  if (hasRecord && !activePackVisible) {
-    ButtonOptions revert;
-    revert.variant = ButtonVariant::Danger;
-    revert.disabled = working_;
-    if (Button("##revertUntrackedTexture",
-               TakeTop(area, ButtonHeight(revert.size)),
-               "Revert currently applied texture", revert)) {
-      Start(Pack{activeName.empty() ? "Current texture" : activeName,
-                 category_,
-                 {},
-                 {}},
+  if (hasRecord) {
+    ImRect banner = TakeTop(area, std::round(64.0f * scale));
+    Surface(banner);
+    draw::Rect(dl, ImRect(banner.Min.x, banner.Min.y + m.md, banner.Min.x + 3.0f * scale,
+                          banner.Max.y - m.md),
+               c.accent, m.radiusPill);
+    ImRect inner = Inset(banner, m.xl, m.md);
+    ButtonOptions restore;
+    restore.variant = ButtonVariant::Secondary;
+    restore.leadingIcon = icons::Icon::Undo;
+    restore.disabled = working_;
+    const char* restoreLabel = working_ && restoring_ ? "Restoring..." : "Restore original";
+    const ImRect restoreBox = RightCenter(
+        inner, ImVec2(ButtonWidth(restoreLabel, restore), ButtonHeight(restore.size)));
+    if (Button("##restoreAppliedTexture", restoreBox, restoreLabel, restore)) {
+      const auto found = std::find_if(packs_.begin(), packs_.end(),
+                                      [&](const Pack& p) { return p.name == activeName; });
+      Start(found != packs_.end()
+                ? *found
+                : Pack{activeName.empty() ? "Current texture" : activeName, category_, {}, {}},
             true, context);
     }
-    SkipTop(area, m.md);
+    inner.Max.x = restoreBox.Min.x - m.lg;
+    const float iconSize = std::round(20.0f * scale);
+    icons::DrawCentered(dl, icons::Icon::CheckCircle,
+                        ImVec2(inner.Min.x + iconSize * 0.5f, inner.GetCenter().y),
+                        iconSize, c.accent);
+    inner.Min.x += iconSize + m.md;
+    ImRect top = inner, bottom = inner;
+    top.Max.y = bottom.Min.y = inner.GetCenter().y;
+    const std::string applied =
+        "Applied: " + (activeName.empty() ? std::string("a custom texture")
+                                          : DisplayPackName(activeName));
+    draw::TextIn(dl, type::Role::BodyStrong, top, c.textPrimary,
+                 draw::Truncate(type::Role::BodyStrong, applied.c_str(), top.GetWidth()).c_str(),
+                 draw::Align::Left);
+    draw::TextIn(dl, type::Role::Caption, bottom, c.textSecondary,
+                 category_ == Decals
+                     ? "Stays in your game files until you restore the original."
+                     : "The original comes back when RocketSwap closes.",
+                 draw::Align::Left);
+    SkipTop(area, m.xl);
   }
-  for (const Pack& pack : packs_) {
-    const bool renaming = renamingManifest_ == pack.manifest;
-    const float scale = theme::Active().scale();
-    const bool active = hasRecord && activeName == pack.name;
-    const bool busy = working_ && workingName_ == pack.name;
-    const bool stacked = width < 760.0f * scale;
-    ImRect row = TakeTop(area, std::round((renaming  ? 112.0f
-                                           : stacked ? 124.0f
-                                                     : 86.0f) *
-                                          scale));
-    Surface(row);
-    ImRect controls = Inset(row, m.xl, m.md);
-    ImRect toolbar = controls;
-    toolbar.Min.y =
-        stacked || renaming
-            ? toolbar.Max.y - ButtonHeight(ButtonSize::Small)
-            : toolbar.GetCenter().y - ButtonHeight(ButtonSize::Small) * 0.5f;
-    toolbar.Max.y = toolbar.Min.y + ButtonHeight(ButtonSize::Small);
-    ButtonOptions remove;
-    remove.variant = ButtonVariant::Danger;
-    remove.disabled = working_;
-    remove.size = ButtonSize::Small;
-    ImRect removeBox = TakeRight(toolbar, ButtonWidth("Remove", remove));
-    toolbar.Max.x -= m.sm;
-    ButtonOptions action;
-    action.variant = active ? ButtonVariant::Subtle : ButtonVariant::Primary;
-    action.size = ButtonSize::Small;
-    action.disabled = working_;
-    const char* actionLabel = busy     ? (removing_    ? "Removing..."
-                                          : restoring_ ? "Restoring..."
-                                                       : "Applying...")
-                              : active ? "Restore"
-                                       : "Apply";
-    ImRect actionBox = TakeRight(toolbar, 132.0f * scale);
-    toolbar.Max.x -= m.sm;
-    ButtonOptions rename;
-    rename.variant = ButtonVariant::Subtle;
-    rename.disabled = working_;
-    rename.size = ButtonSize::Small;
-    ImRect renameBox =
-        TakeRight(toolbar, ButtonWidth(renaming ? "Cancel" : "Rename", rename));
-    toolbar.Max.x -= m.sm;
-    ButtonOptions preview;
-    preview.variant = ButtonVariant::Subtle;
-    preview.disabled = working_;
-    preview.size = ButtonSize::Small;
-    ImRect previewBox = TakeRight(toolbar, ButtonWidth("Preview", preview));
-    if (stacked || renaming)
-      controls.Max.y = toolbar.Min.y - m.md;
-    else
-      controls.Max.x = previewBox.Min.x - m.lg;
-    if (busy) {
-      // Indeterminate motion: no fabricated completion percentage.
-      const float travel = row.GetWidth() - 2.0f * m.xl;
-      const float segment = travel * 0.22f;
-      const float phase =
-          theme::Active().motion().reduced
-              ? 0.5f
-              : float((std::sin(ImGui::GetTime() * 2.2) + 1.0) * 0.5);
-      const float x = row.Min.x + m.xl + (travel - segment) * phase;
-      draw::Rect(ImGui::GetWindowDrawList(),
-                 ImRect(x, row.Max.y - 4.0f * scale, x + segment,
-                        row.Max.y - 2.0f * scale),
-                 theme::C().accent, scale);
-    }
-    if (Button(("##previewTexture" + pack.manifest).c_str(), previewBox,
-               "Preview", preview)) {
-      previewManifest_ =
-          previewManifest_ == pack.manifest ? std::string{} : pack.manifest;
-      previewFields_.clear();
-      previewIssue_.clear();
-      if (!previewManifest_.empty()) try {
-          Json manifest;
-          std::ifstream in(pack.manifest);
-          in >> manifest;
-          ResolveManifestPaths(
-              manifest, std::filesystem::path(pack.manifest).parent_path());
-          previewIssue_ = ValidateTextures(manifest, pack.category, context);
-          if (previewIssue_.empty()) previewFields_ = TextureFields(manifest);
-        } catch (...) {
-          previewIssue_ =
-              "Cannot preview this manifest. Reimport the pack. [RS-T01]";
-        }
-    }
-    if (renaming) {
-      ImRect nameField = TakeTop(controls, SearchFieldHeight());
-      ImRect saveBox = TakeRight(nameField, 110.0f * scale);
-      nameField.Max.x -= m.sm;
-      TextFieldOptions nameOptions;
-      nameOptions.placeholder = "Texture pack name";
-      nameOptions.maxLength = 80;
-      TextField(("##textureName" + pack.manifest).c_str(), nameField,
-                renameValue_, nameOptions);
-      ButtonOptions save;
-      save.variant = ButtonVariant::Primary;
-      save.size = ButtonSize::Small;
-      if (Button(("##saveTextureName" + pack.manifest).c_str(), saveBox,
-                 "Save name", save)) {
-        if (Rename(pack, renameValue_)) {
-          renamingManifest_.clear();
-          renameValue_.clear();
-          Refresh();
-          PushToast(ToastTone::Success, "Texture renamed",
-                    "The imported pack name was updated.");
-          break;  // Refresh invalidates the pack reference used by this row.
-        } else
-          PushToast(ToastTone::Error, "Rename failed",
-                    "Choose a valid name and try again.");
-      }
-    } else {
-      ImRect titleLine = controls;
-      titleLine.Max.y = titleLine.Min.y + controls.GetHeight() * 0.52f;
-      const auto displayName = DisplayPackName(pack.name);
-      draw::TextIn(ImGui::GetWindowDrawList(), type::Role::SectionTitle,
-                   titleLine, theme::C().textPrimary, displayName.c_str(),
-                   draw::Align::Left);
-      {
-        ImRect targetLine = controls;
-        targetLine.Min.y = titleLine.Max.y - m.xs;
-        const std::string hint = busy ? "Updating game textures. Please wait."
-                                 : active ? "Applied for this session"
-                                 : pack.category == Decals ? "Uses No Decal"
-                                 : "Ready to apply";
-        draw::TextIn(ImGui::GetWindowDrawList(), type::Role::Secondary,
-                     targetLine,
-                     active ? theme::C().accent : theme::C().textSecondary,
-                     hint.c_str(), draw::Align::Left);
-      }
-    }
-    if (Button(("##renameTexture" + pack.manifest).c_str(), renameBox,
-               renaming ? "Cancel" : "Rename", rename)) {
-      if (renaming) {
-        renamingManifest_.clear();
-        renameValue_.clear();
-      } else {
-        renamingManifest_ = pack.manifest;
-        renameValue_ = DisplayPackName(pack.name);
-      }
-    }
-    if (Button(("##removeTexture" + pack.manifest).c_str(), removeBox, "Remove",
-               remove))
-      Remove(pack, active, context);
-    TooltipForRect(("##removeHint" + pack.manifest).c_str(), removeBox,
-                   "Remove texture");
-    if (Button(("##applyTexture" + pack.manifest).c_str(), actionBox,
-               actionLabel, action))
-      Start(pack, active, context);
-    if (previewManifest_ == pack.manifest) {
-      try {
-        const auto& issue = previewIssue_;
-        auto line = TakeTop(area, 32.0f * theme::Active().scale());
-        draw::TextIn(ImGui::GetWindowDrawList(), type::Role::Caption, line,
-                     theme::C().textPrimary,
-                     issue.empty() ? "Texture preview" : issue.c_str(),
-                     draw::Align::Left);
-        for (const auto& [name, path] : previewFields_) {
-          const auto image = context.textures->Get(path);
-          if (!image.valid()) continue;
-          auto box = TakeTop(area, 180.0f * theme::Active().scale());
-          Surface(box);
-          auto label = TakeTop(box, 28.0f * theme::Active().scale());
-          const auto caption = name + " - " +
-                               std::to_string(int(image.size.x)) + " x " +
-                               std::to_string(int(image.size.y));
-          draw::TextIn(ImGui::GetWindowDrawList(), type::Role::Caption, label,
-                       theme::C().textPrimary, caption.c_str(),
-                       draw::Align::Left);
-          draw::ImageContain(ImGui::GetWindowDrawList(), image.id, image.size,
-                             box);
-          SkipTop(area, m.sm);
-        }
-      } catch (...) {
-        auto line = TakeTop(area, 32.0f * theme::Active().scale());
-        draw::TextIn(
-            ImGui::GetWindowDrawList(), type::Role::Caption, line,
-            theme::C().textPrimary,
-            "Cannot preview this manifest. Reimport the pack. [RS-T01]",
-            draw::Align::Left);
-      }
-    }
-    SkipTop(area, m.md);
+
+  // Search and sort, then one grid: your imports, then AlphaConsole.
+  if (!catalogLoaded_) {
+    catalog_ = LoadAlphaConsoleCatalog();
+    catalogLoaded_ = true;
   }
-  if (packs_.empty()) {
-    ImRect empty = TakeTop(area, std::round(190.0f * theme::Active().scale()));
-    EmptyStateOptions options;
-    options.icon = icons::Icon::None;
-    options.title = category_ == Decals  ? "No custom decals"
-                    : category_ == Balls ? "No custom balls"
-                                         : "No custom boost HUDs";
-    options.description =
-        category_ == Balls
-            ? "Upload a PNG, ZIP, or 7Z containing a ball texture."
-            : "Upload a compatible Rocket League ZIP or 7Z texture pack.";
-    EmptyState("##noTexturePacks", empty, options);
+  if (!previews_) previews_ = std::make_shared<PreviewQueue>();
+  {
+    ImRect row = TakeTop(area, std::max(SearchFieldHeight(), DropdownHeight()));
+    static const std::vector<std::string> sorts = {"Most downloaded", "Most liked", "Name A-Z"};
+    const ImRect sortBox =
+        RightCenter(row, ImVec2(std::round(170.0f * scale), DropdownHeight()));
+    row.Max.x = sortBox.Min.x - m.sm;
+    if (Dropdown("##textureSort", sortBox, sorts, catalogSort_)) catalogPage_ = 0;
+    SearchFieldOptions searchOptions;
+    searchOptions.placeholder = "Search textures or creators";
+    if (SearchField("##textureSearch", row, catalogSearch_, searchOptions)) catalogPage_ = 0;
   }
+  SkipTop(area, m.sm);
+  draw::TextIn(dl, type::Role::Caption, TakeTop(area, std::round(18.0f * scale)),
+               c.textTertiary,
+               "Community textures from alphaconsole.io, credited to the creator on each card.",
+               draw::Align::Left);
+  SkipTop(area, m.md);
+  DrawGrid(area, width, context, activeName, hasRecord);
   ReserveTo(area.Min.y + PageBottomPadding());
   EndScrollArea();
 }
