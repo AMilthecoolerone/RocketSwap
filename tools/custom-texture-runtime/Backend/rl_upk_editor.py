@@ -794,14 +794,15 @@ def find_key_for_encrypted_upk(encrypted_path: Path, provider: DecryptionProvide
 
 
 def build_reencrypted_package(original_encrypted_path: Path, modified_decrypted_bytes: bytes, provider: DecryptionProvider, output_path: Path, *, override_key: Optional[bytes] = None) -> Path:
-    summary, meta, original_encrypted_data, valid_key = find_valid_key(original_encrypted_path, provider)
-    # If the caller wants to encrypt with a different key (e.g. sourced from a
-    # donor encrypted UPK), use that key for the output instead of the key that
-    # was used to decrypt the original package.
-    if override_key is not None:
-        valid_key = override_key
+    summary, meta, original_encrypted_data, original_key = find_valid_key(original_encrypted_path, provider)
+    # The original header is always read with its own key. If the caller wants
+    # the output encrypted with a different key (e.g. sourced from a donor
+    # encrypted UPK, or Map Merge's DEFAULT_KEY background), only the output
+    # uses that key. Decrypting with the override key gave a garbage chunk
+    # table whenever the original package had a key of its own.
+    valid_key = override_key if override_key is not None else original_key
     modified_summary = parse_file_summary(io.BytesIO(modified_decrypted_bytes))
-    original_plain = bytearray(DecryptionProvider.decrypt_ecb(valid_key, original_encrypted_data))
+    original_plain = bytearray(DecryptionProvider.decrypt_ecb(original_key, original_encrypted_data))
     original_file_size = Path(original_encrypted_path).stat().st_size
     original_chunks, chunk_entry_size = parse_rl_compressed_chunks(
         bytes(original_plain),
