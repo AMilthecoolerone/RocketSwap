@@ -59,6 +59,8 @@ private:
     void LaunchSlot(const backend::InstalledWorkshopSlot& slot);
     void RefreshSlotsAndPending();
     void StartDownload(const backend::WorkshopMap& map);
+    // Plays a catalog map that is in a slot, or downloads it otherwise.
+    void ActivateCatalogMap(int mapIndex);
     void JoinDownloadThread();
     void SetSearchActive(bool active);
     void ProcessSearchInputs();
@@ -84,10 +86,11 @@ private:
     bool initialized_ = false;
     bool open_ = false;
     bool scrollToSelected_ = false;
+    bool keyboardNav_ = false;  // show the selected row only after keyboard/controller use
     bool warnedFullscreen_ = false;
     float dpiScale_ = 1.0f;
-    int width_ = 760;
-    int height_ = 540;
+    int width_ = 880;
+    int height_ = 600;
     RECT lastGameRect_{};
 
     enum class Tab { Play = 0, Download = 1 };
@@ -105,6 +108,7 @@ private:
     std::mutex searchMutex_;
     std::string searchPendingOps_;
     int catalogPage_ = 0;
+    int catalogSelected_ = 0;  // position in FilteredCatalogIndices()
     std::thread downloadThread_;
     std::atomic<bool> downloadBusy_{false};
     std::mutex downloadMutex_;
@@ -127,9 +131,13 @@ private:
     bool escWasDown_ = false;
     bool upWasDown_ = false;
     bool downWasDown_ = false;
+    bool leftWasDown_ = false;
+    bool rightWasDown_ = false;
     bool enterWasDown_ = false;
     bool padUpWasDown_ = false;
     bool padDownWasDown_ = false;
+    bool padLeftWasDown_ = false;
+    bool padRightWasDown_ = false;
     bool padAWasDown_ = false;
     bool padBWasDown_ = false;
 };
