@@ -1,6 +1,7 @@
 #include "ui/pages/WorkshopMapsPage.h"
 #include "backend/WorkshopSlots.h"
 #include "ui/ConsoleLog.h"
+#include "ui/WorkshopFormat.h"
 
 #include <algorithm>
 #include <cctype>
@@ -19,7 +20,6 @@
 #include "ui/components/Pagination.h"
 #include "ui/components/Panel.h"
 #include "ui/components/SearchField.h"
-#include "ui/components/StatusBadge.h"
 #include "ui/components/Toast.h"
 #include "ui/core/Draw.h"
 #include "ui/core/Layout.h"
@@ -33,15 +33,11 @@ namespace {
 
 constexpr int kPageSize = 12;
 
-const std::vector<std::string>& CategoryFilters() {
-    static const std::vector<std::string> options = {"All categories", "Training",
-                                                     "Obstacle Course", "Freeplay", "Game Mode"};
-    return options;
-}
+enum SortIndex { kMostDownloaded, kTopRated, kRecentlyUpdated, kNameAZ, kSmallest, kSortCount };
 
 const std::vector<std::string>& SortOptions() {
-    static const std::vector<std::string> options = {"Most subscribed", "Name A\xE2\x80\x93Z",
-                                                     "Recently updated", "Smallest download"};
+    static const std::vector<std::string> options = {
+        "Most downloaded", "Top rated", "Recently updated", "Name A\xE2\x80\x93Z", "Smallest download"};
     return options;
 }
 
@@ -53,43 +49,131 @@ std::string Lower(const std::string& value) {
     return out;
 }
 
-std::string FormatSubscribers(int value) {
-    char buffer[32];
-    if (value >= 1000000) {
-        std::snprintf(buffer, sizeof(buffer), "%.1fM subscribers", value / 1000000.0);
-    } else if (value >= 1000) {
-        std::snprintf(buffer, sizeof(buffer), "%.0fK subscribers", value / 1000.0);
-    } else {
-        std::snprintf(buffer, sizeof(buffer), "%d subscribers", value);
+// Breaks `text` into at most `maxLines` lines that fit `width`, ending the last
+// one with an ellipsis when the text is longer, so cards keep one height.
+std::vector<std::string> ClampLines(type::Role role, const std::string& text, float width,
+                                    int maxLines) {
+    std::vector<std::string> lines;
+    std::string current;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const std::size_t space = text.find(' ', at);
+        const std::string word = text.substr(at, space == std::string::npos ? std::string::npos : space - at);
+        at = space == std::string::npos ? text.size() : space + 1;
+        if (word.empty()) continue;
+        const std::string candidate = current.empty() ? word : current + " " + word;
+        if (draw::TextSize(role, candidate.c_str()).x <= width || current.empty()) {
+            current = candidate;
+            continue;
+        }
+        lines.push_back(current);
+        current = word;
+        if (static_cast<int>(lines.size()) == maxLines) break;
     }
-    return buffer;
+    if (static_cast<int>(lines.size()) < maxLines && !current.empty()) {
+        lines.push_back(current);
+        current.clear();
+    }
+    const bool cut = at < text.size() || !current.empty();
+    for (std::string& line : lines) {
+        if (draw::TextSize(role, line.c_str()).x > width) line = draw::Truncate(role, line.c_str(), width);
+    }
+    if (cut && !lines.empty()) {
+        lines.back() = draw::Truncate(role, (lines.back() + "\xE2\x80\xA6").c_str(), width);
+    }
+    return lines;
 }
 
-// Maps have no bundled artwork, so the thumbnail is a composed placeholder:
-// a recessed panel carrying the category glyph and the map's initial.
-void DrawThumbnail(ImDrawList* dl, const ImRect& box, const backend::WorkshopMap& map,
-                   PageContext& context) {
+// A thin progress track. A negative fraction shows a moving segment instead,
+// for steps that report no measurable progress.
+void ProgressBar(ImDrawList* dl, const ImRect& track, float fraction) {
+    const theme::Palette& c = theme::C();
+    const float radius = track.GetHeight() * 0.5f;
+    draw::Rect(dl, track, c.surfaceInset, radius);
+    if (fraction >= 0.0f) {
+        const float w = std::max(track.GetHeight(), track.GetWidth() * std::clamp(fraction, 0.0f, 1.0f));
+        draw::Rect(dl, ImRect(track.Min, ImVec2(track.Min.x + w, track.Max.y)), c.accent, radius);
+        return;
+    }
+    const float span = track.GetWidth() * 0.3f;
+    const float t = static_cast<float>(std::fmod(ImGui::GetTime() * 0.8, 1.0));
+    const float x0 = track.Min.x - span + (track.GetWidth() + span) * t;
+    dl->PushClipRect(track.Min, track.Max, true);
+    draw::Rect(dl, ImRect(x0, track.Min.y, x0 + span, track.Max.y), c.accent, radius);
+    dl->PopClipRect();
+}
+
+// A dark pill over artwork, used for ratings, downloads and the slot badge.
+float ImagePillWidth(icons::Icon icon, const char* label) {
+    const theme::Metrics& m = theme::M();
+    const float iconSize = type::LineHeight(type::Role::Badge) - 2.0f;
+    return m.sm + (icon != icons::Icon::None ? iconSize + m.xs : 0.0f) +
+           draw::TextSize(type::Role::Badge, label).x + m.sm;
+}
+
+float ImagePill(ImDrawList* dl, const ImVec2& topLeft, icons::Icon icon, const char* label,
+                ImU32 iconColor, ImU32 fill) {
     const theme::Palette& c = theme::C();
     const theme::Metrics& m = theme::M();
-    draw::Rect(dl, box, c.surfaceInset, m.radiusMd);
-    draw::RectOutline(dl, box, c.borderSubtle, m.radiusMd);
-    const platform::Texture texture = context.Image(map.thumbnailPath);
-    if (texture.valid()) draw::ImageCover(dl, texture.id, texture.size, box, m.radiusXs);
+    const float h = type::LineHeight(type::Role::Badge) + m.xs * 2.0f;
+    const float iconSize = h - m.xs * 2.0f - 2.0f;
+    const float w = ImagePillWidth(icon, label);
+    const ImRect pill(topLeft, ImVec2(topLeft.x + w, topLeft.y + h));
+    draw::Rect(dl, pill, fill, m.radiusPill);
+    float x = pill.Min.x + m.sm;
+    if (icon != icons::Icon::None) {
+        icons::DrawCentered(dl, icon, ImVec2(x + iconSize * 0.5f, pill.GetCenter().y), iconSize, iconColor);
+        x += iconSize + m.xs;
+    }
+    draw::TextIn(dl, type::Role::Badge, ImRect(x, pill.Min.y, pill.Max.x, pill.Max.y), c.textPrimary,
+                 label, draw::Align::Left);
+    return w;
+}
+
+void DrawArtwork(ImDrawList* dl, const ImRect& box, const std::string& thumbnailPath,
+                 PageContext& context, float rounding) {
+    const theme::Palette& c = theme::C();
+    draw::Rect(dl, box, c.surfaceInset, rounding);
+    const platform::Texture texture = context.Image(thumbnailPath);
+    if (texture.valid()) draw::ImageCover(dl, texture.id, texture.size, box, rounding);
     else icons::DrawCentered(dl, icons::Icon::Workshop, box.GetCenter(),
                              std::min(box.GetWidth(), box.GetHeight()) * 0.36f, c.textDisabled);
+}
 
-    // Category label over the artwork. A soft bottom scrim keeps it legible on
-    // bright thumbnails without wrapping the text in a box.
-    if (!map.category.empty()) {
-        const float scrimH = std::round(box.GetHeight() * 0.44f);
+// Map artwork with its stats over a soft scrim, and the slot it is in.
+void DrawThumbnail(ImDrawList* dl, const ImRect& box, const backend::WorkshopMap& map,
+                   const std::string& slotLabel, PageContext& context) {
+    const theme::Palette& c = theme::C();
+    const theme::Metrics& m = theme::M();
+    DrawArtwork(dl, box, map.thumbnailPath, context, m.radiusMd);
+    draw::RectOutline(dl, box, c.borderSubtle, m.radiusMd);
+
+    const ImU32 pillFill = theme::Hex(0x05070A, 0.72f);
+    const std::string downloads = map.subscribers > 0 ? workshopfmt::CompactCount(map.subscribers) : "";
+    char rating[16] = "";
+    if (map.rating > 0.0f) std::snprintf(rating, sizeof(rating), "%.1f", map.rating);
+    if (!downloads.empty() || rating[0]) {
+        const float pillH = type::LineHeight(type::Role::Badge) + m.xs * 2.0f;
+        const float scrimH = std::round(box.GetHeight() * 0.42f);
         dl->PushClipRect(box.Min, box.Max, true);
         dl->AddRectFilledMultiColor(ImVec2(box.Min.x, box.Max.y - scrimH), box.Max,
                                     IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
-                                    theme::Hex(0x05070A, 0.82f), theme::Hex(0x05070A, 0.82f));
+                                    theme::Hex(0x05070A, 0.70f), theme::Hex(0x05070A, 0.70f));
         dl->PopClipRect();
-        const float labelH = type::LineHeight(type::Role::Badge);
-        draw::Text(dl, type::Role::Badge, ImVec2(box.Min.x + m.md, box.Max.y - m.sm - labelH),
-                   c.textPrimary, map.category.c_str());
+        float x = box.Min.x + m.sm;
+        const float y = box.Max.y - m.sm - pillH;
+        if (rating[0]) {
+            x += ImagePill(dl, ImVec2(x, y), icons::Icon::Star, rating, theme::Hex(0xF5C451), pillFill) + m.xs;
+        }
+        if (!downloads.empty()) {
+            ImagePill(dl, ImVec2(x, y), icons::Icon::Download, downloads.c_str(), c.textSecondary, pillFill);
+        }
+    }
+    if (!slotLabel.empty()) {
+        const std::string label = "In " + slotLabel;
+        const float pillW = ImagePillWidth(icons::Icon::CheckCircle, label.c_str());
+        ImagePill(dl, ImVec2(box.Max.x - m.sm - pillW, box.Min.y + m.sm), icons::Icon::CheckCircle,
+                  label.c_str(), c.success, pillFill);
     }
 }
 
@@ -112,8 +196,9 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
             if (result.first) {
                 context.services.workshop->SetInstalled(operationMapId_, true);
                 PushToast(ToastTone::Success, "Workshop map installed",
-                          ("Saved in " + backend::workshop::ArenaDisplayLabel(operationArena_) +
-                           " (" + operationArena_ + "). Backup preserved.").c_str());
+                          (operationMapName_ + " is in " +
+                           backend::workshop::ArenaDisplayLabel(operationArena_) +
+                           ". The original arena is backed up.").c_str());
                 LogInfo("Workshop", "Installed " + operationMapName_ + " into " +
                                         operationArena_ + ".");
             } else {
@@ -123,7 +208,7 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
         } else if (hadRestoreAll) {
             if (result.first) {
                 PushToast(ToastTone::Success, "All arenas restored",
-                          "All pre-installed Workshop slots were restored from backup.");
+                          "Every in-game slot is back to its original arena.");
                 LogInfo("Workshop", "Restored all pre-installed Labs arenas.");
             } else {
                 PushToast(ToastTone::Error, "Restore failed", result.second.c_str());
@@ -132,7 +217,8 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
         } else {
             if (result.first) {
                 PushToast(ToastTone::Success, "Arena restored",
-                          "The original Labs arena was restored from backup.");
+                          (backend::workshop::ArenaDisplayLabel(operationArena_) +
+                           " is back to the original arena.").c_str());
                 LogInfo("Workshop", "Restored the original " + operationArena_ + " arena.");
             } else {
                 PushToast(ToastTone::Error, "Restore failed", result.second.c_str());
@@ -202,6 +288,7 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
         const ImRect categoryBox = TakeRight(row, std::round(230.0f * scale));
         row.Max.x -= m.md;
 
+        if (s.sortIndex < 0 || s.sortIndex >= kSortCount) s.sortIndex = kMostDownloaded;
         DropdownOptions sortOptions;
         sortOptions.leadingIcon = icons::Icon::Sliders;
         if (Dropdown("##mapSort", sortBox, SortOptions(), s.sortIndex, sortOptions)) {
@@ -332,22 +419,29 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
     for (int i = 0; i < static_cast<int>(maps.size()); ++i) {
         // Shared Workshop Textures is a utility, prepared automatically by InstallMap.
         if (maps[i].id == "96") continue;
-        if (s.categoryFilter > 0 && maps[i].category != CategoryFilters()[s.categoryFilter]) {
-            continue;
-        }
         if (!needle.empty() && Lower(maps[i].name).find(needle) == std::string::npos &&
-            Lower(maps[i].author).find(needle) == std::string::npos) {
+            Lower(maps[i].author).find(needle) == std::string::npos &&
+            Lower(maps[i].description).find(needle) == std::string::npos) {
             continue;
         }
         matches.push_back(i);
     }
     std::stable_sort(matches.begin(), matches.end(), [&](int a, int b) {
+        const backend::WorkshopMap& x = maps[a];
+        const backend::WorkshopMap& y = maps[b];
         switch (s.sortIndex) {
-            case 1: return Lower(maps[a].name) < Lower(maps[b].name);
-            case 3: return maps[a].sizeMb < maps[b].sizeMb;
-            case 2:
-            case 0:
-            default: return maps[a].subscribers > maps[b].subscribers;
+            case kTopRated:
+                if (x.rating != y.rating) return x.rating > y.rating;
+                if (x.ratingCount != y.ratingCount) return x.ratingCount > y.ratingCount;
+                return x.subscribers > y.subscribers;
+            case kRecentlyUpdated: return x.updated > y.updated;
+            case kNameAZ: return Lower(x.name) < Lower(y.name);
+            case kSmallest:
+                // Maps with an unknown size go last.
+                if ((x.sizeMb > 0.0f) != (y.sizeMb > 0.0f)) return x.sizeMb > 0.0f;
+                return x.sizeMb < y.sizeMb;
+            case kMostDownloaded:
+            default: return x.subscribers > y.subscribers;
         }
     });
 
@@ -374,19 +468,24 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
             EmptyStateOptions empty;
             empty.icon = icons::Icon::Workshop;
             empty.title = "No maps match your search";
-            empty.description = "Try a different term, or reset the category filter.";
-            empty.actionLabel = "Reset filters";
+            empty.description = "Try another name or author.";
+            empty.actionLabel = "Clear search";
             const ImRect box(origin.x, origin.y, origin.x + listWidth,
                              origin.y + std::max(area.GetHeight() - m.x4l, 260.0f * scale));
             if (EmptyState("##mapsEmpty", box, empty)) {
                 s.search.clear();
-                s.categoryFilter = 0;
             }
             ReserveSpace(ImVec2(listWidth, box.GetHeight()));
         } else {
             const GridSpec grid =
-                ComputeGrid(listWidth, std::round(300.0f * scale), m.md, 1, 3);
-            const float cardHeight = std::round(258.0f * scale);
+                ComputeGrid(listWidth, std::round(300.0f * scale), m.md, 1, 4);
+            const float thumbH = std::round(132.0f * scale);
+            const float descLineH = type::LineHeight(type::Role::Secondary);
+            const float cardHeight = std::round(m.md * 2.0f + thumbH + m.md +
+                                                type::LineHeight(type::Role::CardTitle) + m.xxs +
+                                                type::LineHeight(type::Role::Caption) + m.sm +
+                                                descLineH * 2.0f + m.md +
+                                                ButtonHeight(ButtonSize::Small));
             const int first = s.page * kPageSize;
             const int last = std::min(total, first + kPageSize);
 
@@ -407,85 +506,100 @@ void WorkshopMapsPage::Draw(const ImRect& content, PageContext& context) {
                 char id[48];
                 std::snprintf(id, sizeof(id), "##map%d", i);
                 const Interaction state = Interactive(id, Snap(card));
-                const bool selected = s.selectedMapId == map.id;
+                const bool installingThis = busy && operation_ == Operation::Install &&
+                                            operationMapId_ == map.id;
 
                 draw::Rect(dl, state.bounds,
-                           theme::Mix(c.surface, c.surfaceHover, state.hover), m.radiusSm);
+                           theme::Mix(c.surface, c.surfaceHover, state.hover), m.radiusMd);
+                // Only an install in progress is outlined; clicking a card does not
+                // leave a highlight behind.
                 draw::RectOutline(dl, state.bounds,
                                   theme::Mix(theme::Mix(c.border, c.borderStrong, state.hover),
-                                             c.accent, selected ? 1.0f : 0.0f),
-                                  m.radiusSm);
-                draw::FocusRing(dl, state.bounds, m.radiusSm, state.focus);
-                if (state.pressed) {
-                    s.selectedMapId = map.id;
-                }
+                                             c.accent, installingThis ? 1.0f : 0.0f),
+                                  m.radiusMd);
 
-                ImRect inner = Inset(state.bounds, m.md, m.md);
-                const ImRect thumb(inner.Min.x, inner.Min.y, inner.Max.x,
-                                   inner.Min.y + std::round(126.0f * scale));
-                DrawThumbnail(dl, thumb, map, context);
-
-                ImRect text = inner;
-                text.Min.y = thumb.Max.y + m.md;
-
-                float y = text.Min.y;
-                draw::TextIn(dl, type::Role::CardTitle,
-                             ImRect(text.Min.x, y, text.Max.x,
-                                    y + type::LineHeight(type::Role::CardTitle)),
-                             c.textPrimary, map.name.c_str(), draw::Align::Left, false);
-                y += type::LineHeight(type::Role::CardTitle) + m.xxs;
-
-                char byline[128];
-                std::snprintf(byline, sizeof(byline), "by %s", map.author.c_str());
-                draw::TextIn(dl, type::Role::Caption,
-                             ImRect(text.Min.x, y, text.Max.x,
-                                    y + type::LineHeight(type::Role::Caption)),
-                             c.textTertiary, byline, draw::Align::Left);
-                y += type::LineHeight(type::Role::Caption) + m.sm;
-
-                draw::TextWrapped(dl, type::Role::Secondary, ImVec2(text.Min.x, y),
-                                  text.GetWidth(), c.textSecondary, map.description.c_str());
-
-                // Footer strip: metadata on the left, install control on the right.
-                const ImRect bottom(inner.Min.x, inner.Max.y - ButtonHeight(ButtonSize::Small),
-                                    inner.Max.x, inner.Max.y);
-
-                std::string slotBadge;
+                std::string slotLabel;
                 for (const auto& slot : installedSlots_) {
                     if (slot.mapId == map.id) {
-                        slotBadge = slot.arenaLabel;
+                        slotLabel = slot.arenaLabel;
                         break;
                     }
                 }
-                char meta[96];
-                if (!slotBadge.empty()) {
-                    std::snprintf(meta, sizeof(meta), "In %s", slotBadge.c_str());
-                } else {
-                    std::snprintf(meta, sizeof(meta), "Map #%s   \xC2\xB7   BakkesPlugins", map.id.c_str());
-                }
-                draw::TextIn(dl, type::Role::Caption, bottom,
-                             slotBadge.empty() ? c.textTertiary : c.accent, meta, draw::Align::Left);
 
+                ImRect inner = Inset(state.bounds, m.md, m.md);
+                const ImRect thumb = TakeTop(inner, thumbH);
+                DrawThumbnail(dl, thumb, map, slotLabel, context);
+                SkipTop(inner, m.md);
+
+                const std::string title = draw::Truncate(type::Role::CardTitle, map.name.c_str(), inner.GetWidth());
+                draw::TextIn(dl, type::Role::CardTitle, TakeTop(inner, type::LineHeight(type::Role::CardTitle)),
+                             c.textPrimary, title.c_str(), draw::Align::Left, false);
+                SkipTop(inner, m.xxs);
+                const std::string byline = map.author.empty() ? "Unknown author" : "by " + map.author;
+                draw::TextIn(dl, type::Role::Caption, TakeTop(inner, type::LineHeight(type::Role::Caption)),
+                             map.author.empty() ? c.textDisabled : c.textTertiary,
+                             draw::Truncate(type::Role::Caption, byline.c_str(), inner.GetWidth()).c_str(),
+                             draw::Align::Left);
+                SkipTop(inner, m.sm);
+
+                const ImRect desc = TakeTop(inner, descLineH * 2.0f);
+                if (map.description.empty()) {
+                    draw::Text(dl, type::Role::Secondary, desc.Min, c.textDisabled, "No description yet.");
+                } else {
+                    float y = desc.Min.y;
+                    for (const std::string& line : ClampLines(type::Role::Secondary, map.description,
+                                                              desc.GetWidth(), 2)) {
+                        draw::Text(dl, type::Role::Secondary, ImVec2(desc.Min.x, y), c.textSecondary, line.c_str());
+                        y += descLineH;
+                    }
+                }
+
+                // Footer: size and date on the left, install control on the right.
+                const ImRect bottom(inner.Min.x, inner.Max.y - ButtonHeight(ButtonSize::Small),
+                                    inner.Max.x, inner.Max.y);
                 ButtonOptions install;
                 install.size = ButtonSize::Small;
-                install.variant =
-                    map.installed ? ButtonVariant::Subtle : ButtonVariant::Secondary;
-                install.leadingIcon =
-                    map.installed ? icons::Icon::Check : icons::Icon::Download;
-                const bool installingThis = busy && operation_ == Operation::Install &&
-                                            operationMapId_ == map.id;
+                install.variant = slotLabel.empty() ? ButtonVariant::Secondary : ButtonVariant::Ghost;
+                install.leadingIcon = slotLabel.empty() ? icons::Icon::Download : icons::Icon::Refresh;
                 install.disabled = busy;
-                const std::string status=installingThis?context.services.workshop->OperationStatus():std::string{};
-                const std::string label = installingThis ? (status.empty()?"Working...":status) :
-                                    map.installed ? "Reinstall" : "Install";
-                const float buttonWidth = std::min(ButtonWidth(label.c_str(), install),bottom.GetWidth()*.62f);
+                const std::string status =
+                    installingThis ? context.services.workshop->OperationStatus() : std::string{};
+                const float progress = installingThis ? workshopfmt::InstallProgress(status, map.sizeMb) : 0.0f;
+                std::string label = slotLabel.empty() ? "Install" : "Reinstall";
+                if (installingThis) {
+                    char percent[16];
+                    std::snprintf(percent, sizeof(percent), "%d%%", static_cast<int>(std::round(progress * 100.0f)));
+                    label = progress >= 0.0f ? percent : "Working";
+                    install.leadingIcon = icons::Icon::None;
+                }
+                const float buttonWidth = std::max(ButtonWidth(label.c_str(), install),
+                                                   std::round(84.0f * scale));
+                const ImRect buttonBox(bottom.Max.x - buttonWidth, bottom.Min.y, bottom.Max.x, bottom.Max.y);
+                const ImRect left(bottom.Min.x, bottom.Min.y, buttonBox.Min.x - m.md, bottom.Max.y);
+
+                if (installingThis) {
+                    const float textH = type::LineHeight(type::Role::Caption);
+                    const float barH = std::max(3.0f, std::round(4.0f * scale));
+                    const float top = left.GetCenter().y - (textH + m.xs + barH) * 0.5f;
+                    const std::string step = draw::Truncate(type::Role::Caption,
+                                                            status.empty() ? "Starting..." : status.c_str(),
+                                                            left.GetWidth());
+                    draw::Text(dl, type::Role::Caption, ImVec2(left.Min.x, top), c.accent, step.c_str());
+                    ProgressBar(dl, ImRect(left.Min.x, top + textH + m.xs, left.Max.x, top + textH + m.xs + barH),
+                                progress);
+                } else {
+                    std::string meta = workshopfmt::Size(map.sizeMb);
+                    const std::string when = workshopfmt::MonthYear(map.updated);
+                    if (!when.empty()) meta += (meta.empty() ? "Updated " : "  \xC2\xB7  ") + when;
+                    if (meta.empty()) meta = "Map #" + map.id;
+                    draw::TextIn(dl, type::Role::Caption, left, c.textTertiary,
+                                 draw::Truncate(type::Role::Caption, meta.c_str(), left.GetWidth()).c_str(),
+                                 draw::Align::Left);
+                }
 
                 char buttonId[48];
                 std::snprintf(buttonId, sizeof(buttonId), "##install%d", i);
-                if (Button(buttonId,
-                           ImRect(bottom.Max.x - buttonWidth, bottom.Min.y, bottom.Max.x,
-                                  bottom.Max.y),
-                           label.c_str(), install)) {
+                if (Button(buttonId, buttonBox, label.c_str(), install)) {
                     auto* workshop = context.services.workshop;
                     operation_ = Operation::Install;
                     operationMapId_ = map.id;
