@@ -181,8 +181,10 @@ struct WorkshopMap {
     std::string description;
     std::string category;     // "Training", "Freeplay", "Obstacle Course", ...
     float sizeMb = 0.0f;
-    int subscribers = 0;
-    std::string updated;      // human readable, already formatted
+    int subscribers = 0;      // downloads for catalog maps
+    float rating = 0.0f;      // average out of 5; 0 when unrated
+    int ratingCount = 0;
+    std::string updated;      // YYYY-MM-DD for catalog maps, else human readable
     bool installed = false;
     std::string thumbnailPath;
 };
