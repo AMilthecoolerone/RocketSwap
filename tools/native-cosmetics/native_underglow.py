@@ -22,7 +22,8 @@ STOCK={
 # Later verified stock TAGame revisions (same set as probe_underglow_tab.SUPPORTED_HASHES).
 UPDATED_TAGAME = frozenset({'6294bbe9ed83f7590e68dfde6a2b4ce7a3dd4268966ef89a0c4f69ac639bccb9',
                             '599bbd96ae751d7700484c287a94906b090ecd4c1e4c77493e5c9628cce34215',
-                            'b233261704826de92b5b58332152e3ec986da1febbac712629681a9a7adea0a1'})
+                            'b233261704826de92b5b58332152e3ec986da1febbac712629681a9a7adea0a1',
+                            'a2ddd009f8d6266ae39199375f8646466714d8bb9127187d90e306b52ec04eea'})
 VERIFIED_STOCK = {'TAGame.upk': UPDATED_TAGAME}
 
 
