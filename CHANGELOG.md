@@ -1,3 +1,14 @@
+# RocketSwap v2.8.1
+
+AlphaConsole Textures, Workshop Rework, Map Merge & Update Fixes - December 18, 2026.
+
+- Added **AlphaConsole Textures** browser inside **Custom Textures**: browse, search, sort, preview, and 1-click download & apply 598 community decals, balls, and boost meters from alphaconsole.io (over HTTPS with strict host & size limits), with creator attribution, improved ball pack JSON image detection, and a fix for `RS-R02` launch errors after applying custom decals.
+- Reworked **Workshop Maps & In-Game Switcher (`F9`)**: fixed broken BakkesPlugins map downloads by supporting the new `modifyapp.com` download links, refreshed the 335-map catalog with real authors, ratings, download counts, sizes, and update dates, added sorting and install progress bars, and added full keyboard/controller navigation to the `F9` switcher.
+- Added December 17, 2026 Rocket League game update package compatibility (`ProjectX.upk`, `TAGame.upk`, `MENU_Main_p.upk`, `Engine.upk`, `Startup.upk`, `GFxShell_SF.upk`).
+- Fixed **Map Merge** failing on background arenas that use their own AES key (such as `Woods_Night_P`) by decrypting the source header with its own key before encrypting with `override_key`.
+- Fixed stale `Appearance` / `Aerial Trainer` (`TAGame.upk`) and `NativeUnderglow` (`Body_*.upk`) recovery sessions blocking launches with `RS-R02` after Rocket League updates replace game files.
+- Fixed **Presets** failing on saves with secondary/split-screen local profiles (now selects the primary `LocalId == 0` profile) and allowed reading/listing/exporting saves that already have more than 50 garage presets.
+
 # RocketSwap v2.8.0
 
 RLBot, Decal Studio, Workshop Menu, Aerial Trainer & Game Update - December 14, 2026.
