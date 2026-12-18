@@ -12,7 +12,7 @@ from prepared_cache import PreparedCache
 from appearance_cache import LegacyAppearance, body_cache, prepare_body_job
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from underglow_brightness import normalize_brightness
-from wheel_camber import normalize_camber, supported_bodies, selected_bodies
+from wheel_camber import normalize_camber, supported_bodies, legacy_bodies, selected_bodies
 
 BODY_STOCK = supported_bodies()
 
@@ -23,7 +23,9 @@ STOCK={
 UPDATED_TAGAME = frozenset({'6294bbe9ed83f7590e68dfde6a2b4ce7a3dd4268966ef89a0c4f69ac639bccb9',
                             '599bbd96ae751d7700484c287a94906b090ecd4c1e4c77493e5c9628cce34215',
                             'b233261704826de92b5b58332152e3ec986da1febbac712629681a9a7adea0a1'})
-VERIFIED_STOCK = {'TAGame.upk': UPDATED_TAGAME}
+VERIFIED_STOCK = {'TAGame.upk': set(UPDATED_TAGAME)}
+for _body_name, _body_revisions in legacy_bodies().items():
+    VERIFIED_STOCK.setdefault(_body_name, set()).update(_body_revisions)
 
 
 def compatibility_notice(parts):
@@ -107,6 +109,8 @@ def prepare(args):
     began=time.monotonic()
     avatar.STOCK.update(STOCK)
     avatar.STOCK.update(BODY_STOCK)
+    for name, revisions in VERIFIED_STOCK.items():
+        avatar.VERIFIED_STOCK.setdefault(name, set()).update(revisions)
     import lobby_menu
     avatar.STOCK['MENU_Main_p.upk']=lobby_menu.STOCK
     avatar.VERIFIED_STOCK.setdefault('MENU_Main_p.upk',set()).update(lobby_menu.SUPPORTED)
