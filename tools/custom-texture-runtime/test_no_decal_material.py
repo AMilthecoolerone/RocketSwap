@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent / 'Backend'))
 import rocketswap_custom_texture_injector as runtime
 import no_decal_isolation as isolated
+import no_decal_slot as slot
 
 
 class NoDecalMaterialTests(unittest.TestCase):
@@ -126,6 +127,32 @@ class NoDecalMaterialTests(unittest.TestCase):
             self.assertFalse((cooked / 'RSDecal07.tfc').exists())
             for name, mtime in cache_stats.items():
                 self.assertEqual(mtime, (stock / name).stat().st_mtime_ns)
+
+    def test_clone_mic_without_native_quality_tail(self):
+        class Name:
+            def __init__(self, text):
+                self.name = text
+
+        class FakePackage:
+            def __init__(self, payload):
+                self.names = [Name('None'), Name('ObjectProperty'), Name('TextureValue')]
+                self._payload = payload
+
+            def object_data(self, _export):
+                return self._payload
+
+        payload = (
+            struct.pack('<i', 0)
+            + struct.pack('<qqi', 2, 1, 4)
+            + struct.pack('<ii', 0, 42)
+            + struct.pack('<q', 0)
+        )
+        pkg = FakePackage(payload)
+        patched = slot.clone_mic(runtime, pkg, None, {42: 99})
+        self.assertEqual(len(patched), len(payload))
+        self.assertEqual(struct.unpack_from('<i', patched, 28)[0], 99)
+        with self.assertRaisesRegex(ValueError, 'verified private texture binding'):
+            slot.clone_mic(runtime, pkg, None, {77: 99})
 
 
 if __name__ == '__main__':
