@@ -18,6 +18,7 @@
 
 #include "miniz.h"
 #include "backend/WorkshopArchive.h"
+#include "backend/WorkshopDownloadLink.h"
 #include "backend/WorkshopSlots.h"
 #include "update/UpdateSignature.h"
 
@@ -333,7 +334,7 @@ struct InternetHandle {
 // Fetches `url` via the system curl.exe (browser-like TLS/HTTP stack), capturing
 // the raw response into `bytes`. BakkesPlugins is behind Cloudflare, which serves
 // WinHTTP's non-browser fingerprint a bot-challenge page instead of the real map
-// page (so the cdn.bakkesplugins.com/uploads/*.zip link is missing). curl passes
+// page (so the map's download link is missing). curl passes
 // the challenge, mirroring the tracker.gg workaround. Binary-safe.
 bool CurlFetch(const std::wstring& url, std::vector<unsigned char>& bytes, std::string& error) {
     wchar_t systemDir[MAX_PATH]{};
@@ -530,41 +531,6 @@ bool Download(const std::wstring& url, std::vector<unsigned char>& bytes, std::s
 std::wstring WorkshopPageUrl(const std::string& mapId) {
     return L"https://bakkesplugins.com/maps/" +
            std::wstring(mapId.begin(), mapId.end());
-}
-
-bool FindArchiveUrl(const std::vector<unsigned char>& page, std::wstring& url) {
-    const std::string html(page.begin(), page.end());
-    const std::string lowerHtml = Lower(html);
-    constexpr std::string_view host = "cdn.bakkesplugins.com/uploads/";
-    std::size_t cursor = 0;
-    while (cursor < lowerHtml.size()) {
-        const std::size_t begin = lowerHtml.find(host, cursor);
-        if (begin == std::string::npos) return false;
-        cursor = begin + host.size();
-
-        // The redesigned BakkesPlugins page lists preview images before the
-        // archive. The old parser paired the first preview URL with a much
-        // later ".zip" and rejected the entire page. Examine each CDN URL on
-        // its own and skip non-archive assets instead.
-        const std::size_t end = html.find_first_of("\"'<>\\ \r\n\t", begin);
-        const std::size_t length = (end == std::string::npos ? html.size() : end) - begin;
-        if (length > 2048) continue;
-        std::string address = "https://" + html.substr(begin, length);
-        const auto query = address.find('?');
-        const auto filePart = address.substr(0, query);
-        if (!EndsWithInsensitive(filePart, ".zip") && !EndsWithInsensitive(filePart, ".udk") &&
-            !EndsWithInsensitive(filePart, ".upk")) continue;
-        for (size_t amp = address.find("&amp;"); amp != std::string::npos; amp = address.find("&amp;"))
-            address.replace(amp, 5, "&");
-        const bool safe = std::all_of(address.begin(), address.end(), [](unsigned char c) {
-            return std::isalnum(c) || c == ':' || c == '/' || c == '.' || c == '-' ||
-                   c == '_' || c == '%' || c == '~' || c == '+' || c == '?' || c == '=' || c == '&';
-        });
-        if (!safe) continue;
-        url.assign(address.begin(), address.end());
-        return true;
-    }
-    return false;
 }
 
 bool ExtractMap(const std::vector<unsigned char>& archive, std::vector<unsigned char>& map,
@@ -908,7 +874,7 @@ bool StageMapPackage(const std::string& mapId, const std::filesystem::path& cook
     std::vector<unsigned char> page;
     if (!Download(WorkshopPageUrl(mapId), page, error)) return false;
     std::wstring archiveUrl;
-    if (!FindArchiveUrl(page, archiveUrl)) {
+    if (!FindArchiveUrl(std::string_view(reinterpret_cast<const char*>(page.data()), page.size()), archiveUrl)) {
         error = "No map download was found on the BakkesPlugins page.";
         return false;
     }
@@ -972,7 +938,9 @@ bool StageMapPackage(const std::string& mapId, const std::filesystem::path& cook
         std::vector<unsigned char> texturePage;
         std::wstring textureUrl;
         if (!Download(WorkshopPageUrl("96"), texturePage, error) ||
-            !FindArchiveUrl(texturePage, textureUrl)) {
+            !FindArchiveUrl(std::string_view(reinterpret_cast<const char*>(texturePage.data()),
+                                             texturePage.size()),
+                            textureUrl)) {
             if (error.empty()) error = "The shared Workshop texture download could not be found.";
             return false;
         }

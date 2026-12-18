@@ -2455,7 +2455,23 @@ private:
     void LoadRealCatalog() {
         std::ifstream input(ExecutableFolder()/L"assets"/L"catalog"/L"workshop.tsv",std::ios::binary);
         std::vector<WorkshopMap> loaded; std::string line;
-        while(std::getline(input,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();if(line.size()>=3&&static_cast<unsigned char>(line[0])==0xEF&&static_cast<unsigned char>(line[1])==0xBB&&static_cast<unsigned char>(line[2])==0xBF)line.erase(0,3);std::vector<std::string> f;size_t p=0;while(true){size_t t=line.find('\t',p);f.push_back(line.substr(p,t==std::string::npos?t:t-p));if(t==std::string::npos)break;p=t+1;}if(f.size()<4)continue;WorkshopMap m;m.id=f[0];m.name=f[1];m.author=f[2];m.description=f[3];m.category="Community";m.updated="BakkesPlugins";const std::string jpg="workshop-thumbnails/"+m.id+".jpg",png="workshop-thumbnails/"+m.id+".png";m.thumbnailPath=std::filesystem::is_regular_file(ExecutableFolder()/L"assets"/Wide(jpg))?jpg:png;loaded.push_back(std::move(m));}
+        // id, name, author, description, thumbnail[, downloads, rating, rating count,
+        // size MB, updated YYYY-MM-DD] (tools/workshop-catalog/refresh_workshop_catalog.py)
+        const auto toInt=[](const std::string& v){try{return v.empty()?0:std::stoi(v);}catch(...){return 0;}};
+        const auto toFloat=[](const std::string& v){try{return v.empty()?0.0f:std::stof(v);}catch(...){return 0.0f;}};
+        while(std::getline(input,line)){
+            if(!line.empty()&&line.back()=='\r')line.pop_back();
+            if(line.size()>=3&&static_cast<unsigned char>(line[0])==0xEF&&static_cast<unsigned char>(line[1])==0xBB&&static_cast<unsigned char>(line[2])==0xBF)line.erase(0,3);
+            std::vector<std::string> f;size_t p=0;
+            while(true){size_t t=line.find('\t',p);f.push_back(line.substr(p,t==std::string::npos?t:t-p));if(t==std::string::npos)break;p=t+1;}
+            if(f.size()<4)continue;
+            f.resize(std::max<size_t>(f.size(),10));
+            WorkshopMap m;m.id=f[0];m.name=f[1];m.author=f[2];m.description=f[3];m.category="Community";
+            m.subscribers=toInt(f[5]);m.rating=toFloat(f[6]);m.ratingCount=toInt(f[7]);m.sizeMb=toFloat(f[8]);m.updated=f[9];
+            const std::string jpg="workshop-thumbnails/"+m.id+".jpg",png="workshop-thumbnails/"+m.id+".png";
+            m.thumbnailPath=std::filesystem::is_regular_file(ExecutableFolder()/L"assets"/Wide(jpg))?jpg:png;
+            loaded.push_back(std::move(m));
+        }
         if(!loaded.empty())maps_=std::move(loaded);
     }
     std::vector<WorkshopMap> maps_;
