@@ -13,6 +13,7 @@
 #include "backend/WheelTrim.h"
 #include "backend/Appearance.h"
 #include "backend/AerialTrainer.h"
+#include "ui/pages/CustomTexturesPage.h"
 #include "update/GameKeys.h"
 #include <cmath>
 #include <cstdio>
@@ -322,7 +323,19 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                             if (!previousTrim.first) return previousTrim;
                             const auto previousColors = backend::RestoreCarColors(*gameRoot, assets);
                             if (!previousColors.first) return previousColors;
-                            const auto recoveredGlow = backend::RestoreNativeUnderglow(assets, std::filesystem::u8path(*gameRoot));
+                            auto recoveredGlow = backend::RestoreNativeUnderglow(assets, std::filesystem::u8path(*gameRoot));
+                            if (!recoveredGlow.first) {
+                                // A custom decal applied over Underglow's copy of the
+                                // No Decal body blocks this restore; repair that case.
+                                const auto settled = CustomTexturesPage::SettleDecalUnderUnderglow(assets, *gameRoot);
+                                if (settled.first) {
+                                    if (settled.second.rfind(CustomTexturesPage::kDecalNotReapplied, 0) == 0)
+                                        LogWarning("Custom decal", settled.second);
+                                    else
+                                        LogInfo("Custom decal", settled.second);
+                                    recoveredGlow = settled;
+                                }
+                            }
                             if (!recoveredGlow.first) return recoveredGlow;
                             const auto underglow = backend::PrepareNativeUnderglow(std::filesystem::u8path(*gameRoot), assets);
                             if (!underglow.first) return underglow;
@@ -335,8 +348,14 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                                 underglow.second.find("[RS-P05]", notice) != std::string::npos) {
                                 const auto text = underglow.second.substr(notice + 1);
                                 const auto split = text.find("\nTechnical cause:\n");
-                                LogWarningDetailed("Underglow & Camber", text.substr(0, split),
-                                    split == std::string::npos ? std::string{} : text.substr(split + 18));
+                                // A custom decal changes the No Decal body on purpose;
+                                // Underglow leaves that one file alone.
+                                if (CustomTexturesPage::CustomDecalApplied() &&
+                                    text.find(" skipped=1 package=body_grain_SF.upk ") != std::string::npos)
+                                    LogInfo("Underglow & Camber", "Underglow leaves the No Decal body to your custom decal.");
+                                else
+                                    LogWarningDetailed("Underglow & Camber", text.substr(0, split),
+                                        split == std::string::npos ? std::string{} : text.substr(split + 18));
                             }
                             const auto colors = backend::PrepareCarColors(*gameRoot, assets);
                             if (!colors.first) return colors;
