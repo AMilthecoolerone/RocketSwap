@@ -797,7 +797,7 @@ def build_reencrypted_package(original_encrypted_path: Path, modified_decrypted_
     summary, meta, original_encrypted_data, valid_key = find_valid_key(original_encrypted_path, provider)
     encrypt_key = override_key if override_key is not None else valid_key
     modified_summary = parse_file_summary(io.BytesIO(modified_decrypted_bytes))
-    original_plain = bytearray(DecryptionProvider.decrypt_ecb(original_key, original_encrypted_data))
+    original_plain = bytearray(DecryptionProvider.decrypt_ecb(valid_key, original_encrypted_data))
     original_file_size = Path(original_encrypted_path).stat().st_size
     original_chunks, chunk_entry_size = parse_rl_compressed_chunks(
         bytes(original_plain),
