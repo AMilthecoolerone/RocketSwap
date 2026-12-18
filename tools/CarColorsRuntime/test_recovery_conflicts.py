@@ -51,6 +51,12 @@ class RecoveryConflicts(unittest.TestCase):
     def test_corrupt_backup_is_retained_even_when_live_is_stock(self):
         self.check_recovery(stock=True, corrupt=True)
 
+    def test_dec17_stock_tagame_hash_is_recognized(self):
+        self.assertIn(
+            'a2ddd009f8d6266ae39199375f8646466714d8bb9127187d90e306b52ec04eea',
+            session.STOCK_HASHES,
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
