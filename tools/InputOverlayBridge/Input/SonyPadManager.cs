@@ -12,7 +12,7 @@ public sealed class SonyPadManager : IDisposable
 {
     private const ushort SONY_VID = 0x054C;
     // DS4 v1, DS4 v2, DS4 USB wireless adapter, DualSense, DualSense Edge
-    private static readonly ushort[] Ds4Pids = { 0x05C2, 0x09CC, 0x0BA0 };
+    private static readonly ushort[] Ds4Pids = { 0x05C4, 0x09CC, 0x0BA0 };
     private static readonly ushort[] DualSensePids = { 0x0CE6, 0x0DF2 };
 
     private readonly object _lock = new();
