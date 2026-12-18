@@ -38,8 +38,11 @@ def restore(state,token=None):
         path=cooked/name
         if path.is_symlink():raise ValueError('Appearance recovery file is redirected.')
         with path.open('rb') as f:f.seek(offset);current=f.read(size) if not name.endswith('.upk') else f.read()
-        if sha(current)==item['before']:continue
-        if sha(current)!=item['after']:raise ValueError('Appearance file changed elsewhere; recovery backup preserved.')
+        current_hash=sha(current)
+        if current_hash==item['before']:continue
+        if current_hash!=item['after']:
+            if name=='TAGame.upk' and current_hash in avatar.verified_stock('TAGame.upk'):continue
+            raise ValueError('Appearance file changed elsewhere; recovery backup preserved.')
         original=(state/'backups'/item['before']).read_bytes()
         if sha(original)!=item['before']:raise ValueError('Appearance recovery backup failed verification.')
         if name.endswith('.upk'):avatar.atomic(path,original)
