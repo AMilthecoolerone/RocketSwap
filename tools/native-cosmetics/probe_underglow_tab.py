@@ -51,7 +51,8 @@ def __getattr__(name):
 STOCK_HASH = 'ceda0affb4986cfa6600d35276f6663cbedfc4d18212474b45e3a335d0e44972'
 SUPPORTED_HASHES = {STOCK_HASH, '6294bbe9ed83f7590e68dfde6a2b4ce7a3dd4268966ef89a0c4f69ac639bccb9',
                     '599bbd96ae751d7700484c287a94906b090ecd4c1e4c77493e5c9628cce34215',
-                    'b233261704826de92b5b58332152e3ec986da1febbac712629681a9a7adea0a1'}
+                    'b233261704826de92b5b58332152e3ec986da1febbac712629681a9a7adea0a1',
+                    'a2ddd009f8d6266ae39199375f8646466714d8bb9127187d90e306b52ec04eea'}
 
 
 def patch_function(package):

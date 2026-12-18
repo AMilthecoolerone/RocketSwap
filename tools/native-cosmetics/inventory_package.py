@@ -12,6 +12,7 @@ SUPPORTED_STOCK = frozenset({
     STOCK,
     '9f91e50889c3a069cb01fff3d3a537887c9272e29047cbac09cff11798238c24',
     'ce6ae0c552a0bd481c4ce53b85879be5e6198c6a38e1048d84e231e3ef83dac8',
+    '2838fcea34f608273c1c5b74459e77fd35941f7a1bd027727270aae089a4147d',
 })
 
 
@@ -33,22 +34,27 @@ HASHES = {
     'SendMessage': {
         '7cc696629d5506db3b468c890716c9ec3f04060fb4627bd6cab8d7ceb0f00552',
         'e084262edcdf1da935c90f220fa1d48e6a5f4a85234bd698a7bf95dba0974e50',
+        'dd22c456706632287efbcce6a0f7b43ca50e913322a99593e981814bc96f452a',
     },
     'HandleWebSocketConnect': {
         '4c53f525655c54e68bccc20ce947add81a03b8dc4c95e4c6c3d6be2f2d91c15d',
         'c377034d3412fa686bf9f2e42545f60d6eab15fe573a81f592be08e4da88e820',
+        'e67265c1d6d504ade5ac07832c644cbe275da1b0d26d88834e5f7120a3adde3c',
     },
     'Dispose': {
         '3c3604d70d575ea805127cdabba94414c1d33f4922ff55b8193faa083a75c600',
         'a37032d08d592c8006771366422e3f9257e0d69f7abccaa6380d4f34a14ce583',
+        '5dad85fcb97e60bfb6b2037dea69d588a38e4fa6ef0d2e961e5046e2b6c920b7',
     },
     'SendPingMessage': {
         '02956fc48f2ab8c3f5c6a7bf64e9b23ccaf6de5c180ffdce1f53a94dc97eed44',
         '50fe0bcea61be42c68c71688d7393c2eb971ae644fa00bd2632735c40a9adc0e',
+        '772a24cf337d1dadd33b6e89636b0f969cc3cf006f7a5042322950dbd7ccbddc',
     },
     'GetNickname': {
         'bd8b970db6e4a34d22f247cd6f8a99b9a18c5cd300dd28d677b3ea893a41cfb1',
         'efcec1b1510f07ed04b0eb2144ae9a70e3401647efeff3efbb7b4301b23e1dd5',
+        'b7c727b10b207da027619343be83d363991d009baab09f6b14caaf8ae0c462cd',
     },
 }
 

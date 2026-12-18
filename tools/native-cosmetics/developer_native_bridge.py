@@ -20,10 +20,12 @@ HASHES={
     'GFxShell_X.CopyToClipboard':{
         '363d7104154cf66779ece1e7a739908d79ff02b1323c3ad4a9613184ecf46b72',
         '5ec10e84fe74016518c52efae934015fadc2e41b8176d057e015a7dbda26d750',
+        '0f23d435bdd175649b03a1fbc6158fe7ddd309126c2c3d5e8df0149638f4d19a',
     },
     'GFxShell_X.PasteFromClipboard':{
         '4fa5dabe7633ce29817800010e8a140b20b369e9c879c95da8a7d3298ee176c5',
         '51ff1c8d12abd89b33ee4051ebf7adc33367b6ebcfdb9efbbddf7f170f56cdfd',
+        'a1eeffcf13b0851be03582ea7985059d46f905cf5ecc4c2be763cd2d719f961d',
     },
 }
 
