@@ -21,7 +21,17 @@ import native_avatar as avatar
 import rl_upk_editor as editor
 from rocketswap_car_colors_patcher import _arena_boost_actors
 
-INSTALLED_COOKED = Path(r'C:\Program Files\Epic Games\rocketleague\rocketleague\TAGame\CookedPCConsole')
+def _installed_cooked() -> Path:
+    """The installed game's packages: ROCKETSWAP_RL_COOKED, or a default Epic folder."""
+    if os.environ.get('ROCKETSWAP_RL_COOKED'):
+        return Path(os.environ['ROCKETSWAP_RL_COOKED'])
+    candidates = [Path(r'C:\Program Files\Epic Games\rocketleague\rocketleague\TAGame\CookedPCConsole'),
+                  # The newer Epic Games Launcher installs into the user folder.
+                  Path(os.environ.get('USERPROFILE', '')) / 'Epic Games' / 'rocketleague' / 'TAGame' / 'CookedPCConsole']
+    return next((path for path in candidates if path.is_dir()), candidates[0])
+
+
+INSTALLED_COOKED = _installed_cooked()
 KEYS = ROOT / 'assets' / 'tools' / 'custom-textures' / 'keys.txt'
 if not KEYS.is_file():
     # A developer checkout has no staged assets; RocketSwap keeps a copy here.
@@ -30,6 +40,8 @@ if not KEYS.is_file():
 FIELD = 'Stadium_P.upk'
 BACKGROUND = 'NeoTokyo_Standard_P.upk'      # keeps most scenery in its own sublevels
 OTHER = 'Park_P.upk'
+# One of the few arenas with its own AES key (most use DEFAULT_KEY).
+KEYED_BACKGROUND = 'Woods_Night_P.upk'
 NOT_SOCCAR = 'HoopsStadium_P.upk'
 
 
@@ -172,6 +184,30 @@ class MapMergeTests(unittest.TestCase):
                 self.assertFalse(background.exists())
                 for name in fixtures:
                     self.assertEqual(avatar.digest(cooked / name), originals[name])
+
+    def test_background_with_its_own_key_reencrypts_with_default_key(self):
+        # Regression: the background was decrypted with DEFAULT_KEY instead of
+        # its own key, so Map Merge failed with "Failed to parse compressed
+        # chunk table (... Invalid compressed chunk count ...)".
+        provider = editor.DecryptionProvider(str(KEYS))
+        source = INSTALLED_COOKED / KEYED_BACKGROUND
+        if not source.is_file():
+            self.skipTest(KEYED_BACKGROUND + ' is not installed')
+        if editor.find_valid_key(source, provider)[3] == editor.DEFAULT_KEY:
+            self.skipTest(KEYED_BACKGROUND + ' uses DEFAULT_KEY in this game version')
+        with tempfile.TemporaryDirectory(prefix='rs-mapmerge-keyed-') as tmpdir:
+            root = Path(tmpdir)
+            field_out = root / 'out' / FIELD
+            background_out = root / 'out' / (map_merge.BACKGROUND_PACKAGE + '.upk')
+            summary = map_merge.build(INSTALLED_COOKED / FIELD, source, KEYS, root / 'work',
+                                      field_out, background_out)
+            self.assertEqual(summary['sublevels'][0], map_merge.BACKGROUND_PACKAGE)
+            self.assertEqual(editor.find_valid_key(background_out, provider)[3], editor.DEFAULT_KEY)
+            _, chunks_meta, chunks, _ = map_merge._chunk_table(background_out, provider)
+            self.assertTrue(chunks)
+            _, pkg, _, _, encrypted = editor.resolve_input_package(background_out, root / 'check', KEYS.parent)
+            self.assertTrue(encrypted)
+            map_merge.analyze_level(pkg)
 
     def test_disabled_merge_falls_back_to_match_map_settings(self):
         with tempfile.TemporaryDirectory() as tmpdir:
