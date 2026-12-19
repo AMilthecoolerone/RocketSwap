@@ -79,6 +79,18 @@ std::string LabelForKey(const std::string& key) {
         {"vip_supporter", "RS VIP SUPPORTER"},
         {"elite_supporter", "RS ELITE SUPPORTER"},
         {"supporter", "RS SUPPORTER"},
+        {"holiday26_holiday_hero", "RS HOLIDAY HERO '26"},
+        {"holiday26_head_toymaker", "RS HEAD TOYMAKER '26"},
+        {"holiday26_santas_helper", "RS SANTA'S HELPER '26"},
+        {"holiday26_rudolph", "RS RUDOLPH '26"},
+        {"holiday26_blitzen", "RS BLITZEN '26"},
+        {"holiday26_comet", "RS COMET '26"},
+        {"holiday26_cupid", "RS CUPID '26"},
+        {"holiday26_donner", "RS DONNER '26"},
+        {"holiday26_vixen", "RS VIXEN '26"},
+        {"holiday26_prancer", "RS PRANCER '26"},
+        {"holiday26_dancer", "RS DANCER '26"},
+        {"holiday26_dasher", "RS DASHER '26"},
     };
     for (const auto& [id, label] : kTitles) {
         if (key == id) return label;

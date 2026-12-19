@@ -56,7 +56,14 @@ def game_peer(client_port):
         finally:kernel.CloseHandle(handle)
     return 0
 
-TITLE_KEYS={'developer','admin','qa','senior_support','tier2_support','tier1_support','vip_supporter','elite_supporter','supporter'}
+TITLE_KEYS={
+    'developer','admin','qa','senior_support','tier2_support','tier1_support',
+    'vip_supporter','elite_supporter','supporter',
+    'holiday26_holiday_hero','holiday26_head_toymaker','holiday26_santas_helper',
+    'holiday26_rudolph','holiday26_blitzen','holiday26_comet','holiday26_cupid',
+    'holiday26_donner','holiday26_vixen','holiday26_prancer','holiday26_dancer',
+    'holiday26_dasher',
+}
 
 def roster(root,now=None):
     now=time.time()*1000 if now is None else now
