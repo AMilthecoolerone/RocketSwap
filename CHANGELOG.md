@@ -1,3 +1,13 @@
+# RocketSwap v2.8.2
+
+Holiday '26 Roles & Titles, Car Colors Recovery, Textures, Tracker & Controller Fixes - December 18, 2026.
+
+- Added the 12 limited-time **Holiday '26** Discord roles (3 Tier Roles: Santa's Helper '26, Head Toymaker '26, Holiday Hero '26; and 9 Reindeer '26 Wheel Roles: Dasher, Dancer, Prancer, Vixen, Donner, Cupid, Comet, Blitzen, Rudolph) to the **Donate** page with two-tone color swatches and selectable in-game RocketSwap special titles (visible to other RocketSwap users), plus multi-row wrapping for the synced title selector.
+- Fixed **Car Colors** recovery blocking launches after recent Rocket League updates by recognizing the latest stock `TAGame.upk` hashes (including the December 17, 2026 update).
+- Fixed **Custom Textures** failing when cloning material instance exports (`MIC`) that have no native quality-resource tail.
+- Fixed **Overlays** not detecting DualShock 4 v1 USB controllers by correcting the Sony USB product ID (`0x05C4`).
+- Fixed **Tracker** in-flight rank lookups sharing a single mutable JSON object across concurrent callers.
+
 # RocketSwap v2.8.1
 
 AlphaConsole Textures, Workshop Rework, Map Merge & Update Fixes - December 18, 2026.
