@@ -1,3 +1,11 @@
+# RocketSwap v2.8.3
+
+Holiday '26 Event Banner, Launch Popup & Official Role Icons - December 18, 2026.
+
+- Added the persistent Christmas-themed **Holiday '26 Event** top banner (active Dec 18, 2026 – Jan 5, 2027) that opens the full event details modal when clicked.
+- Added the automatic **Holiday '26 Roles & Reindeer Wheel** launch popup (shown once per user during Dec 18, 2026 – Jan 5, 2027 with a 10-second countdown before closing, plus spin tiers, all 3 Holiday '26 Tier Roles, all 9 Reindeer '26 Wheel roles, pity spin / rebate details, and a direct link to `rocketswap.dev/donate`).
+- Bundled all 12 official **Holiday '26** role icons (`assets/images/holiday-roles/`) and displayed them next to every Holiday '26 role in the event popup, top banner, and **Donate** page.
+
 # RocketSwap v2.8.2
 
 Holiday '26 Roles & Titles, Car Colors Recovery, Textures, Tracker & Controller Fixes - December 18, 2026.
