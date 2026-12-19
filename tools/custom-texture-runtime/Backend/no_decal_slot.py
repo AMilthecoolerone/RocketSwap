@@ -205,6 +205,12 @@ def clone_mic(runtime, package, original, replacements):
         old = i32(raw,at)
         if old in replacements:
             struct.pack_into('<i',raw,at,replacements[old]); replaced.add(old)
+    if end == len(raw):
+        if replaced != set(replacements):
+            raise ValueError('This material needs a verified private texture binding.')
+        return raw
+    if end + 4 > len(raw):
+        raise ValueError('Unsupported material quality layout.')
     # Two cooked quality-resource texture arrays. Do not rewrite shader GUIDs,
     # static switches, parent pointers or arbitrary integers in native data.
     resources = []
