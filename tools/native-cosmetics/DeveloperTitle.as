@@ -219,6 +219,18 @@ package rocketswap.developer {
                 case "vip_supporter":return "RS VIP SUPPORTER";
                 case "elite_supporter":return "RS ELITE SUPPORTER";
                 case "supporter":return "RS SUPPORTER";
+                case "holiday26_holiday_hero":return "RS HOLIDAY HERO '26";
+                case "holiday26_head_toymaker":return "RS HEAD TOYMAKER '26";
+                case "holiday26_santas_helper":return "RS SANTA'S HELPER '26";
+                case "holiday26_rudolph":return "RS RUDOLPH '26";
+                case "holiday26_blitzen":return "RS BLITZEN '26";
+                case "holiday26_comet":return "RS COMET '26";
+                case "holiday26_cupid":return "RS CUPID '26";
+                case "holiday26_donner":return "RS DONNER '26";
+                case "holiday26_vixen":return "RS VIXEN '26";
+                case "holiday26_prancer":return "RS PRANCER '26";
+                case "holiday26_dancer":return "RS DANCER '26";
+                case "holiday26_dasher":return "RS DASHER '26";
             }
             return "";
         }
