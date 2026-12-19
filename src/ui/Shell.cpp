@@ -5,6 +5,7 @@
 
 #include "ui/components/Toast.h"
 #include "ui/components/DonationReminderModal.h"
+#include "ui/components/HolidayEventModal.h"
 #include "backend/ArenaColors.h"
 #include "backend/CarColors.h"
 #include "ui/components/Button.h"
@@ -73,6 +74,7 @@ void Shell::Initialize(const backend::ServiceHub& services, app::AppState* state
     context_.assetsDir = std::move(assetsDir);
     window_ = window;
     donationReminder_.Initialize();
+    holidayEvent_.Initialize();
 
     using app::PageId;
     pages_[static_cast<size_t>(PageId::Dashboard)] = std::make_unique<DashboardPage>();
@@ -134,6 +136,11 @@ void Shell::Draw() {
         DrawAnimatedBackground(ImGui::GetWindowDrawList(), layout, ImGui::GetTime(),
                                background);
 
+    if (app::HolidayEvent::IsActive()) {
+        const ImRect eventBanner = TakeTop(layout, std::round(48.0f * theme::Active().scale()));
+        DrawHolidayEventBanner(eventBanner, holidayEvent_, context_);
+    }
+
     if (!state.availableUpdateVersion.empty()) {
         const ImRect banner = TakeTop(layout, std::round(62.0f * theme::Active().scale()));
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -155,9 +162,11 @@ void Shell::Draw() {
 
     DrawPage(layout);
 
-    // Game launches and other feature dialogs take priority over reminders.
-    DrawDonationReminderModal(donationReminder_, !context_.services.game->Status().running &&
-        !backend::arenaColorsBusy.load() && !backend::carColorsBusy.load());
+    // Game launches and other feature dialogs take priority over event/donation popups.
+    const bool canPresentOverlayModal = !context_.services.game->Status().running &&
+        !backend::arenaColorsBusy.load() && !backend::carColorsBusy.load();
+    DrawHolidayEventModal(holidayEvent_, context_, canPresentOverlayModal);
+    DrawDonationReminderModal(donationReminder_, canPresentOverlayModal);
 
     if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
         ApplyNavigationShortcuts(state);

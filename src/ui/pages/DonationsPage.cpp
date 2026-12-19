@@ -171,24 +171,25 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
     struct HolidayRole {
         const char* key;
         const char* name;
+        const char* iconPath;
         uint32_t color;
         uint32_t glow;
     };
     static constexpr HolidayRole kHolidayTierRoles[] = {
-        {"holiday26_santas_helper", "Santa's Helper '26", 0xFFE066u, 0xFF0000u},
-        {"holiday26_head_toymaker", "Head Toymaker '26",  0x3F79F4u, 0xFACC15u},
-        {"holiday26_holiday_hero",  "Holiday Hero '26",   0xFF0000u, 0x008A03u},
+        {"holiday26_santas_helper", "Santa's Helper '26", "images/holiday-roles/santas-helper.png", 0xFFE066u, 0xFF0000u},
+        {"holiday26_head_toymaker", "Head Toymaker '26",  "images/holiday-roles/head-toymaker.png", 0x3F79F4u, 0xFACC15u},
+        {"holiday26_holiday_hero",  "Holiday Hero '26",   "images/holiday-roles/holiday-hero.png",  0xFF0000u, 0x008A03u},
     };
     static constexpr HolidayRole kHolidayReindeerRoles[] = {
-        {"holiday26_dasher",  "Dasher '26",  0x38BDF8u, 0xBAE6FDu},
-        {"holiday26_dancer",  "Dancer '26",  0x955BC9u, 0xFDE047u},
-        {"holiday26_prancer", "Prancer '26", 0xF87171u, 0xF8FAFCu},
-        {"holiday26_vixen",   "Vixen '26",   0x22C55Eu, 0xFB7185u},
-        {"holiday26_donner",  "Donner '26",  0x60A5FAu, 0x686868u},
-        {"holiday26_cupid",   "Cupid '26",   0xFF5DA2u, 0xFBCFE8u},
-        {"holiday26_comet",   "Comet '26",   0x2268EEu, 0x000000u},
-        {"holiday26_blitzen", "Blitzen '26", 0x5561F7u, 0xFACC15u},
-        {"holiday26_rudolph", "Rudolph '26", 0xFF1E38u, 0xFFD700u},
+        {"holiday26_dasher",  "Dasher '26",  "images/holiday-roles/dasher.png",  0x38BDF8u, 0xBAE6FDu},
+        {"holiday26_dancer",  "Dancer '26",  "images/holiday-roles/dancer.png",  0x955BC9u, 0xFDE047u},
+        {"holiday26_prancer", "Prancer '26", "images/holiday-roles/prancer.png", 0xF87171u, 0xF8FAFCu},
+        {"holiday26_vixen",   "Vixen '26",   "images/holiday-roles/vixen.png",   0x22C55Eu, 0xFB7185u},
+        {"holiday26_donner",  "Donner '26",  "images/holiday-roles/donner.png",  0x60A5FAu, 0x686868u},
+        {"holiday26_cupid",   "Cupid '26",   "images/holiday-roles/cupid.png",   0xFF5DA2u, 0xFBCFE8u},
+        {"holiday26_comet",   "Comet '26",   "images/holiday-roles/comet.png",   0x2268EEu, 0x000000u},
+        {"holiday26_blitzen", "Blitzen '26", "images/holiday-roles/blitzen.png", 0x5561F7u, 0xFACC15u},
+        {"holiday26_rudolph", "Rudolph '26", "images/holiday-roles/rudolph.png", 0xFF1E38u, 0xFFD700u},
     };
     auto hexToCol = [](uint32_t rgb) -> ImU32 {
         return IM_COL32((rgb >> 16) & 0xFFu, (rgb >> 8) & 0xFFu, rgb & 0xFFu, 255u);
@@ -197,7 +198,7 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
     const char* holidayDesc = "Limited-time Discord roles & selectable in-game Rocket Swap titles. Sync your Discord role below to equip any title you own.";
     const float holidayDescH = draw::TextWrappedHeight(type::Role::Body, holidayInnerW, holidayDesc);
     const float chipGap = m.sm;
-    const float chipH = 40.0f * scale;
+    const float chipH = 44.0f * scale;
     const int chipCols = holidayInnerW >= 620.0f * scale ? 3 : (holidayInnerW >= 380.0f * scale ? 2 : 1);
     const float chipW = (holidayInnerW - chipGap * static_cast<float>(chipCols - 1)) / static_cast<float>(chipCols);
     const int tierCount = static_cast<int>(std::size(kHolidayTierRoles));
@@ -235,16 +236,24 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
             Surface(chip, SurfaceLevel::Inset, m.radiusMd);
             draw::RectOutline(dl, chip, owned ? c.accentBorder : c.borderSubtle, m.radiusMd);
 
-            const float swW = 26.0f * scale;
-            const float swH = 12.0f * scale;
-            const ImRect swatch(chip.Min.x + m.md, chip.GetCenter().y - swH * 0.5f,
-                                chip.Min.x + m.md + swW, chip.GetCenter().y + swH * 0.5f);
+            const float iconSz = 26.0f * scale;
+            const ImRect iconBox(chip.Min.x + m.sm, chip.GetCenter().y - iconSz * 0.5f,
+                                 chip.Min.x + m.sm + iconSz, chip.GetCenter().y + iconSz * 0.5f);
+            const auto iconTex = context.Image(roles[i].iconPath);
+            if (iconTex.valid()) {
+                dl->AddImage(iconTex.id, iconBox.Min, iconBox.Max);
+            }
+
+            const float swW = 22.0f * scale;
+            const float swH = 10.0f * scale;
+            const ImRect swatch(chip.Max.x - m.md - swW, chip.GetCenter().y - swH * 0.5f,
+                                chip.Max.x - m.md, chip.GetCenter().y + swH * 0.5f);
             const ImU32 colA = hexToCol(roles[i].color);
             const ImU32 colB = hexToCol(roles[i].glow);
             dl->AddRectFilledMultiColor(swatch.Min, swatch.Max, colA, colB, colB, colA);
             draw::RectOutline(dl, swatch, c.borderSubtle, 2.0f * scale);
 
-            const ImRect labelRect(swatch.Max.x + m.sm, chip.Min.y, chip.Max.x - m.md, chip.Max.y);
+            const ImRect labelRect(iconBox.Max.x + m.sm, chip.Min.y, swatch.Min.x - m.sm, chip.Max.y);
             draw::TextIn(dl, type::Role::BodyStrong, labelRect, c.textPrimary, roles[i].name, draw::Align::Left);
         }
     };
