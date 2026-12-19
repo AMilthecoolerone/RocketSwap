@@ -59,12 +59,13 @@ internal static class RankService
         return (JsonObject)ranks.DeepClone();
     }
 
-    private static Task<JsonObject> RanksForAsync(string platform, string id)
+    private static async Task<JsonObject> RanksForAsync(string platform, string id)
     {
         string key = platform + "/" + id.ToLowerInvariant();
         if (Cache.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < Ttl)
-            return Task.FromResult((JsonObject)hit.Ranks.DeepClone());
-        return InFlight.GetOrAdd(key, k => LoadAsync(k, platform, id));
+            return (JsonObject)hit.Ranks.DeepClone();
+        JsonObject ranks = await InFlight.GetOrAdd(key, k => LoadAsync(k, platform, id));
+        return (JsonObject)ranks.DeepClone();
     }
 
     private static async Task<JsonObject> LoadAsync(string key, string platform, string id)
@@ -74,7 +75,7 @@ internal static class RankService
         catch { ranks = new JsonObject(); }
         Cache[key] = (DateTime.UtcNow, ranks);
         InFlight.TryRemove(key, out _);
-        return (JsonObject)ranks.DeepClone();
+        return ranks;
     }
 
     private static async Task<JsonObject> FetchAsync(string platform, string id)
