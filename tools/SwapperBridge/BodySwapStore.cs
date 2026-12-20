@@ -55,11 +55,11 @@ internal sealed class BodySwapStore
         redirectStatePath = Path.Combine(dataRoot, "state.json");
         compositeTransactionPath = Path.Combine(root, "composite-transaction.json");
         sidecarRoot = Path.Combine(dataRoot, "Backups", "Sidecars");
-        patcherPath = Path.Combine(bridgeDirectory, "BackendCompiled",
+        patcherPath = Path.Combine(AppContext.BaseDirectory, "BackendCompiled",
             "rocketswap_painted_items_patcher.dist", "rocketswap_painted_items_patcher.exe");
-        trimPatcherPath = Path.Combine(bridgeDirectory, "BackendCompiled",
+        trimPatcherPath = Path.Combine(AppContext.BaseDirectory, "BackendCompiled",
             "rocketswap_trim_patcher.dist", "rocketswap_trim_patcher.exe");
-        keysPath = Path.Combine(bridgeDirectory, "keys.txt");
+        keysPath = Path.Combine(AppContext.BaseDirectory, "keys.txt");
         RecoverCompositeTransaction();
     }
 
@@ -329,6 +329,59 @@ internal sealed class BodySwapStore
         Save(state);
     }
 
+    private Dictionary<string, HashSet<string>>? verifiedStockBodies;
+
+    private bool IsVerifiedStockBody(string packageName, string sha256)
+    {
+        if (verifiedStockBodies is null)
+        {
+            var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            string[] candidateDirs = {
+                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "native-avatar", "runtime", "RocketSwap.NativeAvatar", "_internal")),
+                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "native-cosmetics")),
+            };
+            foreach (string dir in candidateDirs)
+            {
+                if (!Directory.Exists(dir)) continue;
+                foreach (string fileName in new[] { "WheelCamberBodies.json", "WheelCamberBodiesLegacy.json" })
+                {
+                    string file = Path.Combine(dir, fileName);
+                    if (!File.Exists(file)) continue;
+                    try
+                    {
+                        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(file));
+                        if (doc.RootElement.ValueKind != JsonValueKind.Object) continue;
+                        foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
+                        {
+                            if (!map.TryGetValue(prop.Name, out HashSet<string>? set))
+                            {
+                                set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                map[prop.Name] = set;
+                            }
+                            if (prop.Value.ValueKind == JsonValueKind.String)
+                            {
+                                string? h = prop.Value.GetString();
+                                if (!string.IsNullOrWhiteSpace(h)) set.Add(h);
+                            }
+                            else if (prop.Value.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (JsonElement item in prop.Value.EnumerateArray())
+                                {
+                                    string? h = item.GetString();
+                                    if (!string.IsNullOrWhiteSpace(h)) set.Add(h);
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                if (map.Count > 0) break;
+            }
+            verifiedStockBodies = map;
+        }
+        return verifiedStockBodies.TryGetValue(packageName, out HashSet<string>? hashes) && hashes.Contains(sha256);
+    }
+
     private void RestoreRecord(BodySwapRecord record)
     {
         if (!File.Exists(record.BackupPath) ||
@@ -339,8 +392,12 @@ internal sealed class BodySwapStore
             string liveHash = HashFile(record.LivePath);
             if (!liveHash.Equals(record.CurrentHash, StringComparison.OrdinalIgnoreCase) &&
                 !liveHash.Equals(record.BaseHash, StringComparison.OrdinalIgnoreCase))
+            {
+                if (IsVerifiedStockBody(Path.GetFileName(record.LivePath), liveHash))
+                    return;
                 throw new InvalidDataException(
                     $"{record.TargetLabel} changed after the body swap. Verify Rocket League before restoring it.");
+            }
             if (liveHash.Equals(record.BaseHash, StringComparison.OrdinalIgnoreCase)) return;
         }
         File.Copy(record.BackupPath, record.LivePath, overwrite: true);
