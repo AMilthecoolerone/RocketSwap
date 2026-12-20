@@ -151,7 +151,10 @@ jobs:
               public static void Render(string file, string status, string actor, string head, string target, int commits, int files, int added, int removed)
               {
                   st = status == "Merged" ? 0 : status == "Closed" ? 2 : 1;
-                  accent = colors[st]; light = shine[st];
+                  bool reopened = status == "Reopened";
+                  accent = reopened ? "#ff9638" : colors[st];
+                  light = reopened ? "#ffc280" : shine[st];
+                  string backdrop = reopened ? "#372416" : st == 0 ? "#241b37" : st == 1 ? "#102922" : "#2a1924";
                   using (var canvas = new Bitmap(1112, 340, PixelFormat.Format32bppArgb))
                   using (g = Graphics.FromImage(canvas))
                   {
@@ -163,10 +166,10 @@ jobs:
                       g.ScaleTransform(2, 2); g.TranslateTransform(-79, -86);
                       box(80, 87, 554, 168, "#0e1522", 10, "#30394a");
                       var saved = g.Save(); g.SetClip(rr(80, 87, 554, 168, 10));
-                      using (var gradient = new LinearGradientBrush(new RectangleF(80, 87, 554, 120), c("#10202a"), c(st == 0 ? "#241b37" : st == 1 ? "#102922" : "#2a1924"), 0f)) g.FillRectangle(gradient, 80, 87, 554, 120);
+                      using (var gradient = new LinearGradientBrush(new RectangleF(80, 87, 554, 120), c("#10202a"), c(backdrop), 0f)) g.FillRectangle(gradient, 80, 87, 554, 120);
                       for (int x = 92; x < 634; x += 12) for (int y = 97; y < 207; y += 12) circle(x, y, 0.5f, "#364152");
-                      string badge = st == 0 ? "#7746cf" : st == 1 ? "#14794e" : "#b63045";
-                      box(98, 101, status == "Reopened" ? 117 : 98, 26, badge, 13);
+                      string badge = reopened ? "#bb510b" : st == 0 ? "#7746cf" : st == 1 ? "#14794e" : "#b63045";
+                      box(98, 101, reopened ? 117 : 98, 26, badge, 13);
                       icon(114, 114, 16, white);
                       tx(status, 129, 119, 13.8f, white, ui, true);
                       tx(actor, 614, 119, 14.5f, "#dee3ed", sem, false, true, 380);
