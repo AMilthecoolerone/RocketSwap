@@ -58,6 +58,8 @@ inline std::string PublicError(const std::string& input) {
         return "No Rocket League save was found, so your saved spawned items were not added this time. Rocket League creates its save when it starts; they will be added on your next launch. [RS-S08]";
     if(lower.find("[rs-r05]")!=std::string::npos||lower.find("safe redirect blocked: tagame.upk changed outside")!=std::string::npos)
         return "Item swaps found a game file changed by another program, so no file was changed. Verify game files in your launcher, then reopen RocketSwap; if it repeats, close other tools that change game files. [RS-R05]";
+    if(lower.find("[rs-i05]")!=std::string::npos||lower.find("safe paint blocked: multiple swaps use")!=std::string::npos)
+        return "Two of your item swaps use the same painted target item. Remove or unpaint one of the duplicate swaps in Item Swapping, then retry. [RS-I05]";
     if(lower.find("[rs-h11]")!=std::string::npos){
         if(lower.find("another program")!=std::string::npos)return kLocalTlsOther;
         if(lower.find("was removed")!=std::string::npos)return kLocalTlsRemoved;

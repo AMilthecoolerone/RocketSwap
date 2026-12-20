@@ -245,6 +245,78 @@ class InProcess(unittest.TestCase):
         self.assertFalse(journal.exists())
         self.assertEqual((cooked/'Body_Octane_SF.upk').read_bytes(), b'updated stock body')
 
+    def test_reward_layer_retired_when_shell_is_verified_stock_update(self):
+        old_shell = avatar.UPDATE61_STOCK['GFxShell_SF.upk']
+        new_shell = avatar.UPDATE62_STOCK['GFxShell_SF.upk']
+        cooked = self.root/'reward_game/TAGame/CookedPCConsole'
+        cooked.mkdir(parents=True)
+        live = cooked/'GFxShell_SF.upk'
+        live.write_bytes(b'new stock shell')
+        state = self.root/'NativeAvatar'
+        (state/'backups').mkdir(parents=True)
+        (state/'backups'/(old_shell + '.upk')).write_bytes(b'old stock shell')
+        before_bytes = b'avatar applied shell'
+        before_hash = sha(before_bytes)
+        after_hash = sha(b'reward applied shell')
+        reward_dir = self.root/'RankSpoofing'
+        (reward_dir/'Backups').mkdir(parents=True)
+        (reward_dir/'Backups'/'GFxShell_SF.session-original').write_bytes(before_bytes)
+        reward_journal = reward_dir/'reward-session.json'
+        reward_journal.write_text(json.dumps(dict(
+            Before=before_hash, After=after_hash, Target=str(live)
+        )), encoding='utf-8')
+        avatar_journal = state/'session.json'
+        avatar_journal.write_text(json.dumps(dict(
+            cooked=str(cooked), token='av-old',
+            files={'GFxShell_SF.upk': dict(original=old_shell, before=old_shell, applied=before_hash)}
+        )), encoding='utf-8')
+        orig_digest = avatar.digest
+        avatar.digest = lambda path: new_shell if Path(path) == live else orig_digest(path)
+        try:
+            avatar.restore(state)
+        finally:
+            avatar.digest = orig_digest
+        self.assertFalse(reward_journal.exists())
+        self.assertFalse(avatar_journal.exists())
+        self.assertEqual(live.read_bytes(), b'new stock shell')
+
+    def test_match_map_stale_arena_retired_when_verified_stock(self):
+        import match_map
+        cooked = self.root/'mm_game/TAGame/CookedPCConsole'
+        cooked.mkdir(parents=True)
+        live = cooked/'ARC_Darc_P.upk'
+        live.write_bytes(b'dec17 stock arc darc')
+        state = self.root/'NativeMatchMap'
+        (state/'backups').mkdir(parents=True)
+        orig_hash = '1' * 64
+        applied_hash = '2' * 64
+        stock_dec17 = '3f284c09c0c952a33209973206851982c93926dfb8ee7c3870586423db9250bb'
+        (state/'backups'/(orig_hash + '.upk')).write_bytes(b'old arc darc')
+        journal = state/'session.json'
+        journal.write_text(json.dumps(dict(
+            kind='matchMap', cooked=str(cooked), donor='Stadium_P.upk', token='mm-old',
+            files={'ARC_Darc_P.upk': dict(original=orig_hash, applied=applied_hash)},
+            created={}
+        )), encoding='utf-8')
+        orig_digest = avatar.digest
+        avatar.digest = lambda path: stock_dec17 if Path(path) == live else orig_digest(path)
+        try:
+            match_map.restore(state)
+        finally:
+            avatar.digest = orig_digest
+        self.assertFalse(journal.exists())
+        self.assertEqual(live.read_bytes(), b'dec17 stock arc darc')
+        # Unknown modified arena must still be preserved and raise RecoveryError.
+        live.write_bytes(b'unknown third party arena mod')
+        journal.write_text(json.dumps(dict(
+            kind='matchMap', cooked=str(cooked), donor='Stadium_P.upk', token='mm-old',
+            files={'ARC_Darc_P.upk': dict(original=orig_hash, applied=applied_hash)},
+            created={}
+        )), encoding='utf-8')
+        with self.assertRaises(avatar.RecoveryError):
+            match_map.restore(state)
+        self.assertTrue(journal.exists())
+
     def test_appearance_stale_journal_retired_when_tagame_is_verified_stock(self):
         import appearance
         cooked = self.root/'app_game/TAGame/CookedPCConsole'
