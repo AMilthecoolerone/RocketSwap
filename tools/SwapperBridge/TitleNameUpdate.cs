@@ -8,7 +8,8 @@ namespace RocketSwapRedirect;
 internal static partial class EncryptedPackageLayout
 {
     internal static byte[] RestoreTitleNameUpdate(byte[] bytes, IReadOnlyList<byte[]> keys) =>
-        ApplyPaintFinishRespawn(ApplyScoreboardTitle(RestoreNativeTitleUpdates(bytes, keys), keys), keys);
+        ApplyOwnedProductRestore(
+            ApplyPaintFinishRespawn(ApplyScoreboardTitle(RestoreNativeTitleUpdates(bytes, keys), keys), keys), keys);
 
     // Retire both earlier PRI patches. UI refreshes can independently consume
     // replicated titles, so restoration belongs in the scoreboard data setter.

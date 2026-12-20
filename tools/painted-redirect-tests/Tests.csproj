@@ -11,5 +11,5 @@
     <Compile Include="../SwapperBridge/TitleNameUpdate.cs" Link="TitleNameUpdate.cs" />
     <Reference Include="Rocket Redirect Safe"><HintPath>../SwapperBridge/lib/Rocket Redirect Safe.dll</HintPath></Reference>
   <Compile Include="../SwapperBridge/ScoreboardTitleUpdate.cs" Link="ScoreboardTitleUpdate.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="../SwapperBridge/PaintFinishRespawn.cs" Link="PaintFinishRespawn.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../SwapperBridge/PaintFinishRespawn.cs" Link="PaintFinishRespawn.cs" /><Compile Include="../SwapperBridge/OwnedProductRestore.cs" Link="OwnedProductRestore.cs" /></ItemGroup>
 </Project>
