@@ -764,6 +764,55 @@ def preload_block(config,package):
     return path,before,block
 
 
+_STOCK_STARTUP_HASHES = frozenset((
+    '062682f1c9c5bca132b5aaca18c68fc0df5743ad3a2fdac420566fe18fb644b1',
+    'c4050f0a05cf304215bbe7200d4b3ff7f2995970bcb51f6847594020361d8957',
+    '343efb7f02734cd9b693d56cb8e967b9618c4ad3dc3314de4a8cdc0d8c7f187b',
+    'bb792e247316a7b2491c5b14cb3384ac9f66db546f6a77569eb043c707c22a75',
+    'f81d9a1204de27ee0cea8316f2fd362db985a287b7afca6e3545b7a4af46c8cf',
+))
+_STOCK_BODY_HASHES_CACHE = None
+
+
+def _verified_stock_body_hashes(body_name):
+    if body_name.lower() == 'startup.upk':
+        return _STOCK_STARTUP_HASHES
+    global _STOCK_BODY_HASHES_CACHE
+    if _STOCK_BODY_HASHES_CACHE is None:
+        loaded = {}
+        here = Path(__file__).resolve()
+        candidate_dirs = [
+            here.parents[2] / 'native-cosmetics',
+            here.parents[3] / 'native-avatar' / 'runtime' / 'RocketSwap.NativeAvatar' / '_internal',
+            here.parents[2] / 'native-avatar' / 'runtime' / 'RocketSwap.NativeAvatar' / '_internal',
+        ]
+        for directory in candidate_dirs:
+            if not directory.is_dir():
+                continue
+            for filename in ('WheelCamberBodies.json', 'WheelCamberBodiesLegacy.json'):
+                path = directory / filename
+                if not path.is_file():
+                    continue
+                try:
+                    raw = json.loads(path.read_text(encoding='utf-8-sig'))
+                except (OSError, ValueError):
+                    continue
+                if not isinstance(raw, dict):
+                    continue
+                for pkg, val in raw.items():
+                    bucket = loaded.setdefault(pkg.lower(), set())
+                    if isinstance(val, str):
+                        bucket.add(val.lower())
+                    elif isinstance(val, list):
+                        for h in val:
+                            if isinstance(h, str):
+                                bucket.add(h.lower())
+            if loaded:
+                break
+        _STOCK_BODY_HASHES_CACHE = loaded
+    return _STOCK_BODY_HASHES_CACHE.get(body_name.lower(), set())
+
+
 def restore(runtime,config):
     cooked,backup,*_=runtime.common_paths(config)
     record_path=backup/RECORD
@@ -773,7 +822,12 @@ def restore(runtime,config):
     body=cooked/record['body'];saved=backup/'no-decal-body-original.upk'
     if not saved.is_file() or runtime.sha256_bytes(saved.read_bytes())!=record['originalHash']:raise ValueError('The original body backup changed; recovery was stopped.')
     current=runtime.sha256_bytes(body.read_bytes())
-    if current not in (record['originalHash'],record['patchedHash']):raise ValueError('The body package changed; its recovery backup was retained.')
+    body_stock_updated=False
+    if current not in (record['originalHash'],record['patchedHash']):
+        if current.lower() in _verified_stock_body_hashes(record['body']):
+            body_stock_updated=True
+        else:
+            raise ValueError('The body package changed; its recovery backup was retained.')
     carrier=record.get('carrier');carrier_path=None
     if carrier:
         if not re.fullmatch(r'skin_[A-Za-z0-9_]+_SF\.upk',carrier.get('name',''),re.I):raise ValueError('Invalid shader recovery path.')
@@ -795,12 +849,14 @@ def restore(runtime,config):
         if block not in data and MARKER.encode(preload['encoding']) in data:raise ValueError('The No Decal preload was edited; its recovery record was retained.')
         if block in data:
             pending=path.with_suffix('.rocketswap-new');pending.write_bytes(data.replace(block,b'',1));os.replace(pending,path)
-    if current!=record['originalHash']:
+    if not body_stock_updated and current!=record['originalHash']:
         pending=body.with_suffix('.rocketswap-new');pending.write_bytes(saved.read_bytes());os.replace(pending,body)
     if carrier_path and carrier_current!=carrier['originalHash']:
         pending=carrier_path.with_suffix('.rocketswap-new');pending.write_bytes(carrier_saved.read_bytes());os.replace(pending,carrier_path)
     for path in files:path.unlink(missing_ok=True)
-    record_path.unlink();saved.unlink(missing_ok=True)
+    record_path.unlink()
+    if not body_stock_updated:
+        saved.unlink(missing_ok=True)
     if carrier_path:carrier_saved.unlink(missing_ok=True)
     return runtime.result(True,'Original No Decal material restored; owned decal templates were unchanged.')
 
