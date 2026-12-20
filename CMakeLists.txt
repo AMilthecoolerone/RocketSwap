@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RocketSwap
-    VERSION 2.8.3
+    VERSION 2.8.4
     DESCRIPTION "RocketSwap desktop client"
     LANGUAGES C CXX)
 

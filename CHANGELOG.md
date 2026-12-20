@@ -1,3 +1,15 @@
+# RocketSwap v2.8.4
+
+Painted Default Items, Multi-Playlist Rank Spoofing, Season 25 Menu/Logo & Recovery Fixes - December 20, 2026.
+
+- Fixed spawned painted default items (such as Black Standard boost and painted OEM wheels) reverting to stock paint after goals/respawns in online matches (`PRI_TA.ValidateReplicatedLoadout`).
+- Fixed **Rank Spoofing** only applying the last saved playlist: reworked the Rank Spoofing page to manage all 8 playlists side-by-side (`rank_spoofs.json`) with per-playlist Save/Update, Reset playlist, Apply to all, and Restore all.
+- Fixed **Native Profile Pictures** blocking launch when **Rank Spoofing** is also enabled (Profile Pictures now skips `GFX_PlayMenuV4_SF.upk` when Rank Spoofing is active while still showing everywhere else).
+- Fixed menu ticker text and start-screen logo after the Season 25 Rocket League update (`GFxShell_SF.update62.upk`, `UPDATE62_SHELL` recovery registration, and `mainmenulogo` cache matching).
+- Fixed stale recovery blocks after Rocket League updates across `NativeAvatar` / `RankSpoofing` reward-layer (`GFxShell_SF.upk`), `NativeMatchMap` (116 verified stock arenas including `ARC_Darc_P.upk`), `BodySwapStore` (`Body_*.upk`), Custom Decals `No Decal` (`Startup.upk` & `Body_*.upk`), and `MENU_Main_p.upk`.
+- Expanded **Heroic Games Launcher** detection on Windows to check `Program Files`, `Program Files (x86)`, and the `heroic://` registry protocol handler in addition to `%LOCALAPPDATA%\Programs\heroic\Heroic.exe`.
+- Clarified the error message when two Item Swapping entries share the same painted donor package (`RS-I05` instead of generic `RS-E01`), and added underlying restore-error details to `RS-L04` diagnostic reports.
+
 # RocketSwap v2.8.3
 
 Holiday '26 Event Banner, Launch Popup & Official Role Icons - December 18, 2026.
