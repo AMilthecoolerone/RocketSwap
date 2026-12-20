@@ -2,170 +2,91 @@ name: Discord issue notifications
 
 on:
   issues:
-  # Verify the webhook and render examples without posting a message.
+  label:
+    types: [edited, deleted]
   workflow_dispatch:
+    inputs:
+      sync_labels:
+        description: Refresh labels on existing cards (leave off for a read-only check)
+        type: boolean
+        default: false
 
-permissions:
-  issues: read
-  pull-requests: read
+# Serialize a single issue's post and label edits, including its ID registration.
+concurrency:
+  group: discord-issue-${{ github.event.issue.number || 'bulk' }}
+  queue: max
+
+permissions: {}
 
 jobs:
   notify:
     if: github.repository == 'RocketSwapDev/RocketSwap'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      sealed: ${{ steps.discord.outputs.sealed }}
     steps:
-      - name: Route issue activity to Discord
+      - name: Load the issue notification script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/discord-issues.mjs
+          sparse-checkout-cone-mode: false
+      - name: Send issue alerts or refresh tags in place
+        id: discord
         env:
           GH_TOKEN: ${{ github.token }}
           DISCORD_ISSUES_WEBHOOK: ${{ secrets.DISCORD_ISSUES_WEBHOOK }}
+          DISCORD_ISSUE_INDEX_KEY: ${{ secrets.DISCORD_ISSUE_INDEX_KEY }}
+        run: node .github/scripts/discord-issues.mjs
+
+  # No checkout, webhook, or encryption key in the write job.
+  record:
+    needs: notify
+    if: github.event_name == 'issues' && github.ref == 'refs/heads/main' && needs.notify.outputs.sealed != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: write
+    concurrency:
+      group: record-discord-issue-index
+      queue: max
+    steps:
+      - name: Append the encrypted ID to the separate index branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+          SEALED: ${{ needs.notify.outputs.sealed }}
         run: |
           node --input-type=module <<'NODE'
-          import { readFileSync } from 'node:fs';
           import { setTimeout as wait } from 'node:timers/promises';
-          import assert from 'node:assert/strict';
-
-          const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-          const hook = (process.env.DISCORD_ISSUES_WEBHOOK || '').trim().replace(/(?:\/github)?\/?$/, '');
-          if (!/^https:\/\/discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.test(hook)) {
-            throw new Error('Check DISCORD_ISSUES_WEBHOOK.');
+          const { NUMBER: number, SEALED: sealed, GH_TOKEN: token } = process.env;
+          if (!/^[1-9]\d{0,9}$/.test(number) || !/^[\w-]{60,64}$/.test(sealed)) {
+            throw new Error('Invalid issue card reference.');
           }
-
-          // A reference in the discussion does not mean a PR closed the issue.
-          async function closingPR(issue, verify = false) {
-            const query = `query($number: Int!) {
-              repository(owner: "RocketSwapDev", name: "RocketSwap") {
-                issue(number: $number) {
-                  timelineItems(last: 5, itemTypes: [CLOSED_EVENT]) {
-                    nodes { ... on ClosedEvent {
-                      createdAt stateReason
-                      closer { ... on PullRequest { number url merged } }
-                    } }
-                  }
-                }
-              }
-            }`;
-            for (let attempt = 0; attempt < 3; attempt++) {
-              if (attempt) await wait(1500 * attempt);
-              try {
-                const response = await fetch('https://api.github.com/graphql', {
-                  method: 'POST', redirect: 'error', signal: AbortSignal.timeout(7000),
-                  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.GH_TOKEN },
-                  body: JSON.stringify({ query, variables: { number: issue.number } })
-                });
-                if (!response.ok) continue;
-                const { data, errors } = await response.json();
-                if (errors?.length) continue;
-                const nodes = data.repository.issue.timelineItems.nodes;
-                // Event and webhook timestamps can differ slightly. Ignore earlier close/reopen cycles.
-                const delta = node => Math.abs(Date.parse(node.createdAt) - Date.parse(issue.closed_at));
-                const nearby = nodes.filter(node => delta(node) <= 3000);
-                const match = nearby.find(node => delta(node) === 0) || (nearby.length === 1 && nearby[0]);
-                if (!match) continue;
-                const pr = match.closer;
-                if (match.stateReason !== 'COMPLETED' || !pr?.merged) return null;
-                if (pr.url !== 'https://github.com/RocketSwapDev/RocketSwap/pull/' + pr.number) return null;
-                return pr;
-              } catch {
-                // Retry a transient lookup failure without logging credentials or response bodies.
-              }
-            }
-            if (verify) throw new Error('Could not verify the closure timeline.');
-            console.log('::warning::Closure lookup unavailable. Omitting the PR link.');
-            return null;
-          }
-
-          function style(action, reason, pr) {
-            if (action === 'opened') return ['🔵  Opened', 0x388bfd];
-            if (action === 'reopened') return ['🟠  Reopened', 0xf59e0b];
-            // Only a merged PR from this close event can supply a completion link.
-            if (reason === 'completed' && pr) return ['🟣  Completed in #' + pr.number, 0x8957e5];
-            return ['⚪  Closed', 0x94a3b8];
-          }
-
-          function issueCard({ action, issue, sender }, pr = null) {
-            const [status, color] = style(action, issue.state_reason, pr);
-            const complete = action === 'closed' && issue.state_reason === 'completed' && !!pr;
-            const verb = complete ? 'Completed' : { opened: 'Opened', reopened: 'Reopened', closed: 'Closed' }[action];
-            const detail = action === 'closed' && !complete
-              ? { not_planned: '   ·   Not planned', duplicate: '   ·   Duplicate' }[issue.state_reason] : '';
-            const date = action === 'closed' ? issue.closed_at :
-              action === 'opened' ? issue.created_at : issue.updated_at;
-            const header = [status, 'Issue #' + issue.number];
-            const original = issue.title.replace(/\s+/g, ' ').trim();
-            let title = original.replace(/^\[Error\]\s*/i, '');
-            // Put a diagnostic code in the header once, even if the reporter repeats it.
-            const code = title.match(/^\[(RS-[A-Z]\d{2})\]\s*/);
-            if (code) {
-              header.push(code[1]);
-              title = title.slice(code[0].length);
-              const suffix = '[' + code[1] + ']';
-              if (title.endsWith(suffix)) title = title.slice(0, -suffix.length).trimEnd();
-              title = title.replace(/ Retry it; if the issue continues, report this error code\.$/, '');
-            }
-            title = title.trim() || original || 'View issue';
-            if (title.length > 256) title = title.slice(0, 253).replace(/[\uD800-\uDBFF]$/, '') + '…';
-            return {
-              allowed_mentions: { parse: [] },
-              embeds: [{
-                color, author: { name: header.join('   ·   '), url: complete ? pr?.url : undefined },
-                title, url: issue.html_url,
-                footer: { text: verb + ' by ' + sender.login + (detail || ''), icon_url: sender.avatar_url },
-                timestamp: date || issue.updated_at
-              }]
-            };
-          }
-
-          async function discord(path, payload, headers = {}) {
-            for (let attempt = 0; attempt < 3; attempt++) {
-              const response = await fetch(hook + path, {
-                method: payload ? 'POST' : 'GET',
-                headers: { 'Content-Type': 'application/json', ...headers },
-                body: payload ? JSON.stringify(payload) : undefined,
-                redirect: 'error', signal: AbortSignal.timeout(15000)
-              }).catch(() => { throw new Error('Discord request failed. Check delivery before retrying.'); });
-              if (response.status === 429 && attempt < 2) {
-                const seconds = Number((await response.json()).retry_after);
-                if (!(seconds > 0 && seconds <= 20)) throw new Error('Discord rate limit exceeded.');
-                await wait(Math.ceil(seconds * 1000) + 250);
-                continue;
-              }
-              if (!response.ok) throw new Error('Discord returned HTTP ' + response.status);
-              return response;
-            }
-          }
-
-          if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
-            const target = await (await discord('')).json();
-            if (target.channel_id !== '1578609384152633406' || target.guild_id !== '1503609552778825728') {
-              throw new Error('Unexpected Discord destination.');
-            }
-            for (const reason of ['completed', 'not_planned', 'duplicate', null]) {
-              const sample = issueCard({ action: 'closed', issue: { number: 1, title: 'Example',
-                state_reason: reason }, sender: { login: 'example' } });
-              assert.ok(sample.embeds[0].author.name.includes('Closed'));
-              assert.ok(sample.embeds[0].footer.text.startsWith('Closed by'));
-            }
-            const example = { number: 64, title: 'Example', state_reason: 'completed',
-              closed_at: '2026-12-20T02:40:36Z' };
-            const pr = await closingPR(example, true);
-            assert.equal(pr?.number, 92);
-            const card = issueCard({ action: 'closed', issue: example, sender: { login: 'example' } }, pr);
-            assert.equal(card.embeds[0].author.url, pr.url);
-            assert.ok(card.embeds[0].author.name.includes('Completed in #92'));
-            assert.equal(card.embeds[0].footer.text, 'Completed by example');
-            console.log('Verified issue #64, its closing PR #92, and unlinked closure states. No message sent.');
-          } else if (['opened', 'reopened', 'closed'].includes(event.action)) {
-            const pr = event.action === 'closed' && event.issue.state_reason === 'completed'
-              ? await closingPR(event.issue) : null;
-            const response = await discord('?wait=true', issueCard(event, pr));
-            const receipt = await response.json();
-            if (receipt.channel_id !== '1578609384152633406' || receipt.embeds[0]?.url !== event.issue.html_url) {
-              throw new Error('Check the delivered issue card.');
-            }
-            console.log('Delivered issue #' + event.issue.number + ' (' + event.action + ')');
-          } else {
-            // Preserve Discord's existing handling of other issue events.
-            await discord('/github', event, { 'X-GitHub-Event': 'issues' });
+          const url = 'https://api.github.com/repos/RocketSwapDev/RocketSwap/contents/cards.json';
+          const branch = 'discord-issue-index';
+          const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const res = await fetch(url + '?ref=' + branch, { headers, redirect: 'error' });
+            if (!res.ok) throw new Error('Cannot read the issue index: HTTP ' + res.status);
+            const file = await res.json();
+            const index = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
+            const ids = index[number] ||= [];
+            if (ids.includes(sealed)) break;
+            ids.push(sealed);
+            const content = Buffer.from(JSON.stringify(index, null, 2) + '\n').toString('base64');
+            const saved = await fetch(url, {
+              method: 'PUT', headers, redirect: 'error',
+              body: JSON.stringify({ branch, message: 'Record encrypted Discord card for issue ' + number,
+                sha: file.sha, content })
+            });
+            if (saved.ok) break;
+            if (saved.status !== 409 || attempt === 3) throw new Error('Cannot record card: HTTP ' + saved.status);
+            await wait(1000 * (attempt + 1));
           }
           NODE
