@@ -3630,17 +3630,6 @@ public:
         if (!pingRecovery.first) { lastError_ = pingRecovery.second; return false; }
         const auto avatarRecovery = RestoreNativeAvatar(ExecutableFolder() / L"assets", launchRoot);
         if (!avatarRecovery.first) { lastError_ = avatarRecovery.second; return false; }
-        if (LoadNativeAvatar().enabled) {
-            wchar_t profileData[32768]{};
-            if (GetEnvironmentVariableW(L"LOCALAPPDATA", profileData, 32768)) {
-                std::ifstream rankConfig(std::filesystem::path(profileData) / L"RocketSwapRS/rank-spoof.tsv");
-                std::string rankLine;
-                if (std::getline(rankConfig, rankLine) && RankDisplayRequested(rankLine)) {
-                    lastError_ = "Native profile pictures and Rank Spoofer currently change the same menu. Turn off one before launching.";
-                    return false;
-                }
-            }
-        }
         const auto menuRecovery = RestoreRemovedMenuText(launchRoot, ExecutableFolder() / L"assets");
         if (!menuRecovery.first) { lastError_ = "Original menu restoration failed: " + menuRecovery.second; return false; }
         const auto lobbyRecovery = RestoreRemovedLobby(launchRoot, ExecutableFolder() / L"assets");

@@ -6,6 +6,7 @@
 #include "backend/NativeUnderglow.h"
 #include "backend/NativePing.h"
 #include "backend/NativeInventory.h"
+#include "backend/RankLaunchConfig.h"
 #include "app/PrivateBuildArchive.h"
 #include <windows.h>
 #include <nlohmann/json.hpp>
@@ -63,6 +64,13 @@ std::pair<bool, std::string> Run(const std::filesystem::path& game,
     if (inventory) command += L" --inventory";
     if (matchMap) command += L" --match-map";
     if (gameBridge && !restore) command += L" --developer-titles";  // starts the live game bridge
+    if (!restore && !underglow && !ping && !inventory && !matchMap) {
+        // Rank Spoofer edits the Play menu after this step, so the picture
+        // leaves that one file stock instead of blocking the launch.
+        std::ifstream rankConfig(Data() / L"rank-spoof.tsv");
+        std::string rankLine;
+        if (std::getline(rankConfig, rankLine) && RankDisplayRequested(rankLine)) command += L" --rank-display";
+    }
     // Restore also gets the game folder in use now, so a session recorded in
     // a folder that was since moved or reinstalled can still be resolved.
     if (restore) { command += L" --restore"; if (!game.empty()) command += L" --game " + Quote(game); }
