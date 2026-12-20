@@ -35,16 +35,40 @@ if (!/^https:\/\/discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.
   throw new Error('Check DISCORD_ISSUES_WEBHOOK.');
 }
 
-// A reference in the discussion does not mean a PR closed the issue.
+// A manual close has no GitHub closer. Only accept an explicit fix from the
+// maintainer who closed it, in this close cycle and within five minutes.
+function reportedFix(nodes, close) {
+  const login = close.actor?.login;
+  if (!login || close.closer || close.stateReason !== 'COMPLETED') return null;
+  for (let i = nodes.indexOf(close) - 1; i >= 0; i--) {
+    const note = nodes[i];
+    if (note.__typename !== 'IssueComment') break; // Previous close or reopen.
+    if (note.author?.login !== login) continue;
+    if (!['OWNER', 'MEMBER', 'COLLABORATOR'].includes(note.authorAssociation)) return null;
+    const age = Date.parse(close.createdAt) - Date.parse(note.createdAt);
+    if (!(age >= 0 && age <= 5 * 60_000) ||
+        Date.parse(note.lastEditedAt) > Date.parse(close.createdAt)) return null;
+    // Read only the latest comment by the closer. Mentions and quoted text do not count.
+    const line = note.body.trim().split(/\r?\n/, 1)[0];
+    const match = /^fixed (?:in|by) (?:pr|pull request) #([1-9]\d{0,9})(?: \([^#]*\))?[.!]?$/i.exec(line);
+    return match ? Number(match[1]) : null;
+  }
+  return null;
+}
+
 async function closingPR(issue, verify = false) {
   const query = `query($number: Int!) {
     repository(owner: "RocketSwapDev", name: "RocketSwap") {
       issue(number: $number) {
-        timelineItems(last: 5, itemTypes: [CLOSED_EVENT]) {
-          nodes { ... on ClosedEvent {
-            createdAt stateReason
-            closer { ... on PullRequest { number url merged } }
-          } }
+        timelineItems(last: 30, itemTypes: [CLOSED_EVENT, REOPENED_EVENT, ISSUE_COMMENT]) {
+          nodes {
+            __typename
+            ... on IssueComment { createdAt lastEditedAt author { login } authorAssociation body }
+            ... on ClosedEvent {
+              createdAt stateReason actor { login }
+              closer { __typename ... on PullRequest { number url merged } }
+            }
+          }
         }
       }
     }
@@ -63,13 +87,20 @@ async function closingPR(issue, verify = false) {
       const nodes = data.repository.issue.timelineItems.nodes;
       // Event and webhook timestamps can differ slightly. Ignore earlier close/reopen cycles.
       const delta = node => Math.abs(Date.parse(node.createdAt) - Date.parse(issue.closed_at));
-      const nearby = nodes.filter(node => delta(node) <= 3000);
+      const nearby = nodes.filter(node => node.__typename === 'ClosedEvent' && delta(node) <= 3000);
       const match = nearby.find(node => delta(node) === 0) || (nearby.length === 1 && nearby[0]);
       if (!match) continue;
+      if (match.stateReason !== 'COMPLETED') return null;
+      const prefix = 'https://github.com/RocketSwapDev/RocketSwap/pull/';
       const pr = match.closer;
-      if (match.stateReason !== 'COMPLETED' || !pr?.merged) return null;
-      if (pr.url !== 'https://github.com/RocketSwapDev/RocketSwap/pull/' + pr.number) return null;
-      return pr;
+      if (pr) return pr.merged && pr.url === prefix + pr.number ? pr : null;
+
+      const number = reportedFix(nodes, match);
+      if (!number) return null;
+      const fix = await github('pulls/' + number);
+      if (fix.number !== number || fix.html_url !== prefix + number || !fix.merged ||
+          !(Date.parse(fix.merged_at) <= Date.parse(match.createdAt))) return null;
+      return { number, url: fix.html_url };
     } catch {
       // Retry a transient lookup failure without logging credentials or response bodies.
     }
@@ -82,7 +113,7 @@ async function closingPR(issue, verify = false) {
 function style(action, reason, pr) {
   if (action === 'opened') return ['🔵  Opened', 0x388bfd];
   if (action === 'reopened') return ['🟠  Reopened', 0xf59e0b];
-  // Only a merged PR from this close event can supply a completion link.
+  // Both automatic and maintainer-reported fixes require a verified merged PR.
   if (reason === 'completed' && pr) return ['🟣  Completed in #' + pr.number, 0x8957e5];
   return ['⚪  Closed', 0x94a3b8];
 }
@@ -275,6 +306,13 @@ if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
     assert.ok(sample.embeds[0].author.name.includes('Closed'));
     assert.ok(sample.embeds[0].footer.text.startsWith('Closed by'));
   }
+  const close = { actor: { login: 'maintainer' }, createdAt: '2026-01-01T00:00:01Z', stateReason: 'COMPLETED' };
+  const note = { __typename: 'IssueComment', author: close.actor, authorAssociation: 'MEMBER',
+    createdAt: close.createdAt, body: 'Fixed in PR #89 (included in the next release).' };
+  assert.equal(reportedFix([note, close], close), 89);
+  assert.equal(reportedFix([{ ...note, body: 'See PR #89' }, close], close), null);
+  assert.equal(reportedFix([{ ...note, author: { login: 'someone-else' } }, close], close), null);
+  assert.equal(reportedFix([note, { __typename: 'ReopenedEvent' }, close], close), null);
   const example = { number: 64, title: 'Example', state_reason: 'completed',
     closed_at: '2026-12-20T02:40:36Z', labels: [{name: 'bug', color: 'd73a4a'}] };
   const pr = await closingPR(example, true);
