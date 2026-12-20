@@ -58,6 +58,7 @@ SHELL_ORIGINALS = {
     UPDATE61_SHELL: UPDATE61_STOCK['GFxShell_SF.upk'],
 }
 INSTANT_PACKAGES = {'GFxShell_SF.upk'}
+RANK_PACKAGES = {'GFX_PlayMenuV4_SF.upk'}
 # Extra verified stock revisions per package, registered by the feature modules
 # (underglow, ping) whose sessions can own those packages.
 VERIFIED_STOCK: dict[str, set[str]] = {}
@@ -483,6 +484,9 @@ def prepare(args):
         work=Path(folder)
         for name, expected in STOCK.items():
             if not picture and name not in INSTANT_PACKAGES:continue
+            # Rank Spoofer owns the Play menu for this launch. The picture still
+            # shows everywhere else, and the two edits never share this file.
+            if name in RANK_PACKAGES and getattr(args,'rank_display',False):continue
             # The live scoreboard also exists in GFxShell's shared code library.
             # Badge viewers need the same UI coverage with or without portraits.
             # pixel_payload=None already leaves all avatar imagery unchanged.
@@ -605,6 +609,7 @@ def main():
     parser.add_argument('--aerial-trainer',action='store_true')
     parser.add_argument('--import-car',type=Path)
     parser.add_argument('--developer-titles',action='store_true')
+    parser.add_argument('--rank-display',action='store_true')
     parser.add_argument('--live-lobby',action='store_true')
     args=parser.parse_args()
     if args.underglow:
