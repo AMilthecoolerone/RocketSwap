@@ -30,66 +30,249 @@ permissions: {}
 jobs:
   notify:
     if: github.repository == 'RocketSwapDev/RocketSwap'
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
+    runs-on: windows-2025
+    timeout-minutes: 5
     steps:
-      # Run only this trusted inline script. Never check out or execute PR code.
-      - name: Send the PR event to Discord
+      # All executable code comes from this workflow. No checkout or PR code is run.
+      - name: Render the branch map from the event data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $eventData = Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json -AsHashtable
+          $pr = $eventData.pull_request
+          if ($eventData.action -notin @('opened', 'reopened', 'closed')) { return }
+          $status = switch ($eventData.action) {
+              'opened' { 'Opened' }
+              'reopened' { 'Reopened' }
+              'closed' { if ($pr.merged -eq $true) { 'Merged' } else { 'Closed' } }
+          }
+          # Keep event-time totals when present. Fetch missing metadata from the public repository only.
+          $metrics = @('commits', 'changed_files', 'additions', 'deletions')
+          if ($metrics.Where({$null -eq $pr[$_]}).Count) {
+              $n = [int]$pr.number
+              $info = Invoke-RestMethod -Uri "https://api.github.com/repos/RocketSwapDev/RocketSwap/pulls/$n" -TimeoutSec 15
+              foreach ($key in $metrics) {
+                  if ($null -eq $pr[$key]) { $pr[$key] = $info.$key }
+              }
+          }
+          foreach ($key in $metrics) {
+              if ($null -eq $pr[$key] -or [int]$pr[$key] -lt 0) { throw 'Missing PR statistics' }
+          }
+          Add-Type -AssemblyName System.Drawing.Common
+          $refs = @('System.Drawing.Common.dll', 'System.Drawing.dll', 'System.Drawing.Primitives.dll',
+                    'System.Runtime.dll', 'System.ComponentModel.Primitives.dll', 'System.ComponentModel.dll',
+                    'System.Private.Windows.Core.dll', 'System.Private.Windows.GdiPlus.dll',
+                    'System.Linq.dll', 'System.IO.dll', 'System.Collections.dll') |
+              ForEach-Object { Join-Path $PSHOME $_ } | Where-Object { Test-Path -LiteralPath $_ }
+          Add-Type -ReferencedAssemblies $refs -TypeDefinition @'
+          using System;
+          using System.IO;
+          using System.Drawing;
+          using System.Drawing.Text;
+          using System.Drawing.Drawing2D;
+          using System.Drawing.Imaging;
+          public static class DiscordBranchMap
+          {
+              static Graphics g;
+              static int st;
+              static string[] colors = { "#a779ff", "#39ca84", "#fc6668" };
+              static string[] shine = { "#c3a6ff", "#7ae8bc", "#ff9798" };
+              const string text = "#f3f4f7", white = "#ffffff";
+              const string ui = "Segoe UI", sem = "Segoe UI Semibold";
+              static string mono = "Consolas";
+              static string accent, light;
+              static Color c(string col) { return ColorTranslator.FromHtml(col); }
+              static SolidBrush br(string col) { return new SolidBrush(c(col)); }
+              static GraphicsPath rr(float x, float y, float w, float h, float r)
+              {
+                  var p = new GraphicsPath(); if (r <= 0) { p.AddRectangle(new RectangleF(x, y, w, h)); return p; }
+                  p.AddArc(x, y, 2 * r, 2 * r, 180, 90); p.AddArc(x + w - 2 * r, y, 2 * r, 2 * r, 270, 90); p.AddArc(x + w - 2 * r, y + h - 2 * r, 2 * r, 2 * r, 0, 90); p.AddArc(x, y + h - 2 * r, 2 * r, 2 * r, 90, 90); p.CloseFigure(); return p;
+              }
+              static void box(float x, float y, float w, float h, string col, float r = 0, string stroke = null)
+              {
+                  using (var p = rr(x, y, w, h, r)) { using (var b = br(col)) g.FillPath(b, p); if (stroke != null) using (var pn = new Pen(c(stroke), 1)) g.DrawPath(pn, p); }
+              }
+              static void circle(float x, float y, float r, string col) { using (var b = br(col)) g.FillEllipse(b, x - r, y - r, r * 2, r * 2); }
+              static void line(float x, float y, float x2, float y2, string col, float w = 1)
+              {
+                  using (var p = new Pen(c(col), w)) { p.StartCap = p.EndCap = LineCap.Round; g.DrawLine(p, x, y, x2, y2); }
+              }
+              static void tx(string s, float x, float y, float sz, string col, string name = ui, bool bold = false, bool right = false, float limit = 530)
+              {
+                  using (var f = new Font(name, sz, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel))
+                  using (var b = br(col)) using (var fmt = new StringFormat(StringFormat.GenericTypographic))
+                  {
+                      fmt.FormatFlags |= StringFormatFlags.NoWrap;
+                      float h = f.FontFamily.GetCellAscent(f.Style) * sz / f.FontFamily.GetEmHeight(f.Style);
+                      float w = g.MeasureString(s, f, new PointF(0, 0), fmt).Width;
+                      if (w > limit)
+                      {
+                          string end = "…";
+                          while (s.Length > 0 && g.MeasureString(s + end, f, new PointF(0, 0), fmt).Width > limit)
+                          {
+                              int cut = s.Length - 1;
+                              if (cut > 0 && char.IsLowSurrogate(s[cut])) cut--;
+                              s = s.Substring(0, cut);
+                          }
+                          s += end; w = g.MeasureString(s, f, new PointF(0, 0), fmt).Width;
+                      }
+                      g.DrawString(s, f, b, new PointF(right ? x - w : x, y - h), fmt);
+                  }
+              }
+              static void icon(float x, float y, float s, string col)
+              {
+                  var saved = g.Save(); g.TranslateTransform(x, y); g.ScaleTransform(s / 24, s / 24);
+                  if (st == 2) { line(-6, -6, 6, 6, col, 2.8f); line(-6, 6, 6, -6, col, 2.8f); }
+                  else
+                  {
+                      line(-6, -6, -6, 6, col, 2.3f);
+                      using (var pen = new Pen(c(col), 2.3f))
+                      {
+                          if (st == 0) g.DrawBezier(pen, -6, -6, -6, 3, 6, -2, 6, 6);
+                          else { g.DrawBezier(pen, -6, 6, 5, 6, 6, 2, 6, -6); line(2, -2, 6, -6, col, 2); line(10, -2, 6, -6, col, 2); }
+                      }
+                      foreach (var p in (st == 0 ? new Point[] { new Point(-6, -7), new Point(-6, 7), new Point(6, 7) } : new Point[] { new Point(-6, -7), new Point(-6, 7) }))
+                      {
+                          circle(p.X, p.Y, 3.7f, col); circle(p.X, p.Y, 1.6f, accent);
+                      }
+                  }
+                  g.Restore(saved);
+              }
+              static void ring(float x, float y, string color, float r = 5)
+              {
+                  circle(x, y, r + 2, "#0e1523"); circle(x, y, r, color); circle(x, y, r - 2.5f, "#0e1523");
+              }
+              static string Count(int n, string noun) { return n + " " + noun + (n == 1 ? "" : "s"); }
+              static string Short(int n)
+              {
+                  if (n < 10000) return n.ToString();
+                  return (n < 1000000 ? (n / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k" : (n / 1000000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "m");
+              }
+              public static void Render(string file, string status, string actor, string head, string target, int commits, int files, int added, int removed)
+              {
+                  st = status == "Merged" ? 0 : status == "Closed" ? 2 : 1;
+                  accent = colors[st]; light = shine[st];
+                  using (var canvas = new Bitmap(1112, 340, PixelFormat.Format32bppArgb))
+                  using (g = Graphics.FromImage(canvas))
+                  {
+                      using (var test = new Font("Cascadia Mono", 12))
+                          if (test.Name == "Cascadia Mono") mono = test.Name;
+                      g.Clear(Color.Transparent); g.SmoothingMode = SmoothingMode.AntiAlias;
+                      g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                      // Draw the 554 by 168 panel at double resolution.
+                      g.ScaleTransform(2, 2); g.TranslateTransform(-79, -86);
+                      box(80, 87, 554, 168, "#0e1522", 10, "#30394a");
+                      var saved = g.Save(); g.SetClip(rr(80, 87, 554, 168, 10));
+                      using (var gradient = new LinearGradientBrush(new RectangleF(80, 87, 554, 120), c("#10202a"), c(st == 0 ? "#241b37" : st == 1 ? "#102922" : "#2a1924"), 0f)) g.FillRectangle(gradient, 80, 87, 554, 120);
+                      for (int x = 92; x < 634; x += 12) for (int y = 97; y < 207; y += 12) circle(x, y, 0.5f, "#364152");
+                      string badge = st == 0 ? "#7746cf" : st == 1 ? "#14794e" : "#b63045";
+                      box(98, 101, status == "Reopened" ? 117 : 98, 26, badge, 13);
+                      icon(114, 114, 16, white);
+                      tx(status, 129, 119, 13.8f, white, ui, true);
+                      tx(actor, 614, 119, 14.5f, "#dee3ed", sem, false, true, 380);
+                      tx(head, 103, 149, 13.3f, "#72dfeb", mono, false, false, 502);
+                      tx(target, 612, 181, 13.5f, light, mono, false, true, 143);
+                      using (var p = new GraphicsPath())
+                      {
+                          p.AddLine(108, 162, 297, 162);
+                          if (st == 0) { p.AddBezier(297, 162, 348, 162, 335, 192, 389, 192); p.AddLine(389, 192, 609, 192); }
+                          else p.AddLine(297, 162, 450, 162);
+                          using (var glow = new Pen(Color.FromArgb(27, c("#57e8f4")), 8)) g.DrawPath(glow, p);
+                          using (var b = new LinearGradientBrush(new RectangleF(234, 150, 162, 55), c("#38d3eb"), c(accent), 0f)) { b.WrapMode = WrapMode.TileFlipX; using (var a = new Pen(b, 2.8f)) g.DrawPath(a, p); }
+                      }
+                      line(108, 192, 609, 192, st == 0 ? "#685992" : "#596578", 2);
+                      line(108, 162, 285, 162, "#45e1ee", 2.6f);
+                      if (st == 0) line(383, 192, 609, 192, accent, 2.8f);
+                      ring(108, 162, "#48e3ed"); ring(223, 162, "#48e3ed"); ring(108, 192, "#8495ac", 4.3f); ring(609, 192, light);
+                      float xx = st == 0 ? 386 : 450, yy = st == 0 ? 192 : 162;
+                      circle(xx, yy, 12, "#101524"); circle(xx, yy, 9, accent);
+                      if (st == 0) { line(xx - 4, yy, xx - 1, yy + 3, white, 1.9f); line(xx - 1, yy + 3, xx + 4, yy - 3, white, 1.9f); } else icon(xx, yy, 13, white);
+                      line(80, 207, 634, 207, "#344052");
+                      tx(Count(commits, "commit"), 101, 236, 14.5f, text, sem, false, false, 98);
+                      line(205, 223, 205, 239, "#364155");
+                      tx(Count(files, "file"), 222, 236, 14.5f, text, sem, false, false, 91);
+                      tx("+" + Short(added), 396, 236, 15, "#57dfa6", mono, true, true, 70);
+                      tx("−" + Short(removed), 473, 236, 15, "#ff8598", mono, true, true, 70);
+                      double total = (double)added + removed;
+                      int green = total == 0 ? 0 : (int)Math.Round(10 * added / total);
+                      if (added > 0 && removed > 0) green = Math.Min(9, Math.Max(1, green));
+                      for (int k = 0; k < 10; k++) box(493 + 12 * k, 225, 9, 11, total == 0 ? "#495463" : k < green ? "#4bd49a" : "#ef7889", 2);
+                      g.Restore(saved);
+                      canvas.Save(file, ImageFormat.Png);
+                  }
+              }
+          }
+          '@
+          $file = Join-Path $env:RUNNER_TEMP 'branch-map.png'
+          [DiscordBranchMap]::Render($file, $status, $eventData.sender.login, $pr.head.ref, $pr.base.ref,
+              $pr.commits, $pr.changed_files, $pr.additions, $pr.deletions)
+          @{status=$status; commits=$pr.commits; changed_files=$pr.changed_files;
+            additions=$pr.additions; deletions=$pr.deletions} | ConvertTo-Json -Compress |
+              Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'branch-map.json') -Encoding utf8
+      - name: Send and verify the PR notification
+        shell: pwsh
         env:
           DISCORD_PR_WEBHOOK: ${{ secrets.DISCORD_PR_WEBHOOK }}
         run: |
-          node --input-type=module <<'NODE'
+          @'
           import { readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import { setTimeout as wait } from 'node:timers/promises';
+
+          function branchCard(pr, status, actor, png) {
+            const link = 'https://github.com/RocketSwapDev/RocketSwap/pull/' + pr.number;
+            if (pr.html_url !== link || !Number.isSafeInteger(pr.number)) throw Error('Unexpected PR URL.');
+            const title = pr.title.replace(/\s+/g, ' ').trim().replace(/[\\\[\]*_`~|<>]/g, '\\$&');
+            const filename = 'pr-' + pr.number + '-' + status.toLowerCase() + '.png';
+            const description = (status + ' by ' + actor + ' • ' + pr.head.ref + ' → ' + pr.base.ref +
+              ' • ' + pr.commits + (pr.commits === 1 ? ' commit, ' : ' commits, ') +
+              pr.changed_files + (pr.changed_files === 1 ? ' file, +' : ' files, +') + pr.additions + ' −' + pr.deletions).slice(0, 1000);
+            const content = '### [#' + pr.number + '  ' + title + '](<' + link + '>)';
+            const payload = { username: 'RocketSwap', content, embeds: [], allowed_mentions: { parse: [] },
+              attachments: [{ id: 0, filename, description }] };
+            const form = new FormData();
+            form.append('payload_json', JSON.stringify(payload));
+            form.append('files[0]', new Blob([png], { type: 'image/png' }), filename);
+            return { form, content, filename };
+          }
 
           const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-          const { action, pull_request: pr } = event;
-          const webhook = (process.env.DISCORD_PR_WEBHOOK || '').trim().replace(/(?:\/github)?\/?$/, '');
-          if (!/^https:\/\/discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.test(webhook)) {
-            throw new Error('Check the DISCORD_PR_WEBHOOK secret.');
+          const { action, pull_request: pr, sender } = event;
+          const hook = (process.env.DISCORD_PR_WEBHOOK || '').trim().replace(/(?:\/github)?\/?$/, '');
+          if (!/^https:\/\/discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.test(hook)) {
+            throw new Error('Check DISCORD_PR_WEBHOOK.');
           }
 
-          function prCard({ action, pull_request: pr, sender }) {
-            const repo = 'RocketSwapDev/RocketSwap';
-            const status = action === 'closed' && pr.merged === true ? 'merged' : action;
-            const colors = { opened: 0x2ea44f, reopened: 0x2ea44f, merged: 0x8957e5, closed: 0xda3633 };
-            const date = { opened: pr.created_at, reopened: pr.updated_at,
-              merged: pr.merged_at, closed: pr.closed_at }[status];
-            const title = 'Pull request ' + status + ': #' + pr.number + ' ' + pr.title.trim();
-            const logo = 'https://raw.githubusercontent.com/RocketSwapDev/RocketSwap/518b27306be59b25885e923c800c279215680d74/assets/images/logo.png';
-            return {
-              username: 'RocketSwap',
-              allowed_mentions: { parse: [] },
-              embeds: [{
-                color: colors[status],
-                author: { name: sender.login, url: sender.html_url, icon_url: sender.avatar_url },
-                title: title.length <= 256 ? title : title.slice(0, 255).replace(/[\uD800-\uDBFF]$/, '') + '…',
-                url: pr.html_url,
-                thumbnail: { url: logo },
-                fields: [
-                  { name: 'Repository', value: '[' + repo + '](https://github.com/' + repo + ')', inline: true },
-                  { name: 'Status', value: status, inline: true }
-                ],
-                footer: { text: 'GitHub • ' + repo },
-                timestamp: date || pr.updated_at
-              }]
-            };
+          const isCard = ['opened', 'reopened', 'closed'].includes(action);
+          let card;
+          if (isCard) {
+            const read = file => readFileSync(join(process.env.RUNNER_TEMP, file));
+            const { status, ...metrics } = JSON.parse(read('branch-map.json'));
+            card = branchCard({ ...pr, ...metrics }, status, sender.login, read('branch-map.png'));
           }
 
-          // Preserve the existing routing for other GitHub activity.
-          const card = ['opened', 'reopened', 'closed'].includes(action);
-          const payload = card ? prCard(event) : event;
-          const headers = { 'Content-Type': 'application/json' };
-          if (!card) headers['X-GitHub-Event'] = 'pull_request';
-          const response = await fetch(webhook + (card ? '?wait=true' : '/github'), {
-            method: 'POST', headers, body: JSON.stringify(payload),
-            redirect: 'error', signal: AbortSignal.timeout(20000)
-          }).catch(() => { throw new Error('Discord request failed. Check delivery before retrying.'); });
-          if (!response.ok) throw new Error('Discord returned HTTP ' + response.status);
-          if (card) {
-            const receipt = await response.json();
-            if (receipt.channel_id !== '1578609358369980569' || receipt.embeds[0]?.url !== pr.html_url) {
-              throw new Error('Unexpected Discord PR receipt.');
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const response = await fetch(hook + (isCard ? '?wait=true' : '/github'), {
+              method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25000),
+              headers: isCard ? {} : { 'Content-Type': 'application/json', 'X-GitHub-Event': 'pull_request' },
+              body: isCard ? card.form : JSON.stringify(event)
+            }).catch(() => { throw new Error('Check Discord delivery before retrying.'); });
+            if (response.status === 429 && attempt < 2) {
+              const seconds = Number((await response.json()).retry_after);
+              if (!(seconds > 0 && seconds <= 30)) throw new Error('Discord rate limit exceeded.');
+              await wait(Math.ceil(seconds * 1000) + 250);
+              continue;
             }
+            if (!response.ok) throw new Error('Discord returned HTTP ' + response.status);
+            if (isCard) {
+              const msg = await response.json();
+              if (msg.channel_id !== '1578609358369980569' || msg.content !== card.content ||
+                  msg.attachments[0]?.filename !== card.filename || msg.attachments[0].width !== 1112) {
+                throw new Error('Unexpected Discord Branch Map receipt.');
+              }
+              console.log('Verified Branch Map for PR #' + pr.number);
+            }
+            break;
           }
-          console.log('Delivered PR #' + pr.number + ' (' + (card ? payload.embeds[0].fields[1].value : action) + ')');
-          NODE
+          '@ | node --input-type=module
+          if ($LASTEXITCODE -ne 0) { throw 'Discord notification failed.' }
