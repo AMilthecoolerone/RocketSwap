@@ -5,7 +5,9 @@ on:
   # Verify the webhook and render examples without posting a message.
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  issues: read
+  pull-requests: read
 
 jobs:
   notify:
@@ -15,6 +17,7 @@ jobs:
     steps:
       - name: Route issue activity to Discord
         env:
+          GH_TOKEN: ${{ github.token }}
           DISCORD_ISSUES_WEBHOOK: ${{ secrets.DISCORD_ISSUES_WEBHOOK }}
         run: |
           node --input-type=module <<'NODE'
@@ -28,21 +31,64 @@ jobs:
             throw new Error('Check DISCORD_ISSUES_WEBHOOK.');
           }
 
-          function style(action, reason) {
-            if (action === 'opened') return ['🔵  Opened', 0x388bfd];
-            if (action === 'reopened') return ['🟠  Reopened', 0xf59e0b];
-            // Only GitHub's closure reason determines the outcome. Labels are independent.
-            switch (reason) {
-              case 'completed':   return ['✅  Completed', 0x22c58b];
-              case 'not_planned': return ['⚪  Not planned', 0x94a3b8];
-              case 'duplicate':   return ['🟣  Duplicate', 0xa78bfa];
-              default:            return ['⚪  Closed', 0x94a3b8];
+          // A reference in the discussion does not mean a PR closed the issue.
+          async function closingPR(issue, verify = false) {
+            const query = `query($number: Int!) {
+              repository(owner: "RocketSwapDev", name: "RocketSwap") {
+                issue(number: $number) {
+                  timelineItems(last: 5, itemTypes: [CLOSED_EVENT]) {
+                    nodes { ... on ClosedEvent {
+                      createdAt stateReason
+                      closer { ... on PullRequest { number url merged } }
+                    } }
+                  }
+                }
+              }
+            }`;
+            for (let attempt = 0; attempt < 3; attempt++) {
+              if (attempt) await wait(1500 * attempt);
+              try {
+                const response = await fetch('https://api.github.com/graphql', {
+                  method: 'POST', redirect: 'error', signal: AbortSignal.timeout(7000),
+                  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.GH_TOKEN },
+                  body: JSON.stringify({ query, variables: { number: issue.number } })
+                });
+                if (!response.ok) continue;
+                const { data, errors } = await response.json();
+                if (errors?.length) continue;
+                const nodes = data.repository.issue.timelineItems.nodes;
+                // Event and webhook timestamps can differ slightly. Ignore earlier close/reopen cycles.
+                const delta = node => Math.abs(Date.parse(node.createdAt) - Date.parse(issue.closed_at));
+                const nearby = nodes.filter(node => delta(node) <= 3000);
+                const match = nearby.find(node => delta(node) === 0) || (nearby.length === 1 && nearby[0]);
+                if (!match) continue;
+                const pr = match.closer;
+                if (match.stateReason !== 'COMPLETED' || !pr?.merged) return null;
+                if (pr.url !== 'https://github.com/RocketSwapDev/RocketSwap/pull/' + pr.number) return null;
+                return pr;
+              } catch {
+                // Retry a transient lookup failure without logging credentials or response bodies.
+              }
             }
+            if (verify) throw new Error('Could not verify the closure timeline.');
+            console.log('::warning::Closure lookup unavailable. Omitting the PR link.');
+            return null;
           }
 
-          function issueCard({ action, issue, sender }) {
-            const [status, color] = style(action, issue.state_reason);
-            const verb = { opened: 'Opened', reopened: 'Reopened', closed: 'Closed' }[action];
+          function style(action, reason, pr) {
+            if (action === 'opened') return ['🔵  Opened', 0x388bfd];
+            if (action === 'reopened') return ['🟠  Reopened', 0xf59e0b];
+            // Only a merged PR from this close event can supply a completion link.
+            if (reason === 'completed' && pr) return ['🟣  Completed in #' + pr.number, 0x8957e5];
+            return ['⚪  Closed', 0x94a3b8];
+          }
+
+          function issueCard({ action, issue, sender }, pr = null) {
+            const [status, color] = style(action, issue.state_reason, pr);
+            const complete = action === 'closed' && issue.state_reason === 'completed' && !!pr;
+            const verb = complete ? 'Completed' : { opened: 'Opened', reopened: 'Reopened', closed: 'Closed' }[action];
+            const detail = action === 'closed' && !complete
+              ? { not_planned: '   ·   Not planned', duplicate: '   ·   Duplicate' }[issue.state_reason] : '';
             const date = action === 'closed' ? issue.closed_at :
               action === 'opened' ? issue.created_at : issue.updated_at;
             const header = [status, 'Issue #' + issue.number];
@@ -62,9 +108,9 @@ jobs:
             return {
               allowed_mentions: { parse: [] },
               embeds: [{
-                color, author: { name: header.join('   ·   ') },
+                color, author: { name: header.join('   ·   '), url: complete ? pr?.url : undefined },
                 title, url: issue.html_url,
-                footer: { text: verb + ' by ' + sender.login, icon_url: sender.avatar_url },
+                footer: { text: verb + ' by ' + sender.login + (detail || ''), icon_url: sender.avatar_url },
                 timestamp: date || issue.updated_at
               }]
             };
@@ -94,15 +140,25 @@ jobs:
             if (target.channel_id !== '1578609384152633406' || target.guild_id !== '1503609552778825728') {
               throw new Error('Unexpected Discord destination.');
             }
-            for (const [reason, expected] of [['completed', 'Completed'], ['not_planned', 'Not planned'],
-                ['duplicate', 'Duplicate'], [null, 'Closed']]) {
+            for (const reason of ['completed', 'not_planned', 'duplicate', null]) {
               const sample = issueCard({ action: 'closed', issue: { number: 1, title: 'Example',
                 state_reason: reason }, sender: { login: 'example' } });
-              assert.ok(sample.embeds[0].author.name.includes(expected));
+              assert.ok(sample.embeds[0].author.name.includes('Closed'));
+              assert.ok(sample.embeds[0].footer.text.startsWith('Closed by'));
             }
-            console.log('Verified the issues channel and all four closure outcomes. No message sent.');
+            const example = { number: 64, title: 'Example', state_reason: 'completed',
+              closed_at: '2026-12-20T02:40:36Z' };
+            const pr = await closingPR(example, true);
+            assert.equal(pr?.number, 92);
+            const card = issueCard({ action: 'closed', issue: example, sender: { login: 'example' } }, pr);
+            assert.equal(card.embeds[0].author.url, pr.url);
+            assert.ok(card.embeds[0].author.name.includes('Completed in #92'));
+            assert.equal(card.embeds[0].footer.text, 'Completed by example');
+            console.log('Verified issue #64, its closing PR #92, and unlinked closure states. No message sent.');
           } else if (['opened', 'reopened', 'closed'].includes(event.action)) {
-            const response = await discord('?wait=true', issueCard(event));
+            const pr = event.action === 'closed' && event.issue.state_reason === 'completed'
+              ? await closingPR(event.issue) : null;
+            const response = await discord('?wait=true', issueCard(event, pr));
             const receipt = await response.json();
             if (receipt.channel_id !== '1578609384152633406' || receipt.embeds[0]?.url !== event.issue.html_url) {
               throw new Error('Check the delivered issue card.');
