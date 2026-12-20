@@ -260,7 +260,10 @@ def is_intro_logo_cache_candidate(decoded_name: str) -> bool:
     # EventScreen-Logo and Event-Screen_Logo). Normalizing punctuation keeps
     # discovery compatible without matching unrelated PNG cache entries.
     normalized = re.sub(r"[^a-z0-9]+", "", resource_path)
-    return "logoimages" in normalized or ("event" in normalized and "logo" in normalized)
+    # The cache keeps only the end of each URL, so a season logo such as
+    # .../LogoImages/S25/S25_MainMenuLogo_x.png can arrive without "LogoImages".
+    return ("logoimages" in normalized or "mainmenulogo" in normalized or
+            ("event" in normalized and "logo" in normalized))
 
 
 def find_embedded_png(data: bytes) -> tuple[int, int] | None:
