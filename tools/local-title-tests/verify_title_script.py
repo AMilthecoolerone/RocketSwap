@@ -14,11 +14,22 @@ for index, (old_export, new_export) in enumerate(zip(original.exports, patched.e
     path = patched.resolve_object_path(index + 1)
     if original.object_data(old_export) != patched.object_data(new_export):
         changed.append(path)
-    if path in ('GFxData_PRI_TA.SetPlayerTitle', 'Car_TA.UpdateTeamLoadout'):
+    if path in ('GFxData_PRI_TA.SetPlayerTitle', 'Car_TA.UpdateTeamLoadout', 'PRI_TA.ValidateReplicatedLoadout'):
         assert replace(new_export, serial_size=old_export.serial_size, serial_offset=old_export.serial_offset) == old_export
     else:
         assert old_export == new_export, path
-assert set(changed) == {'GFxData_PRI_TA.SetPlayerTitle', 'Car_TA.UpdateTeamLoadout'}, changed
+assert set(changed) == {'GFxData_PRI_TA.SetPlayerTitle', 'Car_TA.UpdateTeamLoadout', 'PRI_TA.ValidateReplicatedLoadout'}, changed
+# Owned-item restore: only the server/local ID comparison changes, from
+# NotEqual_IntInt (0x9b) to Or_IntInt (0x9e); sizes, branches and skips stay.
+restore = next(i for i in range(len(patched.exports)) if patched.resolve_object_path(i+1) == 'PRI_TA.ValidateReplicatedLoadout')
+old_restore = original.object_data(original.exports[restore])
+new_restore = patched.object_data(patched.exports[restore])
+assert len(old_restore) == len(new_restore) == 775
+diff = [i for i in range(len(old_restore)) if old_restore[i] != new_restore[i]]
+assert diff == [48 + 371] and old_restore[48 + 371] == 0x9b and new_restore[48 + 371] == 0x9e, diff
+# The byte is the first operand of the restore guard's second AndAnd term.
+assert new_restore[48 + 354:48 + 371].hex() == '073f04828282ce2be2e100002a16186800'
+assert patched.exports[restore].serial_offset >= max(e.serial_offset + e.serial_size for e in original.exports)
 idx = next(i for i in range(len(patched.exports)) if patched.resolve_object_path(i+1) == 'GFxData_PRI_TA.SetPlayerTitle')
 old, raw = original.object_data(original.exports[idx]), patched.object_data(patched.exports[idx])
 memory_size, disk_size = struct.unpack_from('<ii', raw, 40)
@@ -122,5 +133,6 @@ for local in [False,True]:
 for selected in ['FirstRocketeer', 'Moderator', 'None'] * 4:
     for incoming in ['', 'None', 'ServerFallback']:
         execute(True, selected, incoming)
-print('PASS: only scoreboard setter and local paint restoration changed; native PRI functions, other exports, tables and rendering/privacy/style logic preserved.')
+print('PASS: owned-item restore changes only its server/local ID comparison (NotEqual_IntInt -> Or_IntInt).')
+print('PASS: only scoreboard setter, local paint restoration and owned-item restore changed; native PRI functions, other exports, tables and rendering/privacy/style logic preserved.')
 print('PASS: loaded branch/context offsets; local/opponent, missing-shell/profile/loadout, cleared/changed titles and repeated empty-server refreshes.')
