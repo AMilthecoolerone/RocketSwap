@@ -387,7 +387,7 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                         [titles,swaps,gameService,assets,gameRoot] {
                             titles->StopPreparedProxy();
                             if(!swaps->RestoreSessionFiles())
-                                LogError("Launch","Some changes could not be restored. Use Restore before trying again. [RS-L04]");
+                                LogErrorDetailed("Launch","Some changes could not be restored. Use Restore before trying again. [RS-L04]",swaps->LastError());
                             const auto aerialTrainer = backend::RestoreAerialTrainer(assets);
                             if (!aerialTrainer.first) LogError("Aerial Trainer", aerialTrainer.second);
                             const auto customCars = backend::RestoreCustomCars(assets);
