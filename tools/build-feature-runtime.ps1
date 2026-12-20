@@ -95,4 +95,10 @@ try {
     $menuDestination = Join-Path $AssetsRoot 'tools/menu-customization/runtime'
     New-Item -ItemType Directory -Path $menuDestination -Force | Out-Null
     Copy-Item 'build/feature-runtime/menu-customization/rocketswap_menu_customization/*' $menuDestination -Recurse -Force
+    python -m PyInstaller --noconfirm --clean --onedir --name intro_logo_patcher --distpath build/feature-runtime/intro-logo --workpath build/feature-runtime/intro-logo-work --specpath build/feature-runtime/intro-logo-work --paths tools/custom-texture-runtime/Backend --exclude-module tkinter --exclude-module numpy tools/custom-texture-runtime/Backend/intro_logo_patcher.py
+    if ($LASTEXITCODE -ne 0) { throw 'Intro logo patcher runtime build failed.' }
+    $introDestination = Join-Path $AssetsRoot 'tools/intro-logo'
+    if (Test-Path -LiteralPath $introDestination) { Remove-Item -LiteralPath $introDestination -Recurse -Force }
+    New-Item -ItemType Directory -Path $introDestination -Force | Out-Null
+    Copy-Item 'build/feature-runtime/intro-logo/intro_logo_patcher/*' $introDestination -Recurse -Force
 } finally { Pop-Location }
