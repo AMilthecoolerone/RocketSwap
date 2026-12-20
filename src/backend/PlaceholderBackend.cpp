@@ -3281,11 +3281,47 @@ std::wstring SteamInstallPath() {
     return path;
 }
 
+std::wstring ExtractExeFromCommand(const std::wstring& command) {
+    size_t i = 0;
+    while (i < command.size() && (command[i] == L' ' || command[i] == L'\t')) ++i;
+    if (i >= command.size()) return {};
+    if (command[i] == L'"') {
+        const size_t end = command.find(L'"', i + 1);
+        return end == std::wstring::npos ? std::wstring{} : command.substr(i + 1, end - i - 1);
+    }
+    const size_t end = command.find_first_of(L" \t", i);
+    return end == std::wstring::npos ? command.substr(i) : command.substr(i, end - i);
+}
+
 std::wstring HeroicInstallPath() {
-    wchar_t localAppData[MAX_PATH]{};
-    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) == 0) return {};
-    const std::filesystem::path candidate = std::filesystem::path(localAppData) / L"Programs" / L"heroic" / L"Heroic.exe";
-    return std::filesystem::exists(candidate) ? candidate.wstring() : std::wstring{};
+    auto existsFile = [](const std::filesystem::path& p) -> bool {
+        std::error_code ec;
+        return !p.empty() && std::filesystem::is_regular_file(p, ec);
+    };
+    wchar_t buf[MAX_PATH]{};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH) > 0) {
+        const std::filesystem::path p = std::filesystem::path(buf) / L"Programs" / L"heroic" / L"Heroic.exe";
+        if (existsFile(p)) return p.wstring();
+    }
+    for (const wchar_t* envVar : {L"ProgramFiles", L"ProgramFiles(x86)"}) {
+        if (GetEnvironmentVariableW(envVar, buf, MAX_PATH) > 0) {
+            const std::filesystem::path p = std::filesystem::path(buf) / L"Heroic" / L"Heroic.exe";
+            if (existsFile(p)) return p.wstring();
+        }
+    }
+    // Fall back to the registered heroic:// URL protocol handler (covers custom install folders).
+    const std::pair<HKEY, const wchar_t*> protocolKeys[] = {
+        {HKEY_CURRENT_USER, L"Software\\Classes\\heroic\\shell\\open\\command"},
+        {HKEY_LOCAL_MACHINE, L"Software\\Classes\\heroic\\shell\\open\\command"},
+        {HKEY_CLASSES_ROOT, L"heroic\\shell\\open\\command"},
+    };
+    for (const auto& [rootKey, subKey] : protocolKeys) {
+        const std::wstring cmd = ReadRegistryString(rootKey, subKey, L"");
+        if (cmd.empty()) continue;
+        const std::wstring exe = ExtractExeFromCommand(cmd);
+        if (existsFile(exe)) return exe;
+    }
+    return {};
 }
 
 std::filesystem::path IntroLogoRoot() {
