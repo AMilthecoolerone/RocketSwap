@@ -1,0 +1,72 @@
+name: Discord pull requests
+
+on:
+  pull_request_target:
+    types:
+      - opened
+      - reopened
+      - closed
+      - edited
+      - synchronize
+      - assigned
+      - unassigned
+      - labeled
+      - unlabeled
+      - converted_to_draft
+      - ready_for_review
+      - review_requested
+      - review_request_removed
+      - locked
+      - unlocked
+      - enqueued
+      - dequeued
+      - milestoned
+      - demilestoned
+      - auto_merge_enabled
+      - auto_merge_disabled
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.repository == 'RocketSwapDev/RocketSwap'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # Run only this trusted inline script. Never check out or execute PR code.
+      - name: Send the PR event to Discord
+        env:
+          DISCORD_PR_WEBHOOK: ${{ secrets.DISCORD_PR_WEBHOOK }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+
+          const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const { action, pull_request: pr, sender } = event;
+          const webhook = (process.env.DISCORD_PR_WEBHOOK || '').trim().replace(/(?:\/github)?\/?$/, '');
+          if (!/^https:\/\/discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.test(webhook)) {
+            throw new Error('Check the DISCORD_PR_WEBHOOK secret.');
+          }
+
+          // Keep Discord's native GitHub formatting except when a close was a merge.
+          const merged = action === 'closed' && pr.merged === true;
+          const payload = merged ? {
+            allowed_mentions: { parse: [] },
+            embeds: [{
+              color: 0x8957e5,
+              author: { name: sender.login, icon_url: sender.avatar_url, url: sender.html_url },
+              title: ('[' + process.env.GITHUB_REPOSITORY + '] Pull request merged: #' +
+                pr.number + ' ' + pr.title).slice(0, 256),
+              url: pr.html_url
+            }]
+          } : event;
+
+          const headers = { 'Content-Type': 'application/json' };
+          if (!merged) headers['X-GitHub-Event'] = 'pull_request';
+          const response = await fetch(webhook + (merged ? '?wait=true' : '/github'), {
+            method: 'POST', headers, body: JSON.stringify(payload),
+            redirect: 'error', signal: AbortSignal.timeout(20000)
+          }).catch(() => { throw new Error('Discord request failed. Check delivery before retrying.'); });
+          if (!response.ok) throw new Error('Discord returned HTTP ' + response.status);
+          console.log('Delivered PR #' + pr.number + ' (' + (merged ? 'merged' : action) + ')');
+          NODE
