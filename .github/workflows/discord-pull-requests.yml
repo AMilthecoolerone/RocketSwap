@@ -116,7 +116,7 @@ jobs:
                           }
                           s += end; w = g.MeasureString(s, f, new PointF(0, 0), fmt).Width;
                       }
-                      g.DrawString(s, f, b, new PointF(right ? x - w : x, y - h), fmt);
+                      g.DrawString(s, f, b, new PointF(right ? (float)Math.Round(x - w) : x, (float)Math.Round(y - h)), fmt);
                   }
               }
               static void icon(float x, float y, float s, string col)
@@ -155,51 +155,68 @@ jobs:
                   accent = reopened ? "#ff9638" : colors[st];
                   light = reopened ? "#ffc280" : shine[st];
                   string backdrop = reopened ? "#372416" : st == 0 ? "#241b37" : st == 1 ? "#102922" : "#2a1924";
-                  using (var canvas = new Bitmap(1112, 340, PixelFormat.Format32bppArgb))
+                  // Render at Discord's chat width so type lands on whole pixels.
+                  using (var canvas = new Bitmap(550, 188, PixelFormat.Format32bppArgb))
                   using (g = Graphics.FromImage(canvas))
                   {
                       using (var test = new Font("Cascadia Mono", 12))
                           if (test.Name == "Cascadia Mono") mono = test.Name;
-                      g.Clear(Color.Transparent); g.SmoothingMode = SmoothingMode.AntiAlias;
+                      g.Clear(Color.Transparent);
+                      g.SmoothingMode = SmoothingMode.AntiAlias;
                       g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                      // Draw the 554 by 168 panel at double resolution.
-                      g.ScaleTransform(2, 2); g.TranslateTransform(-79, -86);
-                      box(80, 87, 554, 168, "#0e1522", 10, "#30394a");
-                      var saved = g.Save(); g.SetClip(rr(80, 87, 554, 168, 10));
-                      using (var gradient = new LinearGradientBrush(new RectangleF(80, 87, 554, 120), c("#10202a"), c(backdrop), 0f)) g.FillRectangle(gradient, 80, 87, 554, 120);
-                      for (int x = 92; x < 634; x += 12) for (int y = 97; y < 207; y += 12) circle(x, y, 0.5f, "#364152");
+                      g.TextContrast = 2;
+                      box(0, 0, 549, 187, "#0e1522", 10, "#3f4e61");
+                      var saved = g.Save();
+                      using (var clip = rr(1, 1, 548, 186, 9)) g.SetClip(clip);
+                      using (var gradient = new LinearGradientBrush(new RectangleF(0, 0, 550, 131), c("#10202a"), c(backdrop), 0f))
+                          g.FillRectangle(gradient, 0, 0, 550, 131);
+                      for (int x = 11; x < 550; x += 14)
+                          for (int y = 10; y < 130; y += 14) circle(x, y, 0.55f, "#2d4053");
+
                       string badge = reopened ? "#bb510b" : st == 0 ? "#7746cf" : st == 1 ? "#14794e" : "#b63045";
-                      box(98, 101, reopened ? 117 : 98, 26, badge, 13);
-                      icon(114, 114, 16, white);
-                      tx(status, 129, 119, 13.8f, white, ui, true);
-                      tx(actor, 614, 119, 14.5f, "#dee3ed", sem, false, true, 380);
-                      tx(head, 103, 149, 13.3f, "#72dfeb", mono, false, false, 502);
-                      tx(target, 612, 181, 13.5f, light, mono, false, true, 143);
+                      box(17, 13, reopened ? 129 : 108, 30, badge, 15);
+                      icon(34, 28, 18, white);
+                      tx(status, 51, 34, 16, white, ui, true);
+                      tx(actor, 530, 34, 16, "#f2f4ff", sem, false, true, 363);
+                      tx(head, 21, 68, 16, "#93f3ff", mono, false, false, 505);
+                      tx(target, 529, 103, 16, light, mono, false, true, 143);
+
                       using (var p = new GraphicsPath())
                       {
-                          p.AddLine(108, 162, 297, 162);
-                          if (st == 0) { p.AddBezier(297, 162, 348, 162, 335, 192, 389, 192); p.AddLine(389, 192, 609, 192); }
-                          else p.AddLine(297, 162, 450, 162);
-                          using (var glow = new Pen(Color.FromArgb(27, c("#57e8f4")), 8)) g.DrawPath(glow, p);
-                          using (var b = new LinearGradientBrush(new RectangleF(234, 150, 162, 55), c("#38d3eb"), c(accent), 0f)) { b.WrapMode = WrapMode.TileFlipX; using (var a = new Pen(b, 2.8f)) g.DrawPath(a, p); }
+                          p.AddLine(27, 81, 217, 81);
+                          if (st == 0) p.AddBezier(217, 81, 268, 81, 255, 115, 307, 115);
+                          else p.AddLine(217, 81, 363, 81);
+                          using (var b = new LinearGradientBrush(new RectangleF(0, 0, 301, 1), c("#45e1ee"), c(accent), 0f))
+                          {
+                              b.InterpolationColors = new ColorBlend {
+                                  Colors = new[] { c("#45e1ee"), c("#45e1ee"), c(accent) },
+                                  Positions = new[] { 0f, 0.60f, 1f }
+                              };
+                              b.WrapMode = WrapMode.TileFlipX;
+                              using (var pen = new Pen(b, 3)) g.DrawPath(pen, p);
+                          }
                       }
-                      line(108, 192, 609, 192, st == 0 ? "#685992" : "#596578", 2);
-                      line(108, 162, 285, 162, "#45e1ee", 2.6f);
-                      if (st == 0) line(383, 192, 609, 192, accent, 2.8f);
-                      ring(108, 162, "#48e3ed"); ring(223, 162, "#48e3ed"); ring(108, 192, "#8495ac", 4.3f); ring(609, 192, light);
-                      float xx = st == 0 ? 386 : 450, yy = st == 0 ? 192 : 162;
-                      circle(xx, yy, 12, "#101524"); circle(xx, yy, 9, accent);
-                      if (st == 0) { line(xx - 4, yy, xx - 1, yy + 3, white, 1.9f); line(xx - 1, yy + 3, xx + 4, yy - 3, white, 1.9f); } else icon(xx, yy, 13, white);
-                      line(80, 207, 634, 207, "#344052");
-                      tx(Count(commits, "commit"), 101, 236, 14.5f, text, sem, false, false, 98);
-                      line(205, 223, 205, 239, "#364155");
-                      tx(Count(files, "file"), 222, 236, 14.5f, text, sem, false, false, 91);
-                      tx("+" + Short(added), 396, 236, 15, "#57dfa6", mono, true, true, 70);
-                      tx("−" + Short(removed), 473, 236, 15, "#ff8598", mono, true, true, 70);
+                      line(27, 115, 523, 115, st == 0 ? "#7e70a5" : "#677b94", 2);
+                      if (st == 0) line(307, 115, 523, 115, accent, 3);
+                      ring(27, 81, "#48e3ed"); ring(142, 81, "#48e3ed");
+                      ring(27, 115, "#9aafc6"); ring(523, 115, light);
+                      float xx = st == 0 ? 307 : 363, yy = st == 0 ? 115 : 81;
+                      circle(xx, yy, 13, "#101524"); circle(xx, yy, 10, accent);
+                      if (st == 0) {
+                          line(xx - 4, yy, xx - 1, yy + 3, white, 2);
+                          line(xx - 1, yy + 3, xx + 4, yy - 3, white, 2);
+                      } else icon(xx, yy, 15, white);
+
+                      line(0, 131, 549, 131, "#405169");
+                      tx(Count(commits, "commit"), 20, 165, 16, text, sem, false, false, 115);
+                      line(140, 151, 140, 168, "#435068");
+                      tx(Count(files, "file"), 157, 165, 16, text, sem, false, false, 90);
+                      tx("+" + Short(added), 318, 165, 17, "#6df3b7", mono, true, true, 71);
+                      tx("−" + Short(removed), 397, 165, 17, "#ff99ab", mono, true, true, 73);
                       double total = (double)added + removed;
-                      int green = total == 0 ? 0 : (int)Math.Round(10 * added / total);
+                      int green = total == 0 ? 0 : (int)Math.Round(10.0 * added / total);
                       if (added > 0 && removed > 0) green = Math.Min(9, Math.Max(1, green));
-                      for (int k = 0; k < 10; k++) box(493 + 12 * k, 225, 9, 11, total == 0 ? "#495463" : k < green ? "#4bd49a" : "#ef7889", 2);
+                      for (int k = 0; k < 10; k++) box(413 + 12 * k, 153, 9, 12, total == 0 ? "#495463" : k < green ? "#4bd49a" : "#ef7889", 2);
                       g.Restore(saved);
                       canvas.Save(file, ImageFormat.Png);
                   }
@@ -270,7 +287,7 @@ jobs:
             if (isCard) {
               const msg = await response.json();
               if (msg.channel_id !== '1578609358369980569' || msg.content !== card.content ||
-                  msg.attachments[0]?.filename !== card.filename || msg.attachments[0].width !== 1112) {
+                  msg.attachments[0]?.filename !== card.filename || msg.attachments[0].width !== 550 || msg.attachments[0].height !== 188) {
                 throw new Error('Unexpected Discord Branch Map receipt.');
               }
               console.log('Verified Branch Map for PR #' + pr.number);
