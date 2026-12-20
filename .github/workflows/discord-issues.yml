@@ -1,0 +1,115 @@
+name: Discord issue notifications
+
+on:
+  issues:
+  # Verify the webhook and render examples without posting a message.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.repository == 'RocketSwapDev/RocketSwap'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Route issue activity to Discord
+        env:
+          DISCORD_ISSUES_WEBHOOK: ${{ secrets.DISCORD_ISSUES_WEBHOOK }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { setTimeout as wait } from 'node:timers/promises';
+          import assert from 'node:assert/strict';
+
+          const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const hook = (process.env.DISCORD_ISSUES_WEBHOOK || '').trim().replace(/(?:\/github)?\/?$/, '');
+          if (!/^https:\/\/discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.test(hook)) {
+            throw new Error('Check DISCORD_ISSUES_WEBHOOK.');
+          }
+
+          function style(action, reason) {
+            if (action === 'opened') return ['🔵  Opened', 0x388bfd];
+            if (action === 'reopened') return ['🟠  Reopened', 0xf59e0b];
+            // Only GitHub's closure reason determines the outcome. Labels are independent.
+            switch (reason) {
+              case 'completed':   return ['✅  Completed', 0x22c58b];
+              case 'not_planned': return ['⚪  Not planned', 0x94a3b8];
+              case 'duplicate':   return ['🟣  Duplicate', 0xa78bfa];
+              default:            return ['⚪  Closed', 0x94a3b8];
+            }
+          }
+
+          function issueCard({ action, issue, sender }) {
+            const [status, color] = style(action, issue.state_reason);
+            const verb = { opened: 'Opened', reopened: 'Reopened', closed: 'Closed' }[action];
+            const date = action === 'closed' ? issue.closed_at :
+              action === 'opened' ? issue.created_at : issue.updated_at;
+            const header = [status, 'Issue #' + issue.number];
+            const original = issue.title.replace(/\s+/g, ' ').trim();
+            let title = original.replace(/^\[Error\]\s*/i, '');
+            // Put a diagnostic code in the header once, even if the reporter repeats it.
+            const code = title.match(/^\[(RS-[A-Z]\d{2})\]\s*/);
+            if (code) {
+              header.push(code[1]);
+              title = title.slice(code[0].length);
+              const suffix = '[' + code[1] + ']';
+              if (title.endsWith(suffix)) title = title.slice(0, -suffix.length).trimEnd();
+              title = title.replace(/ Retry it; if the issue continues, report this error code\.$/, '');
+            }
+            title = title.trim() || original || 'View issue';
+            if (title.length > 256) title = title.slice(0, 253).replace(/[\uD800-\uDBFF]$/, '') + '…';
+            return {
+              allowed_mentions: { parse: [] },
+              embeds: [{
+                color, author: { name: header.join('   ·   ') },
+                title, url: issue.html_url,
+                footer: { text: verb + ' by ' + sender.login, icon_url: sender.avatar_url },
+                timestamp: date || issue.updated_at
+              }]
+            };
+          }
+
+          async function discord(path, payload, headers = {}) {
+            for (let attempt = 0; attempt < 3; attempt++) {
+              const response = await fetch(hook + path, {
+                method: payload ? 'POST' : 'GET',
+                headers: { 'Content-Type': 'application/json', ...headers },
+                body: payload ? JSON.stringify(payload) : undefined,
+                redirect: 'error', signal: AbortSignal.timeout(15000)
+              }).catch(() => { throw new Error('Discord request failed. Check delivery before retrying.'); });
+              if (response.status === 429 && attempt < 2) {
+                const seconds = Number((await response.json()).retry_after);
+                if (!(seconds > 0 && seconds <= 20)) throw new Error('Discord rate limit exceeded.');
+                await wait(Math.ceil(seconds * 1000) + 250);
+                continue;
+              }
+              if (!response.ok) throw new Error('Discord returned HTTP ' + response.status);
+              return response;
+            }
+          }
+
+          if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+            const target = await (await discord('')).json();
+            if (target.channel_id !== '1578609384152633406' || target.guild_id !== '1503609552778825728') {
+              throw new Error('Unexpected Discord destination.');
+            }
+            for (const [reason, expected] of [['completed', 'Completed'], ['not_planned', 'Not planned'],
+                ['duplicate', 'Duplicate'], [null, 'Closed']]) {
+              const sample = issueCard({ action: 'closed', issue: { number: 1, title: 'Example',
+                state_reason: reason }, sender: { login: 'example' } });
+              assert.ok(sample.embeds[0].author.name.includes(expected));
+            }
+            console.log('Verified the issues channel and all four closure outcomes. No message sent.');
+          } else if (['opened', 'reopened', 'closed'].includes(event.action)) {
+            const response = await discord('?wait=true', issueCard(event));
+            const receipt = await response.json();
+            if (receipt.channel_id !== '1578609384152633406' || receipt.embeds[0]?.url !== event.issue.html_url) {
+              throw new Error('Check the delivered issue card.');
+            }
+            console.log('Delivered issue #' + event.issue.number + ' (' + event.action + ')');
+          } else {
+            // Preserve Discord's existing handling of other issue events.
+            await discord('/github', event, { 'X-GitHub-Event': 'issues' });
+          }
+          NODE
