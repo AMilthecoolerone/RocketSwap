@@ -154,6 +154,52 @@ class NoDecalMaterialTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'verified private texture binding'):
             slot.clone_mic(runtime, pkg, None, {77: 99})
 
+    def test_restore_retires_stale_record_when_body_is_verified_stock_update(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cooked = root / 'cooked'
+            backup = root / 'backup'
+            cooked.mkdir()
+            backup.mkdir()
+            orig_bytes = b'old stock startup'
+            orig_hash = runtime.sha256_bytes(orig_bytes)
+            (backup / 'no-decal-body-original.upk').write_bytes(orig_bytes)
+            (cooked / 'Startup.upk').write_bytes(b'new dec17 stock startup')
+            dec17_startup = 'f81d9a1204de27ee0cea8316f2fd362db985a287b7afca6e3545b7a4af46c8cf'
+            rec_path = backup / slot.RECORD
+            rec_path.write_text(json.dumps({
+                'body': 'Startup.upk',
+                'originalHash': orig_hash,
+                'patchedHash': 'a' * 64,
+                'generated': [],
+            }), encoding='utf-8')
+
+            class FakeRuntime:
+                def common_paths(self, _cfg):
+                    return cooked, backup, None, None
+                def sha256_bytes(self, data):
+                    return dec17_startup if data == b'new dec17 stock startup' else runtime.sha256_bytes(data)
+                def result(self, ok, msg):
+                    return {'ok': ok, 'message': msg}
+
+            res = slot.restore(FakeRuntime(), {})
+            self.assertTrue(res['ok'])
+            self.assertFalse(rec_path.exists())
+            self.assertEqual((cooked / 'Startup.upk').read_bytes(), b'new dec17 stock startup')
+            self.assertTrue((backup / 'no-decal-body-original.upk').exists())
+
+            # Unknown modified body bytes must still raise and retain the record.
+            (cooked / 'Startup.upk').write_bytes(b'unknown modified startup')
+            rec_path.write_text(json.dumps({
+                'body': 'Startup.upk',
+                'originalHash': orig_hash,
+                'patchedHash': 'a' * 64,
+                'generated': [],
+            }), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'body package changed'):
+                slot.restore(FakeRuntime(), {})
+            self.assertTrue(rec_path.exists())
+
 
 if __name__ == '__main__':
     unittest.main()
