@@ -25,7 +25,10 @@ inline std::optional<MenuTickerRevision> FindMenuTickerRevision(std::string_view
     constexpr MenuTickerRevision update61{
         "5918e62740d77e9c00907aa8c33c4e545c73c4926a9aec5db50621f93539f40c",
         "f9e5bfb2b9f2f10f26ec60782fb8e55fbe3ebec466a70854b2dabe55efe19a85", L"GFxShell_SF.update61.upk"};
-    for (const auto& revision : {legacy, current, updated, update60, update61})
+    constexpr MenuTickerRevision update62{
+        "9fbc7dc31074649fe647c2d840b2bdb3b9c0cb1cbde9a8eba871b16f01aea93f",
+        "181104e606c48f3b7188845459203da364dd98019e0e3a1edcd628206e2e5dc7", L"GFxShell_SF.update62.upk"};
+    for (const auto& revision : {legacy, current, updated, update60, update61, update62})
         if (hash == revision.original || hash == revision.patched) return revision;
     for (const auto previous : {
         "7de7c515033d57f65cfe2775d69080079c8e281dbce412957e97c6472c59f4e4",

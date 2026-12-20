@@ -21,6 +21,7 @@ SUPPORTED_STOCK = frozenset({
     STOCK,
     '936ffb471c126bcb678836d7a76136d0b6041a8eecd6376371b70d008f839382',
     '5918e62740d77e9c00907aa8c33c4e545c73c4926a9aec5db50621f93539f40c',
+    '9fbc7dc31074649fe647c2d840b2bdb3b9c0cb1cbde9a8eba871b16f01aea93f',
 })
 BRIDGE = '9cdb6ae3e740e0a7e7b9073c9deb7b029cb19e4c0b7f8b8c7d8e9feb50b0cfb5'
 MOVIES = {'CodeLibrary', 'EngagementIcon', 'UIShell'}
