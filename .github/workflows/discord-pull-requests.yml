@@ -42,31 +42,54 @@ jobs:
           import { readFileSync } from 'node:fs';
 
           const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-          const { action, pull_request: pr, sender } = event;
+          const { action, pull_request: pr } = event;
           const webhook = (process.env.DISCORD_PR_WEBHOOK || '').trim().replace(/(?:\/github)?\/?$/, '');
           if (!/^https:\/\/discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.test(webhook)) {
             throw new Error('Check the DISCORD_PR_WEBHOOK secret.');
           }
 
-          // Keep Discord's native GitHub formatting except when a close was a merge.
-          const merged = action === 'closed' && pr.merged === true;
-          const payload = merged ? {
-            allowed_mentions: { parse: [] },
-            embeds: [{
-              color: 0x8957e5,
-              author: { name: sender.login, icon_url: sender.avatar_url, url: sender.html_url },
-              title: ('[' + process.env.GITHUB_REPOSITORY + '] Pull request merged: #' +
-                pr.number + ' ' + pr.title).slice(0, 256),
-              url: pr.html_url
-            }]
-          } : event;
+          function prCard({ action, pull_request: pr, sender }) {
+            const repo = 'RocketSwapDev/RocketSwap';
+            const status = action === 'closed' && pr.merged === true ? 'merged' : action;
+            const colors = { opened: 0x2ea44f, reopened: 0x2ea44f, merged: 0x8957e5, closed: 0xda3633 };
+            const date = { opened: pr.created_at, reopened: pr.updated_at,
+              merged: pr.merged_at, closed: pr.closed_at }[status];
+            const title = 'Pull request ' + status + ': #' + pr.number + ' ' + pr.title.trim();
+            const logo = 'https://raw.githubusercontent.com/RocketSwapDev/RocketSwap/518b27306be59b25885e923c800c279215680d74/assets/images/logo.png';
+            return {
+              username: 'RocketSwap',
+              allowed_mentions: { parse: [] },
+              embeds: [{
+                color: colors[status],
+                author: { name: sender.login, url: sender.html_url, icon_url: sender.avatar_url },
+                title: title.length <= 256 ? title : title.slice(0, 255).replace(/[\uD800-\uDBFF]$/, '') + '…',
+                url: pr.html_url,
+                thumbnail: { url: logo },
+                fields: [
+                  { name: 'Repository', value: '[' + repo + '](https://github.com/' + repo + ')', inline: true },
+                  { name: 'Status', value: status, inline: true }
+                ],
+                footer: { text: 'GitHub • ' + repo },
+                timestamp: date || pr.updated_at
+              }]
+            };
+          }
 
+          // Preserve the existing routing for other GitHub activity.
+          const card = ['opened', 'reopened', 'closed'].includes(action);
+          const payload = card ? prCard(event) : event;
           const headers = { 'Content-Type': 'application/json' };
-          if (!merged) headers['X-GitHub-Event'] = 'pull_request';
-          const response = await fetch(webhook + (merged ? '?wait=true' : '/github'), {
+          if (!card) headers['X-GitHub-Event'] = 'pull_request';
+          const response = await fetch(webhook + (card ? '?wait=true' : '/github'), {
             method: 'POST', headers, body: JSON.stringify(payload),
             redirect: 'error', signal: AbortSignal.timeout(20000)
           }).catch(() => { throw new Error('Discord request failed. Check delivery before retrying.'); });
           if (!response.ok) throw new Error('Discord returned HTTP ' + response.status);
-          console.log('Delivered PR #' + pr.number + ' (' + (merged ? 'merged' : action) + ')');
+          if (card) {
+            const receipt = await response.json();
+            if (receipt.channel_id !== '1578609358369980569' || receipt.embeds[0]?.url !== pr.html_url) {
+              throw new Error('Unexpected Discord PR receipt.');
+            }
+          }
+          console.log('Delivered PR #' + pr.number + ' (' + (card ? payload.embeds[0].fields[1].value : action) + ')');
           NODE
