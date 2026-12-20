@@ -21,7 +21,7 @@ class SaveDiscoveryTests(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 fixture(path)
                 os.utime(path, (stamp, stamp))
-            with patch('ctypes.windll.shell32.SHGetFolderPathW', return_value=1), patch.object(Path, 'home', return_value=home), patch.dict(os.environ, {'LOCALAPPDATA':tmp}, clear=True):
+            with patch('ctypes.windll.shell32.SHGetFolderPathW', return_value=1), patch.object(Path, 'home', return_value=home), patch.dict(os.environ, {'LOCALAPPDATA':tmp}, clear=True), patch.object(save_profiles, 'steam_account', return_value=''):
                 with save_profiles.using(platform='steam'):
                     self.assertEqual(spawn_item.locate_latest_save(), steam)
                 with save_profiles.using(platform='epic'):
