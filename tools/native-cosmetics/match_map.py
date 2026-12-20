@@ -744,6 +744,26 @@ def _write_fast_source_key_alias(
         raise
 
 
+_STOCK_ARENAS_CACHE: dict[str, set[str]] | None = None
+
+
+def verified_stock_arenas(name: str) -> set[str]:
+    global _STOCK_ARENAS_CACHE
+    if _STOCK_ARENAS_CACHE is None:
+        loaded: dict[str, set[str]] = {}
+        try:
+            path = Path(__file__).with_name('MatchMapStockArenas.json')
+            raw = json.loads(path.read_text(encoding='utf-8-sig'))
+            if isinstance(raw, dict):
+                for pkg, hashes in raw.items():
+                    if isinstance(hashes, list):
+                        loaded[pkg.lower()] = {str(h).lower() for h in hashes if isinstance(h, str)}
+        except (OSError, ValueError):
+            pass
+        _STOCK_ARENAS_CACHE = loaded
+    return _STOCK_ARENAS_CACHE.get(name.lower(), set())
+
+
 def restore(state: Path, token: str | None = None, game: Path | None = None) -> list[str]:
     avatar.closed()
     journal = state / 'session.json'
@@ -770,6 +790,11 @@ def restore(state: Path, token: str | None = None, game: Path | None = None) -> 
         if current == record['original']:
             continue
         if current != record['applied']:
+            # A Rocket League update or launcher verification replaced this arena
+            # with a verified stock package. Leave the clean stock file untouched
+            # (and keep the old backup) instead of blocking launch with RS-E01.
+            if current in verified_stock_arenas(name):
+                continue
             raise avatar.RecoveryError(
                 'A match map changed outside RocketSwap while active: ' + name,
                 'recovery_check', name, current, session='NativeMatchMap',

@@ -1,0 +1,351 @@
+﻿{
+    "ARC_Darc_P.upk":  [
+                           "3f284c09c0c952a33209973206851982c93926dfb8ee7c3870586423db9250bb",
+                           "6ddde8943788fb20902b74ae9748effe4049289097a0d052cb95e0d3730b3348"
+                       ],
+    "ARC_P.upk":  [
+                      "3e0a55bf2d509afd899d825a397400481f6397d5dcedb0d1cf12360eaf8fb73a"
+                  ],
+    "ARC_Standard_P.upk":  [
+                               "01cd91ade80f0b90a62cf5b031efa88e27116b2be8c0a719407034abf903eb6d"
+                           ],
+    "BB_P.upk":  [
+                     "b06c7a8eb47017173cf23e94a623cc69c2edcee8b565799f5482159e008c084a"
+                 ],
+    "Beach_Night_GRS_P.upk":  [
+                                  "6edfa8482fdab0ec7d29ca29a34aed98216f43971db29e32ef9e146cd1266e85"
+                              ],
+    "Beach_Night_P.upk":  [
+                              "d43c58376323c4740945e55be37b478d224ed68be2b7e18d86ca85f3e4b833e5"
+                          ],
+    "Beach_P.upk":  [
+                        "7057110837d753c798626ce7707755f3c2583e37977702690171938a393c83c9"
+                    ],
+    "BG_Mall_Day_P.upk":  [
+                              "4444d93c3f7c63592247433ea5c92a7658901fe26d753b765013d0805cc5b440"
+                          ],
+    "BG_Stadium_10A_P.upk":  [
+                                 "4aaef59cab4aaf107e79921e1ebc3ad453ffd8c7e6058d4b347ee0ee79e1e381"
+                             ],
+    "BG_UF_Day_P.upk":  [
+                            "0848001887e4877d865ed31e9445ba32c52382172f6681f1537a815636de9b1f"
+                        ],
+    "BG_UF_Night_P.upk":  [
+                              "dacb864cc373cce4769c6ca937e8fa43142d9a260cefe9871be0ff715d5b9760"
+                          ],
+    "BG_Woods_Day_P.upk":  [
+                               "b86f7d5ceee62b19d43e2ac44ceced4db0958c68ed1910bdc09ae44b8dd678d7"
+                           ],
+    "BG_Woods_Night_P.upk":  [
+                                 "cbfe97bb3d767340453fc32b1ae098b60f2fd3713c2c7aeddcd7e4f067b49ba2"
+                             ],
+    "CHN_Stadium_Day_P.upk":  [
+                                  "5ba911733046ebec5ae06045fb0fb775c92f5c8dfd981b6d966bda632d82eb93"
+                              ],
+    "CHN_Stadium_P.upk":  [
+                              "b14402c14a0c3d96785236e02933b48456b4b7a10710d710b5bba07c73a970f8"
+                          ],
+    "CS_Day_P.upk":  [
+                         "633af329ef139b32bd896ab4e9f3c940b8b2f48e5b30e2b8df80c7ea4e527b59"
+                     ],
+    "CS_HW_P.upk":  [
+                        "297916362c44be55ccbc87184dd4dc6aa1b8e16a0aaffb3315b5b6f2c6c77753"
+                    ],
+    "CS_P.upk":  [
+                     "fcc1c3d97db0a45a98030cdd87d590c57324fd9331ed57e6a2eb617097c222e8"
+                 ],
+    "EuroStadium_Dusk_P.upk":  [
+                                   "dfdc187c7c645afe50beaa06f130b628464a82ba88aa57933cd593f77672c404"
+                               ],
+    "EuroStadium_Night_P.upk":  [
+                                    "d6c0a945a385df034108bdbd4b6ba0135bf0fd7da3c101d83ee7ed059797e865"
+                                ],
+    "EuroStadium_P.upk":  [
+                              "0450b4b36645bdfdcbd961193d7df685b68e3c9faed48318d7424e780e72d1e8"
+                          ],
+    "EuroStadium_Rainy_P.upk":  [
+                                    "4fa9d3a3b272f99f2d8cc39c4a746cab02df1266c9867abdf2e301d62b80773c"
+                                ],
+    "EuroStadium_SnowNight_P.upk":  [
+                                        "8147dc1524daf24b16eefac97a6e8615aa52bb26d6141af05fb19e3a6187bd69"
+                                    ],
+    "Farm_GRS_P.upk":  [
+                           "f077179b7166b70c1e2425e56517e72c8815d60bb19a5ccdebe4436554437897"
+                       ],
+    "Farm_HW_P.upk":  [
+                          "d54f1bb3da90e569a57e5c4ed20a88178f6376dbeb584b2763ab90a89c72e521"
+                      ],
+    "Farm_Night_P.upk":  [
+                             "9a680ec4c9934d07caa3bcc900eefd00535c9ab622b8fecbda50b957deb1d3f6"
+                         ],
+    "Farm_P.upk":  [
+                       "16990731a3e0db7d4bc058d8998276be1f570d2f00cd7dc6d6f06b2ea1b9455b"
+                   ],
+    "FF_Dusk_P.upk":  [
+                          "7d60d5b192a599cdd4c509b748ced1a7aca42124e3ad893468cbbbedc807c09f"
+                      ],
+    "FNI_Stadium_P.upk":  [
+                              "6c070b5f200f4e481a302cddbce2df9a62e4be96bc9761c299a62048199bae7f"
+                          ],
+    "Haunted_TrainStation_P.upk":  [
+                                       "cab94518bc8be1c384ecfc90711248a729e0f1ae43b3107cab273371ca8b8885"
+                                   ],
+    "HoopsStadium_P.upk":  [
+                               "95ebc753789a91a87d2d7e1985d5756bfc2174d24bdf6e70069976053a2969db"
+                           ],
+    "HoopsStreet_Art_P.upk":  [
+                                  "b43659e9c7747014cc2422304d0419075605608bee6afb402c299bc01aec16d3"
+                              ],
+    "HoopsStreet_P.upk":  [
+                              "575634ad8402625dd730278aad6832f2dd54ea813b1a9d86924ae623e0140bf9"
+                          ],
+    "KO_Calavera_P.upk":  [
+                              "9f382b8e3dd6316e1de7c3313036f4b9aea4e981180e4d8ed668895571387aac"
+                          ],
+    "KO_Carbon_P.upk":  [
+                            "42cadd3d753c0709b67e539082e406176d90a2d898c6efe07c4cb1f27e5d33ae"
+                        ],
+    "KO_Quadron_P.upk":  [
+                             "8d7033100ee2b04eedaa96bb92e952189b6acf4055856cda81248a87ef0dc212"
+                         ],
+    "Labs_4v4_Arena15_Blackout_P.upk":  [
+                                            "acb28ecd14025886b9daade9d14466c003cc082b90c9825c348d19c71d655ecf"
+                                        ],
+    "Labs_4v4_Arena15_EuroStadium_Night_P.upk":  [
+                                                     "e5c336839062f51d438157c8c7c50943d1774d8832cb9a697e8f32f863984b37"
+                                                 ],
+    "Labs_4v4_Arena15_Retro_P.upk":  [
+                                         "8c970c20f5c170d69a8f7d216b03ed11eb6693ce6ccf4665fd284fbed432e2c6"
+                                     ],
+    "Labs_Basin_P.upk":  [
+                             "79b7157479bc19689472cef5e3f47a8c2477dbb3c99b0adca2f507ff86fa0525"
+                         ],
+    "Labs_CirclePillars_P.upk":  [
+                                     "d5667d37818856bf2901d68852b6b5afffe0e5e0e7996838fb7dd33393fcd5e4"
+                                 ],
+    "Labs_Corridor_P.upk":  [
+                                "825464a217c387d1f748fc41a3760264d330efd5bb4b1cd0e6c01db2403ad030"
+                            ],
+    "Labs_Cosmic_P.upk":  [
+                              "543f4c2307d55130e7f07f566851729bec568efc58203cfb68a5057e72782aac"
+                          ],
+    "Labs_Cosmic_V4_P.upk":  [
+                                 "efaaec2fd016b7a9590208165158d7e97b765537d6b7d271b4cfa795144981d7"
+                             ],
+    "Labs_DoubleGoal_P.upk":  [
+                                  "fb7be414f14edeba239ecc7556077056819033940ef6af6c8097213abde98af0"
+                              ],
+    "Labs_DoubleGoal_V2_P.upk":  [
+                                     "0fa1c745972fee02fb4f12f55bdeb39cb7837a26997702162fa7b82226d84ef1"
+                                 ],
+    "Labs_Galleon_Mast_P.upk":  [
+                                    "de56d70ac62c9687a0a44a3aab94845b58c4e079c4fab426f42d00cab70369f4"
+                                ],
+    "Labs_Galleon_P.upk":  [
+                               "41a131ffc4efc5e0d50d6447381d8e15b90215f2270da749fc65f97e31651829"
+                           ],
+    "Labs_Holyfield_P.upk":  [
+                                 "b9521d368f3b9f761d1f9918bf4391c696e2ef2a66caf645b34403f9b07f746a"
+                             ],
+    "Labs_Holyfield_Space_P.upk":  [
+                                       "9641fa2d8c8bfca581041213f72c9621d8857a4fc3d133a09989fdfd7ea679d2"
+                                   ],
+    "Labs_Octagon_02_P.upk":  [
+                                  "ad7b0f4e85c3d3ac57a6f1b60060f06865bbaa1296ac2d522f73c690038cf610"
+                              ],
+    "Labs_Octagon_B2B_02_P.upk":  [
+                                      "15905d5b97f249d1d9a2a350fa7c0e63515837c45868a9a5e134678b5294d711"
+                                  ],
+    "Labs_Octagon_P.upk":  [
+                               "42616e5233ca7b520f51adfdab2646e8f57ab0bb6b8f4ddc9481369155c9f4cf"
+                           ],
+    "Labs_Octagon_Vent_P.upk":  [
+                                    "8ad3521ba22288aa20a9d36b8f5f401bf38d57a665730dbff14544eab939bd6b"
+                                ],
+    "Labs_PillarGlass_P.upk":  [
+                                   "32c160803b78e9dfecec56ceb30902906184d01289981b1e4cbb5b6142547e70"
+                               ],
+    "Labs_PillarHeat_P.upk":  [
+                                  "f10331123d8ef28ea417bc1794d1d9d3959d2ef3628cbb90edaf34b027f122fd"
+                              ],
+    "Labs_PillarWings_P.upk":  [
+                                   "9eb5624cd2d7258bf4d9a232dab84385c7dc98427d693d33246637d7379e3b7c"
+                               ],
+    "Labs_Underpass_P.upk":  [
+                                 "d65f749def8c84b8417433657d2005f6d4a6f82646e396c78cfff8360ba3c58e"
+                             ],
+    "Labs_Underpass_v0_p.upk":  [
+                                    "386c7b85b60029eb0b5f3e86907974787163669a73e70f4404cb64fd1a8fbf3e"
+                                ],
+    "Labs_Utopia_P.upk":  [
+                              "62c2a3e3e4980d9790f5365500133ca6025299549accc98d6a7563ff7cf2e5d1"
+                          ],
+    "Mall_Day_P.upk":  [
+                           "b695c868c86dcd980cbaa030e7cf203674fdc2169d9e8c5c48af494a94e13a17"
+                       ],
+    "Mall_OOB_P.upk":  [
+                           "9859e06161c08053dee14f8eda1ff0fbfa1a051911a839fedb642b14603deed4"
+                       ],
+    "MENU_Main_p.upk":  [
+                            "b1f7cad680d91238dfee079709d5e99c00db89ba721d05d4fba83ec6b2c1fc46"
+                        ],
+    "Music_P.upk":  [
+                        "b89abe95c265aed91fc20cd6ad89fa58ff8adf4d7013dc733e462112632424b3"
+                    ],
+    "NeoTokyo_Arcade_P.upk":  [
+                                  "e8371d25d69446dabe9e7891f256fc92edef162346e9457e7d5c76d756579c0b"
+                              ],
+    "NeoTokyo_Hax_P.upk":  [
+                               "40dee830a1af94ab5441fb177bc019513e27533ad28ce4eceb58ddb549d25e10"
+                           ],
+    "NeoTokyo_Hax_Signs_Off_P.upk":  [
+                                         "f2d3aceec4520f3768f45b1f674ee6bf6df0ee5e7f372cfad17d78ea4a3de768"
+                                     ],
+    "NeoTokyo_Hax_Signs_P.upk":  [
+                                     "8c86c3f5eaf477628cae92099070277ee68a05c1ca2697f7f2742a0d12e141b4"
+                                 ],
+    "NeoTokyo_P.upk":  [
+                           "e40adf6a3b226a8e2fb99898295fd6585296e72ccd6e8cbcae1648496fff8e8b"
+                       ],
+    "NeoTokyo_Standard_P.upk":  [
+                                    "9fc983974c828eb59d8dd43949bb9b18a4dfe27849c942db79dbd24a7c3bce9c"
+                                ],
+    "NeoTokyo_Toon_P.upk":  [
+                                "4138d0d4aaa5788e73aba5a249dcb34cf6ce0d662646b9986b3d89125cee6fee"
+                            ],
+    "Outlaw_Oasis_FX_P.upk":  [
+                                  "fb78c0ac127e2152adfcfb22194ac28f8c9c09a438461f633f9ae1f8df096921"
+                              ],
+    "Outlaw_Oasis_P.upk":  [
+                               "758174733311d0bf2eb810eb22ad3570a8d9ab4f10ee57a1bd8763dd52fd747c"
+                           ],
+    "Outlaw_P.upk":  [
+                         "129d985660a0d522fd22d34c32df5412455c80de6fbfe15538236514fae1b8d0"
+                     ],
+    "Paname_Dusk_P.upk":  [
+                              "9f4caaebd2867ba3561e00523e36d3b1f7f0ba346c20c85eb1aa0455e11bfae1"
+                          ],
+    "Park_Bman_P.upk":  [
+                            "c35cd517af85acdc488f4400a9df2093a5915d91b5d765b1a1dae241ca73b909"
+                        ],
+    "Park_Night_P.upk":  [
+                             "76b0b4c12e19f1a405ad120f1fe4185386012f1b512b981845ec3a4e0d9c9eee"
+                         ],
+    "Park_P.upk":  [
+                       "ed0d5fb11f9d5d8095472606c4a812d33ddbdd4bc969654d561568819fbaf53d"
+                   ],
+    "Park_Rainy_P.upk":  [
+                             "c551ae45e0454a3e14da04fc6e3574dc6b395a366b5b2de276960aa39fa8b411"
+                         ],
+    "Park_Snowy_P.upk":  [
+                             "ee2ea395b3448d67b60fdf2fbc23df6a67a7b6fc3c68c9d533007f9cc7277f12"
+                         ],
+    "ShatterShot_P.upk":  [
+                              "a3a5e4c0cba2c34b05f4e42de016b9f79d3efe00a59a4f58c72c4968039a5628"
+                          ],
+    "Stadium_10A_P.upk":  [
+                              "e2b371754f7cf56a5fab4959599531365929e6fe5e80e955e0d5de2f7408c9b6"
+                          ],
+    "Stadium_Day_P.upk":  [
+                              "10ea93b91b5cca5e22d1de8469b3a79243ce3701a5d3781d9e4ceac7a0bd612c"
+                          ],
+    "Stadium_Foggy_P.upk":  [
+                                "afa1cc41a2514950c2aa0c671e6f1336d6ef10cebf116302c89b5e870608305b"
+                            ],
+    "Stadium_P.upk":  [
+                          "eddc7032d143276cafd57aab4bfad2d3670c38e83f0b65a6dc71559225890535"
+                      ],
+    "Stadium_Race_Day_P.upk":  [
+                                   "b2225c8b0b2c3e3f659efa50ed4eee2adfccc248bf080475d467295a727a1f3a"
+                               ],
+    "Stadium_Winter_P.upk":  [
+                                 "75b3f025b249d602c3a08795aad7d68b591bdaeca95743434c049d69e37312aa"
+                             ],
+    "Street_P.upk":  [
+                         "a2156f27bb32553c4c5ddb9e4bea6cf689461226cdb3107c0d8f5b21f172dfee"
+                     ],
+    "Swoosh_P.upk":  [
+                         "dc939895549bd53009f72882def8edd9171a9d2d12dfde90ad3d03480caf8a42"
+                     ],
+    "ThrowbackHockey_P.upk":  [
+                                  "55cf4566aff3584a88148f56c810b89661904af144c1a73bb874071ebda69798"
+                              ],
+    "ThrowbackStadium_P.upk":  [
+                                   "7b0c6f939d1e9780d2474fb012a98db956d9093ca05d003ad251f3ab8ab08287"
+                               ],
+    "TrainStation_Dawn_P.upk":  [
+                                    "c1a80fe2d5f0e3fbd4afab0530c85a697f113f8983dfd7a8fcdeb83f18149fa4"
+                                ],
+    "TrainStation_Night_P.upk":  [
+                                     "00eacc94f1bda1f56f0e5c0169bb0c23e79f521d179f2e0921766bea73f6f6be"
+                                 ],
+    "TrainStation_P.upk":  [
+                               "a0e5283734c10b3ca0e594dd84602d782353ccdfd22fd621baca5bc3935c7cd9"
+                           ],
+    "UF_Day_P.upk":  [
+                         "cf8338cd39d1dde855ab0f8f33814b85a732e8fcc18edbe30f642f86486ec562"
+                     ],
+    "UF_Night_P.upk":  [
+                           "6d539fcb54cf7eb06bd5a11f8539e6f73de50831086dff0ed6c45cd6f52585f8"
+                       ],
+    "Underwater_GRS_P.upk":  [
+                                 "00f03d0067de8a9a71757df9f06a16effe2c60184825fca8fc2e2cb2e69f0b66"
+                             ],
+    "Underwater_P.upk":  [
+                             "eb7da5bf9868b4ebbaa7f82075ccc4465b0cafa6b4743bac9ec601c58977cb0a"
+                         ],
+    "UtopiaStadium_Dusk_P.upk":  [
+                                     "efe5d724d77acc2099cc26614efa09dae1c292076f35e911e9d0968a987814db"
+                                 ],
+    "UtopiaStadium_Lux_P.upk":  [
+                                    "a04bc2106a4c47c3bf02a5e82164bb90c25c4a33dfb9edc7ca31786ca1448ca9"
+                                ],
+    "UtopiaStadium_P.upk":  [
+                                "d33996db733daf15595bd5d248305e48af3a33040bb22e4864e251ee647e4cbe"
+                            ],
+    "UtopiaStadium_Snow_P.upk":  [
+                                     "a373bcb64ee8dfec80c957ba7a9ec5296c41d5532d1a5c8d9431dba9897cca1e"
+                                 ],
+    "Wasteland_Art_Night_P.upk":  [
+                                      "b028a79d5617d08b950ccb9d91f3fd9cbe6d5a41639b56ba5fd12cdebd1c09db"
+                                  ],
+    "Wasteland_Art_Night_S_P.upk":  [
+                                        "37f474b8c2730621dba91716fef1445a1395cc725010da08b66de546e51f8c7e"
+                                    ],
+    "Wasteland_Art_P.upk":  [
+                                "7ecb474d1994cc2c9456cf615b92be4989d97b5856b88b89d1bafce0eea853ef"
+                            ],
+    "Wasteland_Art_S_P.upk":  [
+                                  "e01ad92991710372e36c85cebecb214a766df6e0e7c32795afefbc3e209bc218"
+                              ],
+    "Wasteland_GRS_Art_P.upk":  [
+                                    "9497a4f851fbaecd2e4e678c72c1746017c3d62b5b7e8d8e6e6a259add9baaef"
+                                ],
+    "Wasteland_GRS_P.upk":  [
+                                "c4fc24c7de1c60efdcfbe939df824ff63e8d65fd1b2f79768cff80433e662edc"
+                            ],
+    "Wasteland_Night_P.upk":  [
+                                  "8b1681d596ede815921c1340dca5e903c44e4f278051130bd34c38651e8fb925"
+                              ],
+    "Wasteland_Night_S_P.upk":  [
+                                    "ea805e8f105485f64b1618b71856bca568d2c98b3f0caf8c6d1e049ca8dc1ee0"
+                                ],
+    "Wasteland_Night_VFX_P.upk":  [
+                                      "a28120b6591f2ffd64ab331bbb956a36d109a59eccd1411fb96bf7abdbcdaab1"
+                                  ],
+    "Wasteland_P.upk":  [
+                            "cef8bdf0e1927ec70ccbe1cdd1d81d9a1787efa7ff9bfc13a7a5fab2f31ef6a6"
+                        ],
+    "Wasteland_S_P.upk":  [
+                              "714a2c97ed04b612777cc3cd6418670bd6b12c18a8446786057b0d5e286355b2"
+                          ],
+    "Woods_Forest_P.upk":  [
+                               "0a018753a76f22902fceeaf7a8ca972c35f1868dfb71dc42e69c317b2b116c38"
+                           ],
+    "Woods_Night_P.upk":  [
+                              "54e8f21db974b761c10e53735940a465bc3fad4578d3a343451655c0f734f604"
+                          ],
+    "Woods_P.upk":  [
+                        "6459dd5a95428947b4a9d9920b793c8efc17f2af4b3d8d710622a121f8741bbc"
+                    ]
+}

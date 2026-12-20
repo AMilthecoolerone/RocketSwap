@@ -99,6 +99,9 @@ def verified_stock(name):
         import native_underglow
         known.add(native_underglow.STOCK['TAGame.upk'])
         known |= native_underglow.UPDATED_TAGAME
+    if name == 'MENU_Main_p.upk':
+        import lobby_menu
+        known |= lobby_menu.SUPPORTED
     return known
 
 
@@ -240,7 +243,8 @@ def restore_reward_layer(state, cooked, records):
     elif current!=before:
         original=state/'backups'/(title['original']+'.upk')
         if current!=title['original'] or digest(original)!=current:
-            raise ValueError('The menu changed outside title/reward preparation; it was preserved')
+            if not (title['original'] in verified_stock('GFxShell_SF.upk') and current in verified_stock('GFxShell_SF.upk')):
+                raise ValueError('The menu changed outside title/reward preparation; it was preserved')
     journal.unlink()
 
 

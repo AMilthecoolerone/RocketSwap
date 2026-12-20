@@ -13,6 +13,7 @@ int main() {
         {"No Rocket League save was found, so your saved spawned items were not added this time. [RS-S08] C:\\private-user\\x", "RS-S08"},
         {"System.InvalidOperationException: Safe redirect blocked: TAGame.upk changed outside this app. Use Epic/Steam Verify, then reopen the app; no file was changed.     at RocketSwapRedirect.RedirectEngine.EnsureLiveHash", "RS-R05"},
         {"Safe redirect blocked: TAGame.upk changed outside this app. [RS-R05] stage=redirect_live_check package=TAGame.upk observed_sha256=aa recorded_sha256=bb", "RS-R05"},
+        {"System.InvalidOperationException: Safe paint blocked: multiple swaps use Boost_Sparkles_SF.upk. A painted donor package cannot be shared.     at RocketSwapRedirect.RedirectEngine.BuildAuxiliaryFiles", "RS-I05"},
         {"Wheel camber skipped 1 car(s) whose game files are a version RocketSwap does not support yet: body_berry_SF.upk. [RS-P05]", "RS-P05"},
         {"Wheel camber was skipped because the game file TAGame.upk is a version RocketSwap does not support. [RS-P05]", "RS-P05"},
         {"Ambiguous [RS-S03] {private-user:secret}", "RS-S03"},
