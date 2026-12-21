@@ -52,7 +52,7 @@ context.attach(field,other,false);assert.equal(timerStarts,1);
 assert.equal(context.fields[field].id,other);
 console.log('PASS: scoreboard-only viewer starts its reader without an avatar callback and does not create duplicate timers');
 
-for(const [key,title] of Object.entries({developer:'RS DEVELOPER',admin:'RS DISCORD ADMIN',qa:'RS QA TESTER',senior_support:'RS SENIOR SUPPORT',tier2_support:'RS TIER 2 SUPPORT',tier1_support:'RS TIER 1 SUPPORT',vip_supporter:'RS VIP SUPPORTER',elite_supporter:'RS ELITE SUPPORTER',supporter:'RS SUPPORTER'})){
+for(const [key,title] of Object.entries({developer:'RS DEVELOPER',admin:'RS DISCORD ADMIN',community_manager:'RS COMMUNITY MANAGER',qa:'RS QA TESTER',senior_support:'RS SENIOR SUPPORT',tier2_support:'RS TIER 2 SUPPORT',tier1_support:'RS TIER 1 SUPPORT',vip_supporter:'RS VIP SUPPORTER',elite_supporter:'RS ELITE SUPPORTER',supporter:'RS SUPPORTER'})){
  const parsed=context.parse('RSDEV2\n30\t'+id+'\t'+key+'\t123456\tABCDEF\n',now);
  assert.equal(parsed[id].title,title);context.roster=parsed;state.id=id;state.applied=false;context.paint(field,state);
  assert.equal(field.text,title);assert.equal(field.textColor,0x123456);assert.equal(field.filters[0].args[0],0xABCDEF);

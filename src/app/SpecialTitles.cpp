@@ -72,6 +72,7 @@ std::string LabelForKey(const std::string& key) {
     static constexpr std::pair<const char*, const char*> kTitles[] = {
         {"developer", "RS DEVELOPER"},
         {"admin", "RS DISCORD ADMIN"},
+        {"community_manager", "RS COMMUNITY MANAGER"},
         {"qa", "RS QA TESTER"},
         {"senior_support", "RS SENIOR SUPPORT"},
         {"tier2_support", "RS TIER 2 SUPPORT"},
