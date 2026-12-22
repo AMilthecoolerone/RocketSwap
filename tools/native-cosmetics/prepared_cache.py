@@ -15,11 +15,8 @@ _IMPL_HASH: str | None = None
 
 
 def digest(path):
-    value = hashlib.sha256()
     with Path(path).open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            value.update(block)
-    return value.hexdigest()
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def implementation():
