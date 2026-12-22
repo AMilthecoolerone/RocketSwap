@@ -47,14 +47,23 @@ internal sealed class LocalTracker
     private async Task ReceiveAsync()
     {
         using var tcp = new TcpClient { NoDelay = true }; await tcp.ConnectAsync("127.0.0.1", 49123); lock (gate) { connected = true; Save(); }
-        using NetworkStream stream = tcp.GetStream(); byte[] bytes = new byte[16384]; var pending = new StringBuilder();
-        while (true) { int n = await stream.ReadAsync(bytes); if (n == 0) return; pending.Append(Encoding.UTF8.GetString(bytes, 0, n)); Drain(pending); }
+        using NetworkStream stream = tcp.GetStream(); byte[] bytes = new byte[16384]; var pending = new List<byte>();
+        while (true) { int n = await stream.ReadAsync(bytes); if (n == 0) return; pending.AddRange(new ArraySegment<byte>(bytes, 0, n)); Drain(pending); }
     }
-    private void Drain(StringBuilder pending)
+    private void Drain(List<byte> pending)
     {
-        while (true) { string s = pending.ToString().TrimStart(); if (s.Length == 0) { pending.Clear(); return; } int consumed;
-            try { consumed = Measure(Encoding.UTF8.GetBytes(s)); } catch (JsonException) { return; }
-            byte[] utf8 = Encoding.UTF8.GetBytes(s); string json = Encoding.UTF8.GetString(utf8, 0, consumed); pending.Clear(); pending.Append(s.Substring(Encoding.UTF8.GetCharCount(utf8, 0, consumed))); Process(json); }
+        while (true)
+        {
+            int start = 0;
+            while (start < pending.Count && pending[start] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') start++;
+            if (start > 0) pending.RemoveRange(0, start);
+            if (pending.Count == 0) return;
+            int consumed;
+            try { consumed = Measure(CollectionsMarshal.AsSpan(pending)); } catch (JsonException) { return; }
+            string json = Encoding.UTF8.GetString(CollectionsMarshal.AsSpan(pending)[..consumed]);
+            pending.RemoveRange(0, consumed);
+            Process(json);
+        }
     }
     private static int Measure(ReadOnlySpan<byte> data)
     {
