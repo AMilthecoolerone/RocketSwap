@@ -49,17 +49,59 @@ SUPPORTED_FUNCTION_HASHES = frozenset({
 })
 
 
-def wire(root):
-    """A missing/malformed config is not a request to reset an open lobby."""
+SEASONAL_CHRISTMAS_ARENA = 'MMBG_UtopiaSnow'
+
+
+def is_christmas_season(now=None):
+    from datetime import datetime
+    current = datetime.now() if now is None else now
+    return current.month == 12 or (current.month == 1 and current.day <= 5)
+
+
+def _christmas_branding_state(root, now=None):
+    """Returns (lobby_active, had_lobby) from christmas-branding.json."""
     import json
+    try:
+        path = root / 'christmas-branding.json'
+        if not path.exists() or path.stat().st_size > 65536:
+            return False, False
+        data = json.loads(path.read_text('utf-8'))
+        if not isinstance(data, dict):
+            return False, False
+        mode = data.get('mode', 0)
+        enabled_off_season = bool(data.get('enabledOffSeason', False))
+        had_lobby = bool(data.get('hadLobby', False))
+        active = (mode == 2) and (is_christmas_season(now) or enabled_off_season)
+        return active, had_lobby
+    except (OSError, ValueError, KeyError, TypeError):
+        return False, False
+
+
+def wire(root, now=None):
+    """A missing/malformed config is not a request to reset an open lobby.
+
+    When the user opts into Christmas Branding ("Intro branding + Lobby"),
+    Utopia Coliseum (Snowy) takes priority over saved lobby settings until
+    switched to Intro only / Off (or auto-reverted on Jan 6).
+    """
+    import json
+    christmas_lobby, had_christmas_lobby = _christmas_branding_state(root, now)
+    if christmas_lobby:
+        return SEASONAL_CHRISTMAS_ARENA
     try:
         path = root / 'Profiles/lobby.json'
         separate = path.exists()
-        if not separate: path = root / 'title-swaps.json'
+        if not separate:
+            path = root / 'title-swaps.json'
+            if not path.exists():
+                return 'MMBG_Default' if had_christmas_lobby else ''
         if path.stat().st_size > 2 * 1024 * 1024: return ''
         config = json.loads(path.read_text('utf-8'))
         if not isinstance(config, dict): return ''
-        if not separate: config = config['MainMenuBackground']
+        if not separate:
+            if 'MainMenuBackground' not in config:
+                return 'MMBG_Default' if had_christmas_lobby else ''
+            config = config['MainMenuBackground']
         if not isinstance(config, dict): return ''
         if not isinstance(config.get('Enabled'), bool): return ''
         arena = config.get('ID') if config['Enabled'] else 'MMBG_Default'

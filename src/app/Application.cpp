@@ -14,6 +14,7 @@
 #include "backend/MatchMap.h"
 #include "backend/WorkshopSlots.h"
 #include "app/SpecialTitles.h"
+#include "app/HolidayEvent.h"
 #include "backend/RLBotService.h"
 #include "update/GameKeys.h"
 
@@ -71,16 +72,18 @@ std::filesystem::path PreferencesPath() {
 void LoadPreferences(Preferences& p) {
     try {
         std::ifstream input(PreferencesPath(), std::ios::binary); nlohmann::json j; input >> j;
+        const int defaultBackground = HolidayEvent::IsChristmasSeason()
+            ? ui::kSnowBackground : ui::kOffBackground;
         const int backgroundVersion = j.value("backgroundOptionsVersion", 0);
         if (backgroundVersion < 6) {
             p.accentId = "lavender";
-            p.animatedBackground = ui::kSnowBackground;
+            p.animatedBackground = defaultBackground;
         } else {
             if (const auto accent = j.find("accentColor"); accent != j.end() && accent->is_string())
                 p.accentId = theme::AccentById(accent->get<std::string>()).id;
             const int storedBackground = j.value("animatedBackground", p.animatedBackground);
             p.animatedBackground = (storedBackground >= 0 && storedBackground < ui::kAnimatedBackgroundCount)
-                ? storedBackground : ui::kSnowBackground;
+                ? storedBackground : defaultBackground;
         }
         p.uiScaleIndex = 1;
         p.reduceMotion = false;
@@ -442,6 +445,13 @@ bool Application::Initialize() {
 
     platform::WindowConfig config;
     config.title = L"RocketSwap";
+    if (HolidayEvent::IsChristmasBrandingActive()) {
+        std::error_code icoEc;
+        const auto christmasIco = std::filesystem::u8path(assetsDir_) / L"images" / L"app-christmas.ico";
+        if (std::filesystem::is_regular_file(christmasIco, icoEc)) {
+            config.iconPath = christmasIco.wstring();
+        }
+    }
     if (!window_.Create(config)) {
         MessageBoxW(nullptr, L"The application window could not be created.", L"RocketSwap",
                     MB_ICONERROR | MB_OK);

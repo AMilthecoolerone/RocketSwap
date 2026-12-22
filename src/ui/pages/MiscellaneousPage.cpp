@@ -7,6 +7,8 @@
 #include "backend/NativeUnderglow.h"
 #include "backend/InstantSuite.h"
 #include "ui/pages/ProfilePicturePanel.h"
+#include "app/HolidayEvent.h"
+#include "ui/components/HolidayEventModal.h"
 
 #include <algorithm>
 #include <array>
@@ -1038,31 +1040,56 @@ void MiscellaneousPage::DrawLobby(const ImRect& content, PageContext& context) {
     ImRect area = MiscToolColumn(content.GetWidth());
     auto* dl = ImGui::GetWindowDrawList();
     auto config = svc->MainMenuBackground();
+    const bool christmasLocked = app::HolidayEvent::IsChristmasLobbyActive();
 
     // Compact status card matching Match Map pixel-for-pixel
-    const float statusH = m.lg * 2.f + std::round(34.f * scale);
+    const char* lockNote =
+        "Lobby selection is locked while Christmas Branding (Intro + Lobby) is active. "
+        "Switch to Intro only or Off to choose another arena.";
+    const float lockNoteH = christmasLocked
+        ? (m.sm + draw::TextWrappedHeight(type::Role::Caption, area.GetWidth() - m.xl * 2.f, lockNote))
+        : 0.f;
+    const float statusH = m.lg * 2.f + std::round(34.f * scale) + lockNoteH;
     const ImRect current = TakeTop(area, statusH);
     Surface(current);
     ImRect sBody = Inset(current, m.xl, m.lg);
     ImRect topRow = TakeTop(sBody, std::round(34.f * scale));
-    ButtonOptions reset;
-    reset.size = ButtonSize::Small;
-    reset.variant = ButtonVariant::Secondary;
-    reset.disabled = !config.enabled;
-    const ImRect action = RightCenter(topRow, ImVec2(ButtonWidth("Use game default", reset), ButtonHeight(ButtonSize::Small)));
-    if (Button("##restoreLobby", action, "Use game default", reset)) {
-        config.enabled = false; config.extra = false;
-        const bool saved = svc->SetMainMenuBackground(config);
-        PushToast(saved ? ToastTone::Success : ToastTone::Error, "Lobby",
-                  saved ? "Game default saved. Connected lobbies update within a few seconds." : svc->LastError().c_str());
-    }
-    topRow.Max.x = action.Min.x - m.lg;
+    if (christmasLocked) {
+        ButtonOptions unlock;
+        unlock.size = ButtonSize::Small;
+        unlock.variant = ButtonVariant::Secondary;
+        const ImRect action = RightCenter(topRow, ImVec2(ButtonWidth("Switch to Intro only", unlock), ButtonHeight(ButtonSize::Small)));
+        if (Button("##unlockChristmasLobby", action, "Switch to Intro only", unlock)) {
+            ApplyChristmasBrandingChoice(app::ChristmasBrandingMode::IntroOnly, context);
+            PushToast(ToastTone::Success, "Snowy lobby unlocked",
+                      "Christmas Intro Branding stays on; you can now choose any lobby arena below.");
+        }
+        topRow.Max.x = action.Min.x - m.lg;
+        draw::TextIn(dl, type::Role::BodyStrong, topRow, c.textPrimary,
+                     "Selected arena: Utopia Coliseum (Snowy) (Christmas Branding)");
+        SkipTop(sBody, m.sm);
+        draw::TextWrapped(dl, type::Role::Caption, sBody.Min, sBody.GetWidth(),
+                          c.textSecondary, lockNote);
+    } else {
+        ButtonOptions reset;
+        reset.size = ButtonSize::Small;
+        reset.variant = ButtonVariant::Secondary;
+        reset.disabled = !config.enabled;
+        const ImRect action = RightCenter(topRow, ImVec2(ButtonWidth("Use game default", reset), ButtonHeight(ButtonSize::Small)));
+        if (Button("##restoreLobby", action, "Use game default", reset)) {
+            config.enabled = false; config.extra = false;
+            const bool saved = svc->SetMainMenuBackground(config);
+            PushToast(saved ? ToastTone::Success : ToastTone::Error, "Lobby",
+                      saved ? "Game default saved. Connected lobbies update within a few seconds." : svc->LastError().c_str());
+        }
+        topRow.Max.x = action.Min.x - m.lg;
 
-    const char* label = "Game default";
-    for (const auto& arena : backend::LobbyBackgrounds)
-        if (config.enabled && config.id == arena.id) label = arena.label;
-    const std::string statusLine = std::string("Selected arena: ") + label;
-    draw::TextIn(dl, type::Role::BodyStrong, topRow, config.enabled ? c.textPrimary : c.textSecondary, statusLine.c_str());
+        const char* label = "Game default";
+        for (const auto& arena : backend::LobbyBackgrounds)
+            if (config.enabled && config.id == arena.id) label = arena.label;
+        const std::string statusLine = std::string("Selected arena: ") + label;
+        draw::TextIn(dl, type::Role::BodyStrong, topRow, config.enabled ? c.textPrimary : c.textSecondary, statusLine.c_str());
+    }
 
     SkipTop(area, m.md);
     SearchFieldOptions searchOpt;
@@ -1097,11 +1124,17 @@ void MiscellaneousPage::DrawLobby(const ImRect& content, PageContext& context) {
         const char* preview = LobbyPreviewMap(arena.id);
         const platform::Texture tex = preview ? context.Image(MapPreviewPath(preview)) : platform::Texture{};
         const std::string cardId = std::string("##lobby_") + arena.id;
-        if (MapPreviewCard(cardId.c_str(), box, tex, arena.label, config.enabled && config.id == arena.id)) {
+        const bool isSelected = christmasLocked
+            ? (std::string_view(arena.id) == "MMBG_UtopiaSnow")
+            : (config.enabled && config.id == arena.id);
+        if (MapPreviewCard(cardId.c_str(), box, tex, arena.label, isSelected, !christmasLocked) && !christmasLocked) {
             config.enabled = true; config.extra = false; config.id = arena.id;
             const bool saved = svc->SetMainMenuBackground(config);
             PushToast(saved ? ToastTone::Success : ToastTone::Error, "Lobby",
                       saved ? "Arena saved. Connected lobbies update within a few seconds." : svc->LastError().c_str());
+        }
+        if (christmasLocked && !isSelected) {
+            dl->AddRectFilled(box.Min, box.Max, IM_COL32(8, 11, 18, 130), m.radiusMd);
         }
     }
     const int totalRows = (static_cast<int>(filtered.size()) + columns - 1) / columns;

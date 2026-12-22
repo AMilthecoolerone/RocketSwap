@@ -45,6 +45,8 @@ private:
 
     app::DonationReminder donationReminder_;
     app::HolidayEvent holidayEvent_;
+    app::ChristmasBrandingPrompt christmasBrandingPrompt_;
+    bool lastWindowChristmasIcon_ = false;
     PageContext context_;
     platform::Win32Window* window_ = nullptr;
     std::array<std::unique_ptr<IPage>, static_cast<size_t>(app::PageId::COUNT_)> pages_;

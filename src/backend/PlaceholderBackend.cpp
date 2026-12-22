@@ -27,6 +27,7 @@
 #include "backend/HelperLaunchError.h"
 #include "backend/GameInstallPath.h"
 #include "backend/EpicGameInstall.h"
+#include "app/HolidayEvent.h"
 #include "ui/ConsoleLog.h"
 #include "ui/PublicError.h"
 #include "backend/PreparedIntroCache.h"
@@ -1722,6 +1723,10 @@ public:
     }
     bool SetMainMenuBackground(const MainMenuBackgroundConfig& config) override {
         std::lock_guard lock(catalogOperationMutex_);
+        if (rs::app::HolidayEvent::IsChristmasLobbyActive()) {
+            lastError_ = "Lobby is locked while Christmas Branding (Intro + Lobby) is active. Switch to Intro only or Off first.";
+            return false;
+        }
         if (config.enabled && !SupportedLobbyBackground(config.id, config.extra && ExtraLobbyReady())) {
             lastError_ = "This arena has no working lobby loading path in this Rocket League version.";
             return false;
@@ -3441,7 +3446,13 @@ bool InstallIntroLogoFiles(LaunchPlatform platform, const std::filesystem::path&
     if (!RestoreIntroLogoFiles(error)) return false;
     const auto root = IntroLogoRoot(), webCache = RocketLeagueWebCache();
     const auto cooked = gameRoot / L"TAGame" / L"CookedPCConsole";
-    const auto image = ExecutableFolder() / L"assets" / L"images" / L"rocket-league-intro-logo.png";
+    const auto imagesDir = ExecutableFolder() / L"assets" / L"images";
+    const auto seasonalImage = imagesDir / L"rocket-league-intro-logo-christmas.png";
+    std::error_code imgEc;
+    const auto image = (rs::app::HolidayEvent::IsChristmasBrandingActive() &&
+                        std::filesystem::is_regular_file(seasonalImage, imgEc))
+        ? seasonalImage
+        : (imagesDir / L"rocket-league-intro-logo.png");
     if (root.empty() || !std::filesystem::is_directory(webCache) || !std::filesystem::is_directory(cooked)) {
         error = "Rocket League's start-screen cache is not initialized. Launch the game once normally, then close it.";
         return false;

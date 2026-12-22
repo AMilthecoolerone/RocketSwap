@@ -6,6 +6,7 @@
 #include "backend/GameInstallPath.h"
 #include "backend/EpicGameInstall.h"
 #include "backend/SaveHelperVersion.h"
+#include "app/HolidayEvent.h"
 #include "ui/ConsoleLog.h"
 #include <array>
 #include <cmath>
@@ -28,6 +29,7 @@
 #include "ui/components/Panel.h"
 #include "ui/components/Tabs.h"
 #include "ui/components/StatusBadge.h"
+#include "ui/components/HolidayEventModal.h"
 #include "ui/components/Toast.h"
 #include "ui/components/Toggle.h"
 #include "ui/components/Tooltip.h"
@@ -546,7 +548,10 @@ void SettingsPage::DrawAbout(ImRect& area, PageContext& context) {
 
         const float mark = std::round(48.0f * scale);
         const ImRect markBox = LeftCenter(inner, ImVec2(mark, mark));
-        const platform::Texture logo = context.Image("images/logo.png");
+        platform::Texture logo = app::HolidayEvent::IsChristmasBrandingActive()
+            ? context.Image("images/logo-christmas.png")
+            : platform::Texture{};
+        if (!logo.valid()) logo = context.Image("images/logo.png");
         if (logo.valid()) {
             draw::ImageCover(dl, logo.id, logo.size, markBox, m.radiusMd);
         } else {
@@ -721,6 +726,80 @@ void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
     Dropdown("##animatedBackground",
              ListRow(TakeTop(panel, m.rowHeight), "Page background", nullptr, std::round(250.0f * scale)),
              choices, context.state->preferences.animatedBackground, options);
+
+    SkipTop(area, m.x3l);
+    const char* xmasDesc =
+        "Toggle seasonal Christmas logos, taskbar icon, Rocket League start-screen branding, and the "
+        "Utopia Coliseum (Snowy) lobby. Auto-reverts on Jan 6 unless enabled here off-season.";
+    SectionHeading(TakeTop(area, SectionHeadingHeight("Christmas Branding", xmasDesc, width) + m.md),
+                   "Christmas Branding", xmasDesc);
+
+    struct XmasOption {
+        app::ChristmasBrandingMode mode;
+        const char* id;
+        const char* title;
+        const char* subtitle;
+        uint32_t rgb;
+    };
+    static constexpr XmasOption kXmasOptions[] = {
+        {app::ChristmasBrandingMode::Off, "##xmasModeOff", "Off",
+         "Standard logos, start screen & lobby", 0x94A3B8u},
+        {app::ChristmasBrandingMode::IntroOnly, "##xmasModeIntro", "Intro branding only",
+         "Christmas logos, snow & start screen", 0x38BDF8u},
+        {app::ChristmasBrandingMode::IntroAndLobby, "##xmasModeBoth", "Intro + Snowy lobby",
+         "Intro branding + Utopia Coliseum (Snowy)", 0x22C55Eu},
+    };
+    const auto activeXmas = app::HolidayEvent::ActiveChristmasBranding();
+    const auto xmasGrid = ComputeGrid(innerW, 210.0f * scale, m.md, 1, 3);
+    const float xmasTileH = std::round(64.0f * scale);
+    const int xmasRows = (3 + xmasGrid.columns - 1) / xmasGrid.columns;
+    const float xmasGridH = xmasRows * xmasTileH + std::max(0, xmasRows - 1) * xmasGrid.gap;
+    const ImRect xmasPanel = TakeTop(area, xmasGridH + m.xl * 2.0f);
+    Surface(xmasPanel);
+    const ImRect xmasTiles = Inset(xmasPanel, m.xl, m.xl);
+
+    for (int i = 0; i < 3; ++i) {
+        const auto& opt = kXmasOptions[i];
+        const float x = xmasTiles.Min.x + (i % xmasGrid.columns) * (xmasGrid.cellWidth + xmasGrid.gap);
+        const float y = xmasTiles.Min.y + (i / xmasGrid.columns) * (xmasTileH + xmasGrid.gap);
+        const ImRect tile = Snap(ImRect(x, y, x + xmasGrid.cellWidth, y + xmasTileH));
+        const auto hit = Interactive(opt.id, tile);
+        if (!hit.visible) continue;
+        const bool selected = activeXmas == opt.mode;
+        if (hit.pressed && !selected) {
+            ApplyChristmasBrandingChoice(opt.mode, context, true);
+            PushToast(ToastTone::Success, "Christmas Branding updated",
+                      opt.mode == app::ChristmasBrandingMode::Off
+                          ? "Standard RocketSwap branding restored."
+                          : (opt.mode == app::ChristmasBrandingMode::IntroOnly
+                              ? "Christmas logos & start screen enabled."
+                              : "Christmas logos, start screen & Utopia Coliseum (Snowy) lobby enabled."));
+        }
+        const ImU32 swatch = theme::Hex(opt.rgb);
+        const ImU32 fill = selected
+            ? theme::Flatten(c.surface, theme::WithAlpha(swatch, 0.14f))
+            : theme::Mix(c.surfaceInset, c.surfaceHover, hit.hover);
+        const ImU32 border = selected ? swatch : theme::Mix(c.border, c.borderStrong, hit.hover);
+        draw::Panel(dl, tile, fill, border, m.radiusMd);
+        draw::FocusRing(dl, tile, m.radiusMd, hit.focus);
+
+        ImRect inner = Inset(tile, m.lg, m.sm);
+        if (selected) {
+            const ImRect check = TakeRight(inner, m.iconMd);
+            icons::DrawCentered(dl, icons::Icon::Check, check.GetCenter(), m.iconSm, swatch);
+            inner.Max.x -= m.xs;
+        }
+        const float titleH = type::LineHeight(type::Role::BodyStrong);
+        const float subH = type::LineHeight(type::Role::Caption);
+        const float textY = std::round(inner.GetCenter().y - (titleH + subH + m.xxs) * 0.5f);
+        draw::TextIn(dl, selected ? type::Role::BodyStrong : type::Role::Body,
+                     ImRect(inner.Min.x, textY, inner.Max.x, textY + titleH),
+                     selected ? c.textPrimary : c.textSecondary, opt.title, draw::Align::Left);
+        draw::TextIn(dl, type::Role::Caption,
+                     ImRect(inner.Min.x, textY + titleH + m.xxs, inner.Max.x, textY + titleH + m.xxs + subH),
+                     c.textTertiary, opt.subtitle, draw::Align::Left);
+    }
+
     SkipTop(area, PageBottomPadding());
 }
 
