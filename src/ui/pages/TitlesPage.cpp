@@ -1,4 +1,5 @@
 #include "ui/pages/TitlesPage.h"
+#include "app/SpecialTitles.h"
 
 #include <algorithm>
 #include <cctype>
@@ -753,14 +754,260 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
     const auto& titles = context.services.titles->All();
     auto findTitle = [&](const std::string& id) -> const backend::Title* { for (const auto& title : titles) if (title.id == id) return &title; return nullptr; };
     const backend::Title* original = findTitle(s.targetTitleId); const backend::Title* replacement = findTitle(s.selectedTitleId);
-    const char* pageDescription = "Swap titles, spawn catalogue titles, or create your own styled title.";
+    const char* pageDescription = "Swap titles, create custom styled titles, or sync special Discord role titles visible to other RocketSwap users.";
     PageHeader(TakeTop(area, PageHeaderHeight(pageDescription, width)), "Titles", pageDescription);
     std::vector<TabItem> pageTabs = {{"Title catalogue", static_cast<int>(titles.size()) - 1},
-                                     {"Custom titles", -1}};
+                                     {"Custom titles", -1},
+                                     {"Special titles", -1}};
     if (Tabs("##titleModes", TakeTop(area, TabsHeight()), pageTabs, s.activeTab)) {
         s.search.clear(); s.sourceFilter = 0;
     }
     SkipTop(area, m.xl);
+
+    if (s.activeTab == 2) {
+        ImGui::SetCursorScreenPos(area.Min);
+        if (BeginScrollArea("##specialTitlesTab", area.GetSize())) {
+            ImRect canvas = PageColumn(area.GetWidth(), 1040.0f * scale);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const auto st = app::SpecialTitles::Instance().Status();
+            auto ownsRoleKey = [&](const char* key) -> bool {
+                for (const auto& t : st.titles) if (t.key == key) return true;
+                return false;
+            };
+            const app::SpecialTitleOption* activeOpt = nullptr;
+            for (const auto& t : st.titles) {
+                if (t.key == st.selectedTitle) { activeOpt = &t; break; }
+            }
+
+            // 1. Discord Role Sync & Special Title Selector Card
+            const float buttonHeight = ButtonHeight(ButtonSize::Medium);
+            const float syncInnerW = std::max(120.0f, canvas.GetWidth() - m.x3l * 2.0f);
+            const std::string syncHeading = st.synced && !st.username.empty()
+                ? ("Discord role synced (" + st.username + ")")
+                : "Sync Discord role";
+            const std::string syncDesc = st.synced
+                ? (st.message.empty() ? "Choose which special title to display in-game for other RocketSwap users." : st.message)
+                : (st.syncing ? st.message : "Sign in with Discord (optional) to display your Staff, Contributor, Supporter, or Holiday title in-game for other RocketSwap users.");
+            const float syncDescH = draw::TextWrappedHeight(type::Role::Body, syncInnerW, syncDesc.c_str());
+            const float bridgeWarnH = st.bridgeProblem.empty() ? 0.0f
+                : (m.md + draw::TextWrappedHeight(type::Role::Caption, syncInnerW, st.bridgeProblem.c_str()));
+            const float previewH = (st.synced && activeOpt != nullptr) ? (m.lg + 58.0f * scale) : 0.0f;
+            const int pillCount = static_cast<int>(st.titles.size()) + 1;
+            const float pillGap = m.sm;
+            const float minPillW = 190.0f * scale;
+            const int pillCols = std::max(1, static_cast<int>((syncInnerW + pillGap) / (minPillW + pillGap)));
+            const int pillRows = (pillCount + pillCols - 1) / pillCols;
+            const float selectorGridH = pillRows * buttonHeight + (pillRows - 1) * pillGap;
+            const float selectorH = (st.synced && !st.titles.empty()) ? (m.lg + selectorGridH) : 0.0f;
+            const float syncCardH = m.x3l * 2.0f + type::LineHeight(type::Role::SectionTitle) + m.sm +
+                                    syncDescH + bridgeWarnH + previewH + selectorH + m.lg + buttonHeight;
+            ImRect syncCard = TakeTop(canvas, syncCardH);
+            draw::Shadow(dl, syncCard, m.radiusXl, 10.0f * scale, 0.25f);
+            Surface(syncCard, SurfaceLevel::Raised, m.radiusXl);
+            draw::RectOutline(dl, syncCard, st.synced ? c.accentBorder : c.borderSubtle, m.radiusXl);
+            ImRect si = Inset(syncCard, m.x3l);
+            draw::TextIn(dl, type::Role::SectionTitle, TakeTop(si, type::LineHeight(type::Role::SectionTitle)),
+                         c.textPrimary, syncHeading.c_str(), draw::Align::Left);
+            SkipTop(si, m.sm);
+            draw::TextWrapped(dl, type::Role::Body, TakeTop(si, syncDescH).Min, syncInnerW, c.textSecondary, syncDesc.c_str());
+            if (!st.bridgeProblem.empty()) {
+                SkipTop(si, m.md);
+                draw::TextWrapped(dl, type::Role::Caption, TakeTop(si, bridgeWarnH - m.md).Min,
+                                  syncInnerW, c.warning, st.bridgeProblem.c_str());
+            }
+            if (st.synced && activeOpt != nullptr) {
+                SkipTop(si, m.lg);
+                const ImRect stage = TakeTop(si, 58.0f * scale);
+                draw::Rect(dl, stage, c.surfaceInset, m.radiusMd);
+                draw::RectOutline(dl, stage, c.borderSubtle, m.radiusMd);
+                const auto previewRole = type::Role::SectionTitle;
+                const auto textSz = draw::TextSize(previewRole, activeOpt->title.c_str());
+                dl->PushClipRect(stage.Min + ImVec2(m.md, 0), stage.Max - ImVec2(m.md, 0), true);
+                DrawGlowText(dl, previewRole, stage.GetCenter() - textSz * 0.5f, activeOpt->title.c_str(),
+                             theme::Hex(HexRgb(activeOpt->color, 0xFFFFFF)),
+                             theme::Hex(HexRgb(activeOpt->glowColor, 0xFFFFFF)), 1.0f);
+                dl->PopClipRect();
+            }
+            if (st.synced && !st.titles.empty()) {
+                SkipTop(si, m.lg);
+                ImRect pills = TakeTop(si, selectorGridH);
+                const float pillW = (pillCount <= pillCols)
+                    ? std::min(216.0f * scale, (pills.GetWidth() - pillGap * (pillCount - 1)) / static_cast<float>(pillCount))
+                    : ((pills.GetWidth() - pillGap * (pillCols - 1)) / static_cast<float>(pillCols));
+                auto drawChoice = [&](int idx, const std::string& key, const std::string& text) {
+                    const int rIdx = idx / pillCols;
+                    const int cIdx = idx % pillCols;
+                    const float x = pills.Min.x + static_cast<float>(cIdx) * (pillW + pillGap);
+                    const float y = pills.Min.y + static_cast<float>(rIdx) * (buttonHeight + pillGap);
+                    ImRect r(x, y, x + pillW, y + buttonHeight);
+                    ButtonOptions opt;
+                    opt.variant = (st.selectedTitle == key) ? ButtonVariant::Primary : ButtonVariant::Secondary;
+                    if (Button(("##stChoice_" + std::to_string(idx)).c_str(), r, text.c_str(), opt)) {
+                        app::SpecialTitles::Instance().SelectTitle(key);
+                    }
+                };
+                drawChoice(0, "", "Off");
+                for (size_t i = 0; i < st.titles.size(); ++i) {
+                    drawChoice(static_cast<int>(i + 1), st.titles[i].key, st.titles[i].title);
+                }
+            }
+            SkipTop(si, m.lg);
+            ImRect actions = TakeTop(si, buttonHeight);
+            if (!st.synced && !st.syncing) {
+                ButtonOptions syncBtn;
+                syncBtn.variant = ButtonVariant::Primary;
+                syncBtn.trailingIcon = icons::Icon::ExternalLink;
+                if (Button("##syncDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + 210.0f * scale, actions.Max.y),
+                           "Sync Discord role", syncBtn)) {
+                    if (!app::SpecialTitles::Instance().BeginDiscordSync()) {
+                        PushToast(ToastTone::Error, "Discord sync", "Could not start Discord role sync.");
+                    }
+                }
+            } else if (st.syncing) {
+                ButtonOptions cancelBtn;
+                cancelBtn.variant = ButtonVariant::Secondary;
+                if (Button("##cancelDiscordSync", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + 140.0f * scale, actions.Max.y),
+                           "Cancel", cancelBtn)) {
+                    app::SpecialTitles::Instance().CancelDiscordSync();
+                }
+            } else {
+                ButtonOptions refreshBtn;
+                refreshBtn.variant = ButtonVariant::Secondary;
+                const float bw = 130.0f * scale;
+                if (Button("##refreshDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + bw, actions.Max.y),
+                           "Refresh roles", refreshBtn)) {
+                    app::SpecialTitles::Instance().RefreshRoles();
+                    PushToast(ToastTone::Info, "Discord sync", "Refreshing your Discord roles...");
+                }
+                ButtonOptions disconnectBtn;
+                disconnectBtn.variant = ButtonVariant::Secondary;
+                if (Button("##disconnectDiscordRole",
+                           ImRect(actions.Min.x + bw + m.sm, actions.Min.y, actions.Min.x + bw * 2 + m.sm, actions.Max.y),
+                           "Disconnect", disconnectBtn)) {
+                    app::SpecialTitles::Instance().Disconnect();
+                    PushToast(ToastTone::Info, "Discord sync", "Discord role disconnected.");
+                }
+            }
+
+            // 2. All Special Titles Showcase Card
+            SkipTop(canvas, m.x3l);
+            struct SpecialRoleDisplay {
+                const char* key;
+                const char* title;
+                const char* iconPath;
+                uint32_t color;
+                uint32_t glow;
+            };
+            static constexpr SpecialRoleDisplay kStaffRoles[] = {
+                {"developer",         "RS DEVELOPER",         nullptr, 0xFF00BEu, 0xFF0070u},
+                {"admin",             "RS DISCORD ADMIN",     nullptr, 0xE74C3Cu, 0xE74C3Cu},
+                {"community_manager", "RS COMMUNITY MANAGER", nullptr, 0x44002Du, 0xFF86D5u},
+                {"core_contributor",  "RS CORE CONTRIBUTOR",  nullptr, 0x4CB81Eu, 0x00996Bu},
+                {"qa",                "RS QA TESTER",         nullptr, 0x9B59B6u, 0x6D3E7Fu},
+                {"senior_support",    "RS SENIOR SUPPORT",    nullptr, 0x3498DBu, 0x246A99u},
+                {"tier2_support",     "RS TIER 2 SUPPORT",    nullptr, 0x3498DBu, 0x246A99u},
+                {"tier1_support",     "RS TIER 1 SUPPORT",    nullptr, 0x3498DBu, 0x246A99u},
+            };
+            static constexpr SpecialRoleDisplay kSupporterRoles[] = {
+                {"vip_supporter",   "RS VIP SUPPORTER",   nullptr, 0xF1C40Fu, 0xA9890Au},
+                {"elite_supporter", "RS ELITE SUPPORTER", nullptr, 0xE67E22u, 0xA15818u},
+                {"supporter",       "RS SUPPORTER",       nullptr, 0x2ECC71u, 0x208F4Fu},
+            };
+            static constexpr SpecialRoleDisplay kHolidayRoles[] = {
+                {"holiday26_santas_helper", "RS SANTA'S HELPER '26", "images/holiday-roles/santas-helper.png", 0xFFE066u, 0xFF0000u},
+                {"holiday26_head_toymaker", "RS HEAD TOYMAKER '26",  "images/holiday-roles/head-toymaker.png", 0x3F79F4u, 0xFACC15u},
+                {"holiday26_holiday_hero",  "RS HOLIDAY HERO '26",   "images/holiday-roles/holiday-hero.png",  0xFF0000u, 0x008A03u},
+                {"holiday26_dasher",        "RS DASHER '26",         "images/holiday-roles/dasher.png",        0x38BDF8u, 0xBAE6FDu},
+                {"holiday26_dancer",        "RS DANCER '26",         "images/holiday-roles/dancer.png",        0x955BC9u, 0xFDE047u},
+                {"holiday26_prancer",       "RS PRANCER '26",        "images/holiday-roles/prancer.png",       0xF87171u, 0xF8FAFCu},
+                {"holiday26_vixen",         "RS VIXEN '26",          "images/holiday-roles/vixen.png",         0x22C55Eu, 0xFB7185u},
+                {"holiday26_donner",        "RS DONNER '26",         "images/holiday-roles/donner.png",        0x60A5FAu, 0x686868u},
+                {"holiday26_cupid",         "RS CUPID '26",          "images/holiday-roles/cupid.png",         0xFF5DA2u, 0xFBCFE8u},
+                {"holiday26_comet",         "RS COMET '26",          "images/holiday-roles/comet.png",         0x2268EEu, 0x000000u},
+                {"holiday26_blitzen",       "RS BLITZEN '26",        "images/holiday-roles/blitzen.png",       0x5561F7u, 0xFACC15u},
+                {"holiday26_rudolph",       "RS RUDOLPH '26",        "images/holiday-roles/rudolph.png",       0xFF1E38u, 0xFFD700u},
+            };
+            auto hexToCol = [](uint32_t rgb) -> ImU32 {
+                return IM_COL32((rgb >> 16) & 0xFFu, (rgb >> 8) & 0xFFu, rgb & 0xFFu, 255u);
+            };
+            const float listInnerW = std::max(120.0f, canvas.GetWidth() - m.x3l * 2.0f);
+            const char* listDesc = "These special Discord roles grant exclusive in-game titles visible to all RocketSwap users. Roles you own are highlighted once synced above.";
+            const float listDescH = draw::TextWrappedHeight(type::Role::Body, listInnerW, listDesc);
+            const float chipGap = m.sm;
+            const float chipH = 44.0f * scale;
+            const int chipCols = listInnerW >= 680.0f * scale ? 3 : (listInnerW >= 420.0f * scale ? 2 : 1);
+            const float chipW = (listInnerW - chipGap * static_cast<float>(chipCols - 1)) / static_cast<float>(chipCols);
+            const float subheadH = type::LineHeight(type::Role::Caption);
+            auto gridHeight = [&](int count) -> float {
+                const int rows = (count + chipCols - 1) / chipCols;
+                return rows * chipH + std::max(0, rows - 1) * chipGap;
+            };
+            const float staffGridH = gridHeight(static_cast<int>(std::size(kStaffRoles)));
+            const float suppGridH = gridHeight(static_cast<int>(std::size(kSupporterRoles)));
+            const float holGridH = gridHeight(static_cast<int>(std::size(kHolidayRoles)));
+            const float listCardH = m.x3l * 2.0f + type::LineHeight(type::Role::SectionTitle) + m.sm + listDescH +
+                                    m.xl + subheadH + m.sm + staffGridH +
+                                    m.xl + subheadH + m.sm + suppGridH +
+                                    m.xl + subheadH + m.sm + holGridH;
+            ImRect listCard = TakeTop(canvas, listCardH);
+            draw::Shadow(dl, listCard, m.radiusXl, 10.0f * scale, 0.25f);
+            Surface(listCard, SurfaceLevel::Raised, m.radiusXl);
+            draw::RectOutline(dl, listCard, c.borderSubtle, m.radiusXl);
+            ImRect li = Inset(listCard, m.x3l);
+            draw::TextIn(dl, type::Role::SectionTitle, TakeTop(li, type::LineHeight(type::Role::SectionTitle)),
+                         c.textPrimary, "Available Special Titles", draw::Align::Left);
+            SkipTop(li, m.sm);
+            draw::TextWrapped(dl, type::Role::Body, TakeTop(li, listDescH).Min, listInnerW, c.textSecondary, listDesc);
+
+            auto drawRoleGrid = [&](const char* groupTitle, const SpecialRoleDisplay* roles, int count, float gridH) {
+                SkipTop(li, m.xl);
+                draw::TextIn(dl, type::Role::Caption, TakeTop(li, subheadH), c.textTertiary, groupTitle, draw::Align::Left);
+                SkipTop(li, m.sm);
+                ImRect grid = TakeTop(li, gridH);
+                for (int i = 0; i < count; ++i) {
+                    const int rIdx = i / chipCols;
+                    const int cIdx = i % chipCols;
+                    const float x = grid.Min.x + static_cast<float>(cIdx) * (chipW + chipGap);
+                    const float y = grid.Min.y + static_cast<float>(rIdx) * (chipH + chipGap);
+                    const ImRect chip(x, y, x + chipW, y + chipH);
+                    const bool owned = st.synced && ownsRoleKey(roles[i].key);
+                    const bool active = owned && st.selectedTitle == roles[i].key;
+                    Surface(chip, SurfaceLevel::Inset, m.radiusMd);
+                    draw::RectOutline(dl, chip, active ? theme::Hex(roles[i].color) : (owned ? c.accentBorder : c.borderSubtle), m.radiusMd);
+
+                    float leftX = chip.Min.x + m.md;
+                    if (roles[i].iconPath != nullptr) {
+                        const float iconSz = 24.0f * scale;
+                        const ImRect iconBox(chip.Min.x + m.sm, chip.GetCenter().y - iconSz * 0.5f,
+                                             chip.Min.x + m.sm + iconSz, chip.GetCenter().y + iconSz * 0.5f);
+                        const auto iconTex = context.Image(roles[i].iconPath);
+                        if (iconTex.valid()) dl->AddImage(iconTex.id, iconBox.Min, iconBox.Max);
+                        leftX = iconBox.Max.x + m.sm;
+                    }
+                    const float swW = 22.0f * scale;
+                    const float swH = 10.0f * scale;
+                    const ImRect swatch(chip.Max.x - m.md - swW, chip.GetCenter().y - swH * 0.5f,
+                                        chip.Max.x - m.md, chip.GetCenter().y + swH * 0.5f);
+                    const ImU32 colA = hexToCol(roles[i].color);
+                    const ImU32 colB = hexToCol(roles[i].glow);
+                    dl->AddRectFilledMultiColor(swatch.Min, swatch.Max, colA, colB, colB, colA);
+                    draw::RectOutline(dl, swatch, c.borderSubtle, 2.0f * scale);
+
+                    const ImRect labelRect(leftX, chip.Min.y, swatch.Min.x - m.sm, chip.Max.y);
+                    draw::TextIn(dl, type::Role::BodyStrong, labelRect,
+                                 owned ? c.textPrimary : c.textSecondary, roles[i].title, draw::Align::Left);
+                }
+            };
+            drawRoleGrid("STAFF & CONTRIBUTORS", kStaffRoles, static_cast<int>(std::size(kStaffRoles)), staffGridH);
+            drawRoleGrid("SUPPORTER ROLES", kSupporterRoles, static_cast<int>(std::size(kSupporterRoles)), suppGridH);
+            drawRoleGrid("HOLIDAY '26 LIMITED-TIME ROLES", kHolidayRoles, static_cast<int>(std::size(kHolidayRoles)), holGridH);
+
+            SkipTop(canvas, PageBottomPadding());
+            ReserveTo(canvas.Min.y);
+        }
+        EndScrollArea();
+        return;
+    }
 
     if (s.activeTab == 1) {
         struct Preset { const char* color; const char* glow; };

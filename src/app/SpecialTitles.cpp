@@ -73,6 +73,7 @@ std::string LabelForKey(const std::string& key) {
         {"developer", "RS DEVELOPER"},
         {"admin", "RS DISCORD ADMIN"},
         {"community_manager", "RS COMMUNITY MANAGER"},
+        {"core_contributor", "RS CORE CONTRIBUTOR"},
         {"qa", "RS QA TESTER"},
         {"senior_support", "RS SENIOR SUPPORT"},
         {"tier2_support", "RS TIER 2 SUPPORT"},

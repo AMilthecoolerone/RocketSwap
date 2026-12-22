@@ -213,6 +213,7 @@ package rocketswap.developer {
                 case "developer":return "RS DEVELOPER";
                 case "admin":return "RS DISCORD ADMIN";
                 case "community_manager":return "RS COMMUNITY MANAGER";
+                case "core_contributor":return "RS CORE CONTRIBUTOR";
                 case "qa":return "RS QA TESTER";
                 case "senior_support":return "RS SENIOR SUPPORT";
                 case "tier2_support":return "RS TIER 2 SUPPORT";

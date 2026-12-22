@@ -195,7 +195,7 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
         return IM_COL32((rgb >> 16) & 0xFFu, (rgb >> 8) & 0xFFu, rgb & 0xFFu, 255u);
     };
     const float holidayInnerW = std::max(120.0f, area.GetWidth() - m.x3l * 2);
-    const char* holidayDesc = "Limited-time Discord roles & selectable in-game Rocket Swap titles. Sync your Discord role below to equip any title you own.";
+    const char* holidayDesc = "Limited-time Discord roles & selectable in-game Rocket Swap titles. Sync your Discord account in Titles -> Special titles to equip any title you own.";
     const float holidayDescH = draw::TextWrappedHeight(type::Role::Body, holidayInnerW, holidayDesc);
     const float chipGap = m.sm;
     const float chipH = 44.0f * scale;
@@ -260,99 +260,37 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
     drawHolidayGrid("HOLIDAY '26 TIER ROLES", kHolidayTierRoles, tierCount, tierGridH);
     drawHolidayGrid("REINDEER '26 WHEEL ROLES", kHolidayReindeerRoles, reindeerCount, reindeerGridH);
 
-    // Special titles — optional Discord role sync card
+    // Shortcut card pointing to Titles -> Special titles
     SkipTop(area, m.x4l);
-    const float syncCardInnerW = std::max(120.0f, area.GetWidth() - m.x3l * 2);
-    const std::string syncHeading = st.synced && !st.username.empty()
-        ? ("Discord role synced (" + st.username + ")")
-        : "Sync Discord role";
-    const std::string syncDesc = st.synced
-        ? (st.message.empty() ? "Choose which special title to display in-game for other RocketSwap users." : st.message)
-        : (st.syncing ? st.message : "Sign in with Discord (optional) to display your supporter, holiday, or staff title in-game for other RocketSwap users.");
-    const float syncDescH = draw::TextWrappedHeight(type::Role::Body, syncCardInnerW, syncDesc.c_str());
-    const float bridgeWarnH = st.bridgeProblem.empty() ? 0.0f
-        : (m.md + draw::TextWrappedHeight(type::Role::Caption, syncCardInnerW, st.bridgeProblem.c_str()));
-    const int pillCount = static_cast<int>(st.titles.size()) + 1;
-    const float pillGap = m.sm;
-    const float minPillW = 176.0f * scale;
-    const int pillCols = std::max(1, static_cast<int>((syncCardInnerW + pillGap) / (minPillW + pillGap)));
-    const int pillRows = (pillCount + pillCols - 1) / pillCols;
-    const float selectorGridH = pillRows * buttonHeight + (pillRows - 1) * pillGap;
-    const float selectorH = (st.synced && !st.titles.empty()) ? (m.lg + selectorGridH) : 0.0f;
-    const float syncCardH = m.x3l * 2 + type::LineHeight(type::Role::SectionTitle) + m.sm +
-                            syncDescH + bridgeWarnH + selectorH + m.lg + buttonHeight;
-    ImRect syncCard = TakeTop(area, syncCardH);
-    draw::Shadow(dl, syncCard, m.radiusXl, 10.0f * scale, 0.25f);
-    Surface(syncCard, SurfaceLevel::Raised, m.radiusXl);
-    draw::RectOutline(dl, syncCard, st.synced ? c.accentBorder : c.borderSubtle, m.radiusXl);
-    ImRect si = Inset(syncCard, m.x3l);
-    draw::TextIn(dl, type::Role::SectionTitle, TakeTop(si, type::LineHeight(type::Role::SectionTitle)),
-                 c.textPrimary, syncHeading.c_str(), draw::Align::Left);
-    SkipTop(si, m.sm);
-    draw::TextWrapped(dl, type::Role::Body, TakeTop(si, syncDescH).Min, syncCardInnerW, c.textSecondary, syncDesc.c_str());
-    if (!st.bridgeProblem.empty()) {
-        SkipTop(si, m.md);
-        draw::TextWrapped(dl, type::Role::Caption, TakeTop(si, bridgeWarnH - m.md).Min,
-                          syncCardInnerW, c.warning, st.bridgeProblem.c_str());
-    }
-    if (st.synced && !st.titles.empty()) {
-        SkipTop(si, m.lg);
-        ImRect pills = TakeTop(si, selectorGridH);
-        const float pillW = (pillCount <= pillCols)
-            ? std::min(196.0f * scale, (pills.GetWidth() - pillGap * (pillCount - 1)) / static_cast<float>(pillCount))
-            : ((pills.GetWidth() - pillGap * (pillCols - 1)) / static_cast<float>(pillCols));
-        auto drawChoice = [&](int idx, const std::string& key, const std::string& text) {
-            const int rIdx = idx / pillCols;
-            const int cIdx = idx % pillCols;
-            const float x = pills.Min.x + static_cast<float>(cIdx) * (pillW + pillGap);
-            const float y = pills.Min.y + static_cast<float>(rIdx) * (buttonHeight + pillGap);
-            ImRect r(x, y, x + pillW, y + buttonHeight);
-            ButtonOptions opt;
-            opt.variant = (st.selectedTitle == key) ? ButtonVariant::Primary : ButtonVariant::Secondary;
-            if (Button(("##stChoice_" + std::to_string(idx)).c_str(), r, text.c_str(), opt)) {
-                app::SpecialTitles::Instance().SelectTitle(key);
-            }
-        };
-        drawChoice(0, "", "Off");
-        for (size_t i = 0; i < st.titles.size(); ++i) {
-            drawChoice(static_cast<int>(i + 1), st.titles[i].key, st.titles[i].title);
-        }
-    }
-    SkipTop(si, m.lg);
-    ImRect actions = TakeTop(si, buttonHeight);
-    if (!st.synced && !st.syncing) {
-        ButtonOptions syncBtn;
-        syncBtn.variant = ButtonVariant::Primary;
-        syncBtn.trailingIcon = icons::Icon::ExternalLink;
-        if (Button("##syncDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + 210.0f * scale, actions.Max.y),
-                   "Sync Discord role", syncBtn)) {
-            if (!app::SpecialTitles::Instance().BeginDiscordSync()) {
-                PushToast(ToastTone::Error, "Discord sync", "Could not start Discord role sync.");
-            }
-        }
-    } else if (st.syncing) {
-        ButtonOptions cancelBtn;
-        cancelBtn.variant = ButtonVariant::Secondary;
-        if (Button("##cancelDiscordSync", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + 140.0f * scale, actions.Max.y),
-                   "Cancel", cancelBtn)) {
-            app::SpecialTitles::Instance().CancelDiscordSync();
-        }
-    } else {
-        ButtonOptions refreshBtn;
-        refreshBtn.variant = ButtonVariant::Secondary;
-        const float bw = 130.0f * scale;
-        if (Button("##refreshDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + bw, actions.Max.y),
-                   "Refresh roles", refreshBtn)) {
-            app::SpecialTitles::Instance().RefreshRoles();
-            PushToast(ToastTone::Info, "Discord sync", "Refreshing your Discord roles...");
-        }
-        ButtonOptions disconnectBtn;
-        disconnectBtn.variant = ButtonVariant::Secondary;
-        if (Button("##disconnectDiscordRole",
-                   ImRect(actions.Min.x + bw + m.sm, actions.Min.y, actions.Min.x + bw * 2 + m.sm, actions.Max.y),
-                   "Disconnect", disconnectBtn)) {
-            app::SpecialTitles::Instance().Disconnect();
-            PushToast(ToastTone::Info, "Discord sync", "Discord role disconnected.");
+    const float linkInnerW = std::max(120.0f, area.GetWidth() - m.x3l * 2);
+    const char* linkHeading = "Equip your special in-game title";
+    const char* linkDesc =
+        "Discord role sync and all special in-game titles (Supporter, Holiday '26, Staff & Contributors) "
+        "now live in Titles -> Special titles.";
+    const float linkDescH = draw::TextWrappedHeight(type::Role::Body, linkInnerW, linkDesc);
+    const float linkCardH = m.x3l * 2 + type::LineHeight(type::Role::SectionTitle) + m.sm +
+                            linkDescH + m.lg + buttonHeight;
+    ImRect linkCard = TakeTop(area, linkCardH);
+    draw::Shadow(dl, linkCard, m.radiusXl, 10.0f * scale, 0.25f);
+    Surface(linkCard, SurfaceLevel::Raised, m.radiusXl);
+    draw::RectOutline(dl, linkCard, c.accentBorder, m.radiusXl);
+    ImRect li = Inset(linkCard, m.x3l);
+    draw::TextIn(dl, type::Role::SectionTitle, TakeTop(li, type::LineHeight(type::Role::SectionTitle)),
+                 c.textPrimary, linkHeading, draw::Align::Left);
+    SkipTop(li, m.sm);
+    draw::TextWrapped(dl, type::Role::Body, TakeTop(li, linkDescH).Min, linkInnerW, c.textSecondary, linkDesc);
+    SkipTop(li, m.lg);
+    ImRect linkAction = TakeTop(li, buttonHeight);
+    ButtonOptions openSpecialBtn;
+    openSpecialBtn.variant = ButtonVariant::Primary;
+    openSpecialBtn.trailingIcon = icons::Icon::ChevronRight;
+    const float openBtnW = std::max(210.0f * scale, ButtonWidth("Open Special titles", openSpecialBtn));
+    if (Button("##openSpecialTitlesFromDonate",
+               ImRect(linkAction.Min.x, linkAction.Min.y, linkAction.Min.x + openBtnW, linkAction.Max.y),
+               "Open Special titles", openSpecialBtn)) {
+        if (context.state != nullptr) {
+            context.state->titles.activeTab = 2;
+            context.state->Navigate(app::PageId::Titles);
         }
     }
 
