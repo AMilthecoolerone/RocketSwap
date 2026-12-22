@@ -49,6 +49,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -3656,28 +3657,70 @@ public:
         // never prevent Rocket League itself from launching.
         if (!tracker::ConfigureStatsApi(launchRoot))
             rs::ui::LogWarning("Game tracking", "Game tracking could not be configured. Match overlays may be unavailable. [RS-P03]");
-        bool introBrandingInstalled = false;
-        if (platform != LaunchPlatform::Heroic) {
+        // Run disjoint pre-launch stages in parallel while preserving ordering dependencies:
+        // - IntroLogo: only modifies WebCache/
+        // - NativePing: only modifies Engine.upk
+        // - NativeInventory (ProjectX.upk) -> then NativeAvatar (GFxShell_SF / Startup /
+        //   GFX_StartMenu / GFX_PlayMenuV4), because NativeAvatar verifies the developer-title
+        //   bridge that NativeInventory writes to NativeInventory/session.json + ProjectX.upk.
+        // All complete before RankSpoofBridge runs (which layers on top of GFxShell_SF / GFX_PlayMenuV4).
+        const auto assetsRoot = ExecutableFolder() / L"assets";
+        struct IntroLaunchResult {
+            bool installed = false;
+            bool fatal = false;
+            std::string error;
+        };
+        auto introFuture = std::async(std::launch::async, [platform, launchRoot]() -> IntroLaunchResult {
+            IntroLaunchResult res;
+            if (platform == LaunchPlatform::Heroic) return res;
             const bool recoveryWasPending =
                 std::filesystem::is_regular_file(IntroLogoRoot() / L"installed.json");
-            std::string brandingError;
-            introBrandingInstalled = InstallIntroLogoFiles(platform, launchRoot, brandingError);
-            if (!introBrandingInstalled) {
+            res.installed = InstallIntroLogoFiles(platform, launchRoot, res.error);
+            if (!res.installed) {
                 if (recoveryWasPending ||
                     std::filesystem::is_regular_file(IntroLogoRoot() / L"transaction.pending")) {
-                    lastError_ = brandingError;
-                    return false;
+                    res.fatal = true;
+                } else {
+                    LogIntroLogo("Skipped optional local start-screen branding: " + res.error);
                 }
-                LogIntroLogo("Skipped optional local start-screen branding: " + brandingError);
             }
+            return res;
+        });
+        auto pingFuture = std::async(std::launch::async, [launchRoot, assetsRoot]() {
+            return PrepareNativePing(launchRoot, assetsRoot);
+        });
+        const auto nativeInventory = PrepareNativeInventory(launchRoot, assetsRoot);
+        std::pair<bool, std::string> nativeAvatar{false, {}};
+        if (nativeInventory.first) {
+            nativeAvatar = PrepareNativeAvatar(launchRoot, assetsRoot);
         }
-        bool rollbackIntroBranding = introBrandingInstalled;
+
+        const auto introResult = introFuture.get();
+        const auto nativePing = pingFuture.get();
+
+        bool rollbackIntroBranding = introResult.installed;
         struct IntroBrandingGuard {
             bool& rollback;
             ~IntroBrandingGuard() {
                 if (rollback) { std::string ignored; RestoreIntroLogoFiles(ignored); }
             }
         } introBrandingGuard{rollbackIntroBranding};
+        bool rollbackInventory = nativeInventory.first;
+        struct InventoryGuard {
+            bool& rollback;
+            ~InventoryGuard() { if (rollback) RestoreNativeInventory(ExecutableFolder() / L"assets"); }
+        } inventoryGuard{rollbackInventory};
+        bool rollbackPing = nativePing.first;
+        struct PingGuard {
+            bool& rollback;
+            ~PingGuard() { if (rollback) RestoreNativePing(ExecutableFolder() / L"assets"); }
+        } pingGuard{rollbackPing};
+        bool rollbackAvatar = nativeAvatar.first;
+        struct AvatarGuard {
+            bool& rollback;
+            ~AvatarGuard() { if (rollback) RestoreNativeAvatar(ExecutableFolder() / L"assets"); }
+        } avatarGuard{rollbackAvatar};
+
         std::filesystem::path activeNameHelper;
         bool nameProxyArmed = false;
         const auto rollbackNameProxy = [&] {
@@ -3686,35 +3729,18 @@ public:
             RunHelperCleanup(activeNameHelper);
             nameProxyArmed = false;
         };
+
+        if (introResult.fatal) { lastError_ = introResult.error; rollbackNameProxy(); return false; }
+        if (!nativeInventory.first) { lastError_ = nativeInventory.second; rollbackNameProxy(); return false; }
+        if (!nativePing.first) { lastError_ = nativePing.second; rollbackNameProxy(); return false; }
+        if (!nativeAvatar.first) { lastError_ = nativeAvatar.second; rollbackNameProxy(); return false; }
+
         // Arm the shared launch-scoped Epic display proxy when Name Spoofing or
         // Fake Friends has an active rule. The helper reads per-user config
         // itself so account IDs and display names never appear in a process
         // command line. It also watches this RocketSwap process and cleans up
         // immediately if the app is force-closed.
         wchar_t localData[MAX_PATH]{};
-        // LaunchPage owns underglow before colors and item/title preparation.
-        // Rebuilding or restoring it here would overwrite those later layers.
-        const auto nativeInventory = PrepareNativeInventory(launchRoot, ExecutableFolder() / L"assets");
-        if (!nativeInventory.first) { lastError_ = nativeInventory.second; rollbackNameProxy(); return false; }
-        bool rollbackInventory = true;
-        struct InventoryGuard {
-            bool& rollback;
-            ~InventoryGuard() { if (rollback) RestoreNativeInventory(ExecutableFolder() / L"assets"); }
-        } inventoryGuard{rollbackInventory};
-        const auto nativePing = PrepareNativePing(launchRoot, ExecutableFolder() / L"assets");
-        if (!nativePing.first) { lastError_ = nativePing.second; rollbackNameProxy(); return false; }
-        bool rollbackPing = true;
-        struct PingGuard {
-            bool& rollback;
-            ~PingGuard() { if (rollback) RestoreNativePing(ExecutableFolder() / L"assets"); }
-        } pingGuard{rollbackPing};
-        const auto nativeAvatar = PrepareNativeAvatar(launchRoot, ExecutableFolder() / L"assets");
-        if (!nativeAvatar.first) { lastError_ = nativeAvatar.second; rollbackNameProxy(); return false; }
-        bool rollbackAvatar = true;
-        struct AvatarGuard {
-            bool& rollback;
-            ~AvatarGuard() { if (rollback) RestoreNativeAvatar(ExecutableFolder() / L"assets"); }
-        } avatarGuard{rollbackAvatar};
         // Titles own the underlying UI. Rank/reward display edits are applied
         // afterward and recover first under the shared rank-owner mutex.
         struct RankLaunchGuard {
@@ -3761,9 +3787,9 @@ public:
                 CloseHandle(pi.hThread);
                 rankGuard.process = pi.hProcess;
                 bool helperExited = false; DWORD helperCode = 0;
-                for (int attempt = 0; attempt < 600 && !std::filesystem::is_regular_file(ready); ++attempt) {
+                for (int attempt = 0; attempt < 3000 && !std::filesystem::is_regular_file(ready); ++attempt) {
                     if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) { helperExited = true; GetExitCodeProcess(pi.hProcess, &helperCode); break; }
-                    Sleep(100);
+                    Sleep(20);
                 }
                 if (!helperExited && !std::filesystem::is_regular_file(ready)) {
                     TerminateProcess(pi.hProcess, ERROR_TIMEOUT);
@@ -3844,9 +3870,18 @@ public:
                     lastError_ = "The local Epic display helper is missing.";
                     return false;
                 }
-                StopProcesses(L"RocketSwap.NameSpoofBridge.exe");
-                RunHelperCleanup(activeNameHelper);
-                const auto ready = dataRoot / L"NameSpoofing" / L"ready";
+                const auto nameStateDir = dataRoot / L"NameSpoofing";
+                const auto ready = nameStateDir / L"ready";
+                const auto proxySnapshot = nameStateDir / L"rs-proxy-snapshot.json";
+                std::error_code staleEc;
+                const bool staleNameProxy =
+                    ProcessRunning(L"RocketSwap.NameSpoofBridge.exe") ||
+                    std::filesystem::is_regular_file(proxySnapshot, staleEc) ||
+                    std::filesystem::is_regular_file(ready, staleEc);
+                if (staleNameProxy) {
+                    StopProcesses(L"RocketSwap.NameSpoofBridge.exe");
+                    RunHelperCleanup(activeNameHelper);
+                }
                 std::error_code readyError;
                 std::filesystem::remove(ready, readyError);
                 auto quote = [](const std::wstring& text) { return L"\"" + text + L"\""; };
@@ -3861,11 +3896,11 @@ public:
                 }
                 CloseHandle(pi.hThread);
                 bool helperExited = false; DWORD helperCode = 0;
-                for (int attempt = 0; attempt < 200 && !std::filesystem::is_regular_file(ready); ++attempt) {
+                for (int attempt = 0; attempt < 1000 && !std::filesystem::is_regular_file(ready); ++attempt) {
                     if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
                         helperExited = true; GetExitCodeProcess(pi.hProcess, &helperCode); break;
                     }
-                    Sleep(100);
+                    Sleep(20);
                 }
                 CloseHandle(pi.hProcess);
                 if (!std::filesystem::is_regular_file(ready)) {
