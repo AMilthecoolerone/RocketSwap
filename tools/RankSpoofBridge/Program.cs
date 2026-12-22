@@ -43,12 +43,15 @@ if (restoring) {
         if (GameRunning()) return 4;
         if (restoreScope == "season") { reward.Restore(); RestoreSelection.Save(root, restoreScope); return 0; }
         if (restoreScope == "all") reward.Restore();
-        if (!File.Exists(Path.Combine(backup, "GFX_PlayMenuV4_SF.upk.orig"))) return 3;
-        RestoreFile(); RestoreSelection.Save(root, restoreScope); File.Delete(ready); return 0;
+        var originalBackup = Path.Combine(backup, "GFX_PlayMenuV4_SF.upk.orig");
+        if (File.Exists(originalBackup)) { RestoreFile(); File.Delete(originalBackup); }
+        else if (File.Exists(ready)) return 3;
+        RestoreSelection.Save(root, restoreScope); File.Delete(ready); return 0;
     } catch { RocketSwap.PublicErrors.Report("Rank"); return 1; }
     finally { owner.ReleaseMutex(); }
 }
 cancel.Reset();
+bool hadPendingSession = File.Exists(ready);
 File.Delete(ready);
 var engine = Path.Combine(AppContext.BaseDirectory, "backend", "rank_spoof.exe");
 void Log(string message) { RocketSwap.PublicErrors.FromStatus("Rank", message); }
@@ -89,11 +92,13 @@ try {
     var live = Path.Combine(cooked, "GFX_PlayMenuV4_SF.upk"); var original = Path.Combine(backup, "GFX_PlayMenuV4_SF.upk.orig");
     var prepared = Path.Combine(stage, "GFX_PlayMenuV4_SF.upk");
     if (rankEnabled) {
-        if (!File.Exists(original)) File.Copy(live, original);
+        if (!hadPendingSession || !File.Exists(original)) File.Copy(live, original, true);
+        File.WriteAllText(ready, DateTime.UtcNow.ToString("O"));
         applied = true;
         File.Copy(prepared, live, true);
+    } else {
+        File.WriteAllText(ready, DateTime.UtcNow.ToString("O"));
     }
-    File.WriteAllText(ready, DateTime.UtcNow.ToString("O"));
     var deadline = DateTime.UtcNow.AddMinutes(2);
     while (!GameRunning() && DateTime.UtcNow < deadline && !cancel.WaitOne(500)) { }
     while (GameRunning()) Thread.Sleep(1000);
@@ -104,7 +109,7 @@ try {
 } finally {
     try { reward.Restore(); }
     catch { RocketSwap.PublicErrors.Report("Rank"); }
-    try { if (applied) RestoreFile(); }
+    try { if (applied) { RestoreFile(); File.Delete(Path.Combine(backup, "GFX_PlayMenuV4_SF.upk.orig")); } }
     catch { RocketSwap.PublicErrors.Report("Rank"); Environment.ExitCode = 1; }
     finally { File.Delete(ready); owner.ReleaseMutex(); }
 }

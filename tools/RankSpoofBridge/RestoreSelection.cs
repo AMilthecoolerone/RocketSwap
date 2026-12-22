@@ -12,7 +12,7 @@ internal static class RestoreSelection
         else {
             var state = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path))!.AsObject() : new JsonObject { ["version"] = 1, ["playlists"] = new JsonArray() };
             var playlists = state["playlists"]!.AsArray();
-            if (scope == "all") playlists.Clear();
+            if (scope == "all") { playlists.Clear(); fields[4] = "-1"; fields[5] = "-1"; }
             else {
                 int id = int.Parse(scope);
                 for (int i=playlists.Count-1; i>=0; --i)
