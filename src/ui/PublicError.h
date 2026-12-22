@@ -8,9 +8,9 @@ namespace rs::ui {
 // RS-H11: a program connecting to the local item/title proxy rejected its
 // certificate. The proxy records client=game|rocketswap|other|unknown and
 // whether the certificate was still trusted (report 24).
-inline const char* kLocalTlsOther = "Another program on your PC, usually antivirus or firewall HTTPS scanning, rejected RocketSwap's local item and title connection. Turn off its HTTPS or web scanning, or add Rocket League as an exception, then restart Rocket League. [RS-H11]";
+inline const char* kLocalTlsOther = "Another program on your PC, usually antivirus or firewall HTTPS scanning, rejected RocketSwap's local item and title connection. Add Rocket League as an exception in that program, then restart Rocket League. [RS-H11]";
 inline const char* kLocalTlsRemoved = "RocketSwap's local certificate was removed while Rocket League was running, so items and titles could not load. Close Rocket League, restart RocketSwap and launch again. [RS-H11]";
-inline const char* kLocalTlsGame = "Rocket League rejected RocketSwap's local item and title connection. Close Rocket League, restart RocketSwap and retry; if it repeats, turn off HTTPS scanning in your antivirus. [RS-H11]";
+inline const char* kLocalTlsGame = "Rocket League rejected RocketSwap's local item and title connection. Close Rocket League, restart RocketSwap and retry; if it repeats, add Rocket League as an exception in your antivirus. [RS-H11]";
 // RS-L05: the launcher accepted RocketSwap's request but Rocket League never
 // started (Epic's silent launch hides sign-in, install, update and verify
 // prompts). Shown after kGameStartWaitSeconds without RocketLeague.exe.
