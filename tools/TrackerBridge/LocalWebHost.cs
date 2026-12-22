@@ -30,8 +30,10 @@ internal static class LocalWebHost
             if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)) { await ApiAsync(c, path); return; }
             string name = path switch { "/mmr_overlay" => "overlay_mmr.html", "/ballspeed_overlay" => "overlay_ballspeed.html", _ => path.TrimStart('/') };
             if (name.StartsWith("static/", StringComparison.OrdinalIgnoreCase)) name = name[7..];
-            string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "tracker-web")); string file = Path.GetFullPath(Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar)));
-            if (!file.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) { c.Response.StatusCode = 404; c.Response.Close(); return; }
+            string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "tracker-web"));
+            string rootPrefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+            string file = Path.GetFullPath(Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar)));
+            if (!file.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) { c.Response.StatusCode = 404; c.Response.Close(); return; }
             c.Response.ContentType = Path.GetExtension(file).ToLowerInvariant() switch { ".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8", ".png" => "image/png", _ => "application/octet-stream" };
             c.Response.Headers["Content-Security-Policy"] = "default-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:8765; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
             c.Response.Headers["X-Content-Type-Options"] = "nosniff";
