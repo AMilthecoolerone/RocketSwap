@@ -397,13 +397,10 @@ namespace Rocket_Swap
                 {
                     shouldRestoreAddedTrust = !createdByRocketSwap;
 
-                    if (!CertificateAuthority.Shared.TrustRootCertificate())
-                    {
-                        throw new InvalidOperationException(
-                            "The HTTPS interception certificate was not trusted. The proxy was not started.");
-                    }
+                    HelperStart.AskForApproval(DataDirectory, CertificateAuthority.Shared.TrustRootCertificate);
                     if (!CertificateTrust.IsTrusted(currentRoot.Thumbprint))
-                        throw new InvalidOperationException("Windows did not trust RocketSwap's saved HTTPS certificate. The proxy was not started.");
+                        throw new CertificateApprovalException(declined: false,
+                            new InvalidOperationException("Windows did not trust RocketSwap's saved HTTPS certificate. The proxy was not started."));
 
                     if (shouldRestoreAddedTrust)
                         MarkCurrentRootCertificate(TrustCertificateMarkerFile);

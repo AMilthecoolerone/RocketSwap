@@ -3,6 +3,7 @@
 #include <cctype>
 #include <string>
 #include "backend/HelperLaunchError.h"
+#include "backend/NameHelperStart.h"
 
 namespace rs::ui {
 // RS-H11: a program connecting to the local item/title proxy rejected its
@@ -52,6 +53,8 @@ inline std::string PublicError(const std::string& input) {
     if(lower.find("[rs-s05]")!=std::string::npos)return "A managed game save still needs recovery. Close Rocket League and retry; keep the recovery backups. [RS-S05]";
     if(lower.find("[rs-s06]")!=std::string::npos)return "RocketSwap found saves for a different launcher. Check the launcher selected in Launch. Open Rocket League through the launcher you use, reach the main menu, then close it. [RS-S06]";
     if(lower.find("[rs-l05]")!=std::string::npos)return kGameNotStarted;
+    for(const char* message:backend::kNameHelperMessages)
+        if(input.find(message)!=std::string::npos)return message;
     if(lower.find("[rs-p06]")!=std::string::npos)
         return "Local scoreboard titles were skipped for this launch because a game file could not be prepared. Everything else still works. Verify game files in your launcher if this repeats. [RS-P06]";
     if(lower.find("[rs-s08]")!=std::string::npos)

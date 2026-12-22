@@ -34,6 +34,7 @@
 #include "backend/InventoryErrors.h"
 #include "backend/LaunchSupport.h"
 #include "backend/LaunchPreparation.h"
+#include "backend/NameHelperStart.h"
 #include "backend/LauncherSelection.h"
 #include "backend/SaveProfiles.h"
 #include "backend/TrackerRuntime.h"
@@ -3257,6 +3258,18 @@ bool CloseJoyToKeyProcesses(std::string& error) {
     return true;
 }
 
+// The error type and code the name helper left when it stopped, for reports.
+std::string NameHelperRecordedFailure(const std::filesystem::path& statusFile) {
+    std::ifstream input(statusFile, std::ios::binary);
+    const auto status = nlohmann::json::parse(input, nullptr, false);
+    if (!status.is_object()) return {};
+    std::string evidence;
+    for (const auto& [field, key] : {std::pair{"failure", "failure="}, std::pair{"failureCode", " hresult="}})
+        if (const auto value = status.find(field); value != status.end() && value->is_string())
+            evidence += key + value->get<std::string>();
+    return evidence;
+}
+
 void RunHelperCleanup(const std::filesystem::path& helper) {
     std::wstring command = QuoteArgument(helper.wstring()) + L" cleanup";
     STARTUPINFOW startup{sizeof(startup)}; startup.dwFlags = STARTF_USESHOWWINDOW;
@@ -3867,7 +3880,8 @@ public:
                 activeNameHelper = ExecutableFolder() / L"assets" / L"tools" / L"name-spoof" /
                                    L"RocketSwap.NameSpoofBridge.exe";
                 if (!std::filesystem::is_regular_file(activeNameHelper)) {
-                    lastError_ = "The local Epic display helper is missing.";
+                    lastError_ = HelperLaunchError(ERROR_FILE_NOT_FOUND) +
+                                 "\nTechnical cause:\nstage=name_helper_start result=missing";
                     return false;
                 }
                 const auto nameStateDir = dataRoot / L"NameSpoofing";
@@ -3882,8 +3896,11 @@ public:
                     StopProcesses(L"RocketSwap.NameSpoofBridge.exe");
                     RunHelperCleanup(activeNameHelper);
                 }
-                std::error_code readyError;
-                std::filesystem::remove(ready, readyError);
+                // HelperStart.cs keeps this marker while the Windows prompt is open.
+                const auto approval = nameStateDir / L"approval-pending";
+                const auto helperStatus = nameStateDir / L"session-status.json";
+                std::error_code staleFile;
+                for (const auto& stale : {ready, approval, helperStatus}) std::filesystem::remove(stale, staleFile);
                 auto quote = [](const std::wstring& text) { return L"\"" + text + L"\""; };
                 std::wstring command = quote(activeNameHelper.wstring()) + L" run-config " +
                                        std::to_wstring(GetCurrentProcessId());
@@ -3891,24 +3908,33 @@ public:
                 PROCESS_INFORMATION pi{};
                 if (!CreateProcessW(activeNameHelper.c_str(), command.data(), nullptr, nullptr, FALSE,
                                     CREATE_NO_WINDOW, nullptr, activeNameHelper.parent_path().c_str(), &si, &pi)) {
-                    lastError_ = "The Name Spoofer helper could not start.";
+                    const DWORD error = GetLastError();
+                    lastError_ = HelperLaunchError(error) +
+                                 "\nTechnical cause:\nstage=name_helper_start api=CreateProcessW win32=" + std::to_string(error);
                     return false;
                 }
                 CloseHandle(pi.hThread);
-                bool helperExited = false; DWORD helperCode = 0;
-                for (int attempt = 0; attempt < 1000 && !std::filesystem::is_regular_file(ready); ++attempt) {
-                    if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
-                        helperExited = true; GetExitCodeProcess(pi.hProcess, &helperCode); break;
-                    }
-                    Sleep(20);
-                }
+                const auto exists = [](const std::filesystem::path& file) {
+                    std::error_code ignored; return std::filesystem::is_regular_file(file, ignored);
+                };
+                const NameHelperWait helperWait = WaitForNameHelper(
+                    [&] { return exists(ready); },
+                    [&] { return WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0; },
+                    [&] {
+                        const bool pending = exists(approval);
+                        certificateApprovalPending.store(pending);
+                        return pending;
+                    },
+                    [] { return certificateApprovalAbandoned.load(); },
+                    [] { return std::chrono::steady_clock::now(); }, [] { Sleep(20); });
+                certificateApprovalPending.store(false);
+                DWORD helperCode = 0;
+                if (helperWait == NameHelperWait::Exited) GetExitCodeProcess(pi.hProcess, &helperCode);
                 CloseHandle(pi.hProcess);
-                if (!std::filesystem::is_regular_file(ready)) {
+                if (helperWait != NameHelperWait::Ready) {
                     StopProcesses(L"RocketSwap.NameSpoofBridge.exe");
                     RunHelperCleanup(activeNameHelper);
-                    lastError_ = helperExited
-                        ? "The local Epic display helper stopped before becoming ready (exit code " + std::to_string(helperCode) + ")."
-                        : "The local Epic display helper did not become ready within 20 seconds.";
+                    lastError_ = NameHelperFailure(helperWait, helperCode, NameHelperRecordedFailure(helperStatus));
                     return false;
                 }
                 nameProxyArmed = true;

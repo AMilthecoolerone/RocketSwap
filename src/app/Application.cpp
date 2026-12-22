@@ -12,6 +12,7 @@
 #include "backend/GameClose.h"
 #include "backend/LaunchPreparation.h"
 #include "backend/MatchMap.h"
+#include "backend/NameHelperStart.h"
 #include "backend/WorkshopSlots.h"
 #include "app/SpecialTitles.h"
 #include "app/HolidayEvent.h"
@@ -789,6 +790,12 @@ void Application::RenderFrame() {
     if (arenaBusy && !arenaProgress)
         arenaProgress = ui::PushProgressToast("Applying arena colors", "Preparing and verifying your colors.");
     if (!arenaBusy && arenaProgress) { ui::FinishProgressToast(arenaProgress); arenaProgress = 0; }
+    const bool approvalPending = backend::certificateApprovalPending.load();
+    static unsigned int approvalNotice = 0;
+    if (approvalPending && !approvalNotice)
+        approvalNotice = ui::PushProgressToast("Windows needs your approval",
+            "Choose Yes when Windows asks to trust RocketSwap's certificate. Name Spoofing and Fake Friends need it. The question may be behind another window.");
+    if (!approvalPending && approvalNotice) { ui::FinishProgressToast(approvalNotice); approvalNotice = 0; }
     ImGui::BeginDisabled(arenaBusy);
     shell_.Draw();
     ImGui::EndDisabled();
@@ -873,6 +880,7 @@ int Application::Run() {
 }
 
 void Application::Shutdown() {
+    backend::certificateApprovalAbandoned.store(true);
     if (gameCloseTask_.valid()) gameCloseTask_.wait();
     if (gameExitCleanupTask_.valid()) gameExitCleanupTask_.wait();
     quickChats_.reset();

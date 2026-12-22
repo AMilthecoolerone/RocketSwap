@@ -119,6 +119,35 @@ try
         CertificateTrust.ContainsIdentity(Array.Empty<X509Certificate2>(),newRoot.Thumbprint) ||
         !CertificateTrust.ContainsIdentity(new[]{oldRoot,newRoot},newRoot.Thumbprint))
         throw new Exception("An older certificate with the same subject must not approve the new identity.");
+    // Launch waits for the Windows prompt separately, so the marker must exist
+    // exactly while it is open, and each failure needs its own exit code.
+    string approval=Path.Combine(directory,HelperStart.ApprovalMarker);
+    bool markedWhileOpen=false;
+    HelperStart.AskForApproval(directory,()=>markedWhileOpen=File.Exists(approval));
+    if(!markedWhileOpen || File.Exists(approval)) throw new Exception("The approval marker must exist only while the prompt is open.");
+    int Refused(int hresult) {
+        try { HelperStart.AskForApproval(directory,()=>throw new CryptographicException(hresult)); }
+        catch(CertificateApprovalException error) {
+            if(File.Exists(approval)) throw new Exception("The approval marker outlived a refused prompt.");
+            return HelperStart.ExitCode(new InvalidOperationException("outer",error));
+        }
+        throw new Exception("A refused certificate must stop the helper.");
+    }
+    if(Refused(1223)!=10 || Refused(unchecked((int)0x800704C7))!=10) throw new Exception("Choosing No must be reported as declined.");
+    if(Refused(unchecked((int)0x80070005))!=11) throw new Exception("A Windows refusal must not be reported as the player's choice.");
+    using(var busy=new TcpListener(IPAddress.Loopback,0)) {
+        busy.Start();
+        try { using var second=new TcpListener(((IPEndPoint)busy.LocalEndpoint)); second.Start(); throw new Exception("Port conflict expected."); }
+        catch(SocketException error) { if(HelperStart.ExitCode(error)!=12) throw new Exception("A port conflict must be reported as such."); }
+    }
+    if(HelperStart.ExitCode(new InvalidOperationException())!=1) throw new Exception("Other failures keep the generic exit code.");
+    NameProxyStatus.Begin(directory);
+    NameProxyStatus.Fail(new InvalidOperationException("C:\\private-user",new CryptographicException(1223)));
+    NameProxyStatus.End();
+    string statusPath=Path.Combine(directory,"session-status.json"), statusText=File.ReadAllText(statusPath);
+    if(!statusText.Contains("\"failure\":\"CryptographicException\"") || statusText.Contains("private-user"))
+        throw new Exception("The status must keep the failure type and never its message.");
+    Console.WriteLine("PASS: approval marker, exit codes and failure status; no Windows prompt shown.");
     Console.WriteLine("PASS: same-subject old roots cannot approve a different saved identity; exact approved identity is reused.");
     Run("create");
     for(int i=0;i<3;i++) Run("reload");
