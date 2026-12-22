@@ -245,7 +245,7 @@ def restore_reward_layer(state, cooked, records):
         if digest(live)!=before:raise ValueError('Reward recovery failed verification')
     elif current!=before:
         original=state/'backups'/(title['original']+'.upk')
-        if current!=title['original'] or digest(original)!=current:
+        if current!=title['original'] or not original.is_file() or digest(original)!=current:
             if not (title['original'] in verified_stock('GFxShell_SF.upk') and current in verified_stock('GFxShell_SF.upk')):
                 raise ValueError('The menu changed outside title/reward preparation; it was preserved')
     journal.unlink()

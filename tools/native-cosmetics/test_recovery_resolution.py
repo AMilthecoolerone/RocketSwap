@@ -356,6 +356,34 @@ class InProcess(unittest.TestCase):
         self.assertTrue(journal.exists())
         self.assertEqual((cooked/'TAGame.upk').read_bytes(), unknown)
 
+    def test_restore_reward_layer_missing_backup_falls_through_to_verified_stock(self):
+        cooked = self.root/'reward_game/TAGame/CookedPCConsole'
+        cooked.mkdir(parents=True)
+        live = cooked/'GFxShell_SF.upk'
+        live.write_bytes(b'verified shell stock')
+        state = self.root/'NativeAvatar'
+        state.mkdir(parents=True)
+        rank_dir = self.root/'RankSpoofing'
+        (rank_dir/'Backups').mkdir(parents=True)
+        applied_title = b'applied title shell'
+        applied_hash = sha(applied_title)
+        (rank_dir/'Backups'/'GFxShell_SF.session-original').write_bytes(applied_title)
+        stock_hash = next(iter(avatar.verified_stock('GFxShell_SF.upk')))
+        journal = rank_dir/'reward-session.json'
+        journal.write_text(json.dumps(dict(
+            Target=str(live.resolve()),
+            Before=applied_hash,
+            After=sha(b'applied reward shell'),
+        )), encoding='utf-8')
+        records = dict(files={'GFxShell_SF.upk': dict(original=stock_hash, applied=applied_hash)})
+        orig_digest = avatar.digest
+        avatar.digest = lambda path: stock_hash if Path(path) == live else orig_digest(path)
+        try:
+            avatar.restore_reward_layer(state, cooked, records)
+        finally:
+            avatar.digest = orig_digest
+        self.assertFalse(journal.exists())
+
 
 @unittest.skipUnless(STOCK_PACKAGES, 'set ROCKETSWAP_STOCK_PACKAGES to a verified stock CookedPCConsole folder')
 class EndToEnd(unittest.TestCase):
