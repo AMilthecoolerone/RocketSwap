@@ -237,7 +237,7 @@ internal static class NativeGame
     internal static bool TryWindow(out Rect rect)
     {
         rect=default;IntPtr h=GetForegroundWindow();if(h==IntPtr.Zero)return false;GetWindowThreadProcessId(h,out uint pid);
-        try{if(!Process.GetProcessById((int)pid).ProcessName.Equals("RocketLeague",StringComparison.OrdinalIgnoreCase))return false;}catch{return false;}
+        try{using var process=Process.GetProcessById((int)pid);if(!process.ProcessName.Equals("RocketLeague",StringComparison.OrdinalIgnoreCase))return false;}catch{return false;}
         return GetWindowRect(h,out rect)&&rect.Right>rect.Left&&rect.Bottom>rect.Top;
     }
     internal static bool IsForeground()=>TryWindow(out _);
