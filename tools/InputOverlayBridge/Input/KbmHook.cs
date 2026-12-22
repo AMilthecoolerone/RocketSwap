@@ -54,7 +54,13 @@ public static class KbmHook
 
     public static bool Installed { get; private set; }
 
-    public static bool IsKeyDown(int virtualKey) => _keys[virtualKey & 0xFF];
+    public static bool IsKeyDown(int virtualKey) => virtualKey switch
+    {
+        0x10 => _keys[0x10] || _keys[0xA0] || _keys[0xA1],
+        0x11 => _keys[0x11] || _keys[0xA2] || _keys[0xA3],
+        0x12 => _keys[0x12] || _keys[0xA4] || _keys[0xA5],
+        _ => _keys[virtualKey & 0xFF]
+    };
 
     /// <summary>Returns accumulated mouse movement since the last call and resets it.</summary>
     public static (double dx, double dy) ConsumeMouseDelta()
