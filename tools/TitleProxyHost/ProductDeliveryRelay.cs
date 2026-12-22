@@ -79,6 +79,13 @@ namespace Rocket_Swap
         {
             try
             {
+                if (!AllowsCaller(context.Request.Headers["Origin"] ?? "", context.Request.Headers["Sec-Fetch-Site"] ?? ""))
+                {
+                    log?.Invoke("Items: local relay refused a request from a web page.", true);
+                    context.Response.StatusCode = 403;
+                    context.Response.Close();
+                    return;
+                }
                 if (context.Request.IsWebSocketRequest)
                     await HandleWebSocketAsync(context, token).ConfigureAwait(false);
                 else
@@ -90,6 +97,18 @@ namespace Rocket_Swap
                 log?.Invoke("Items: local relay request failed: " + ex.Message, true);
                 try { context.Response.StatusCode = 502; context.Response.Close(); } catch { }
             }
+        }
+
+        // Any web page can send requests to a local port, and browsers mark them
+        // with these headers. Rocket League is not a browser; an Origin naming
+        // its own servers is accepted in case a game build sends one.
+        internal static bool AllowsCaller(string origin, string fetchSite)
+        {
+            if (fetchSite.Length > 0) return false;
+            if (origin.Length == 0) return true;
+            return Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+                (uri.Host.Equals("psynet.gg", StringComparison.OrdinalIgnoreCase) ||
+                 uri.Host.EndsWith(".psynet.gg", StringComparison.OrdinalIgnoreCase));
         }
 
         private async Task HandleHttpAsync(HttpListenerContext context, CancellationToken token)
