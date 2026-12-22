@@ -73,13 +73,16 @@ inline std::string FlattenInventoryArmDetail(std::string_view detail) {
 
 // Public message for the stage, plus a technical cause the diagnostic
 // reporter captures (PublicError strips everything after the separator).
+// BeforeLiveDelivery means the game is open, and a restarted RocketSwap cannot
+// start the connection until it closes, so that advice closes the game first.
 inline std::string InventoryArmFailure(InventoryArmStage stage, InventoryArmStep step, std::string_view detail) {
     const bool settings = step == InventoryArmStep::SettingsPath || step == InventoryArmStep::SettingsWrite ||
                           step == InventoryArmStep::SettingsParse;
     const std::string problem = settings ? "its inventory settings could not be saved"
                                          : "the inventory connection could not start";
     std::string message = stage == InventoryArmStage::BeforeLiveDelivery
-        ? "No item was added because " + problem + ". Restart RocketSwap and try again. [RS-I02]"
+        ? "No item was added because " + problem +
+              ". Close Rocket League, restart RocketSwap, then launch the game through RocketSwap and try again. [RS-I02]"
         : "The item is saved for your next launch, but " + problem +
               ". Restart RocketSwap before launching. [RS-I02]";
     message += "\nTechnical cause:\nstage=";

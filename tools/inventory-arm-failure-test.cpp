@@ -52,7 +52,10 @@ int main() {
     const auto live = InventoryArmFailure(InventoryArmStage::BeforeLiveDelivery, InventoryArmStep::TitleRuntimeStart,
                                           "Title proxy port is in use.\nTechnical cause:\nbind 127.0.0.1:443 failed");
     const auto livePublic = rs::ui::PublicError(live);
-    check(livePublic.starts_with("No item was added because the inventory connection could not start."), "live public");
+    // The connection cannot start under a running game, so restarting only
+    // RocketSwap fails the same way. The message must say to close the game.
+    check(livePublic == "No item was added because the inventory connection could not start. Close Rocket League, "
+                        "restart RocketSwap, then launch the game through RocketSwap and try again. [RS-I02]", "live public");
     check(livePublic.find("Item added") == std::string::npos, "live must not claim the item was added");
     check(livePublic.find("[RS-I02]") != std::string::npos, "live code");
     const auto liveDetail = rs::app::CapturedDiagnosticDetail(livePublic, live);
@@ -71,7 +74,8 @@ int main() {
 
     // A runtime failure without detail is still captured with its stage.
     const auto bare = InventoryArmFailure(InventoryArmStage::BeforeLiveDelivery, InventoryArmStep::SettingsWrite, "");
-    check(rs::ui::PublicError(bare).starts_with("No item was added because its inventory settings could not be saved."), "bare public");
+    check(rs::ui::PublicError(bare).starts_with("No item was added because its inventory settings could not be saved. "
+                                                "Close Rocket League, restart RocketSwap,"), "bare public");
     check(rs::app::CapturedDiagnosticDetail(rs::ui::PublicError(bare), bare) ==
           "stage=arm_before_live_delivery step=settings_write detail=unreported", "bare detail");
 
