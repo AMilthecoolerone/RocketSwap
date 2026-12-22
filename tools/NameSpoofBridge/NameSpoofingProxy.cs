@@ -364,6 +364,19 @@ namespace Rocket_Swap
                     }
 
                     createdByRocketSwap = true;
+
+                    // Rotate legacy unconstrained 10-year roots or roots nearing expiry
+                    // to a fresh 90-day Epic-only Name-Constrained root.
+                    using var existingRoot = CertificateAuthority.Shared.GetRootCertificateCopy();
+                    if (existingRoot == null || CertificateAuthority.NeedsRotation(existingRoot))
+                    {
+                        DiagnosticLog("Rotating saved root certificate to a fresh 90-day Epic-constrained root.");
+                        UntrustCurrentRootCertificate(out _);
+                        using var rotatedRoot = CertificateAuthority.Shared.CreateNewRoot();
+                        if (rotatedRoot == null)
+                            throw new InvalidOperationException("The HTTPS interception certificate could not be rotated.");
+                        MarkCurrentRootCertificate(OwnedCertificateMarkerFile);
+                    }
                 }
                 else
                 {

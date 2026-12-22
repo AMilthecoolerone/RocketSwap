@@ -216,7 +216,7 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
 
     heading("Privacy");
     const float toggleWidth = ToggleSize().x;
-    const char* certificateHelp = "Off: approve once and keep it installed. On: remove it when the game closes; Windows asks again next launch.";
+    const char* certificateHelp = "Off (default): approve once every 90 days; the local root certificate is restricted to epicgames.com and epicgames.dev. On: remove it whenever the game closes; Windows asks again next launch.";
     const float certificateHeight = height(certificateHelp, toggleWidth);
     const char* presenceHelp = "Show RocketSwap and live match activity on Discord Desktop while Rocket League is running.";
     const float presenceHeight = height(presenceHelp, toggleWidth);

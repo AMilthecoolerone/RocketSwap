@@ -30,7 +30,7 @@ RocketSwap runs on your PC with your user's rights and changes game files and th
 - **Local proxies and certificates:** the name spoofing proxy or the title proxy:
   - decrypting traffic for sites other than the ones it needs;
   - being reachable from other computers;
-  - leaving its root certificate trusted, or the Windows proxy setting changed, after RocketSwap closes or its cleanup runs.
+  - installing an unconstrained root certificate (the name spoofing root CA must stay restricted by critical X.509 Name Constraints to `epicgames.com` and `epicgames.dev` with a 90-day lifetime), leaving the Windows proxy setting changed after RocketSwap closes, or failing to remove the root certificate on exit when **Automatic certificate removal** is enabled in Settings (title proxy always removes its 1-day `config.psynet.gg` certificate on exit).
 - **Files:** a helper writing, deleting or replacing files outside the Rocket League folder and RocketSwap's own folders.
 - **Archives and imports:** a crafted workshop map, texture pack, preset, sound or repair archive that makes RocketSwap write outside its target folder, run code, or crash in a way an attacker controls.
 - **Local channels:** another program on the same PC using RocketSwap's local game bridge or helpers to make it do something the user didn't ask for.
