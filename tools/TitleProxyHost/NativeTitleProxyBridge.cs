@@ -167,7 +167,6 @@ public static class NativeTitleProxyBridge
             string loadedConfig = CatalogConfigFile.Read(swapFile, cancellation);
             var config = CatalogProxyConfig.Parse(loadedConfig);
             if (!config.HasChanges) throw new InvalidDataException("No catalog changes were prepared.");
-            TitleCatalogProxy.CleanupStale();
             TitleCatalogProxy.Start(config, Log);
             started = true;
             cancellation.ThrowIfCancellationRequested();
