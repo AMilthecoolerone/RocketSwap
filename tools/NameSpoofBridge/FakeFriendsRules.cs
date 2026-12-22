@@ -60,12 +60,20 @@ namespace Rocket_Swap
             return result;
         }
 
+        private static bool IsFriendsListPath(string absolutePath)
+        {
+            if (!absolutePath.StartsWith(FriendsPathPrefix, StringComparison.OrdinalIgnoreCase))
+                return false;
+            string trimmed = absolutePath.TrimEnd('/');
+            return !trimmed.EndsWith("/blocklist", StringComparison.OrdinalIgnoreCase) &&
+                   !trimmed.EndsWith("/settings", StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static bool IsTargetRequest(string fullUrl)
         {
             if (!Uri.TryCreate(fullUrl, UriKind.Absolute, out Uri? uri) ||
                 !NameSpoofingRules.IsEpicHost(uri.Host)) return false;
-            return (uri.AbsolutePath.StartsWith(FriendsPathPrefix, StringComparison.OrdinalIgnoreCase) &&
-                    !uri.AbsolutePath.EndsWith("/blocklist", StringComparison.OrdinalIgnoreCase)) ||
+            return IsFriendsListPath(uri.AbsolutePath) ||
                    uri.AbsolutePath.Equals(NameSpoofingRules.AccountsPath,
                                            StringComparison.OrdinalIgnoreCase);
         }
@@ -78,8 +86,7 @@ namespace Rocket_Swap
                 !NameSpoofingRules.IsEpicHost(uri.Host)) return false;
             try
             {
-                if (uri.AbsolutePath.StartsWith(FriendsPathPrefix, StringComparison.OrdinalIgnoreCase) &&
-                    !uri.AbsolutePath.EndsWith("/blocklist", StringComparison.OrdinalIgnoreCase))
+                if (IsFriendsListPath(uri.AbsolutePath))
                     return TryAddFriends(body, entries, out updatedBody);
                 if (uri.AbsolutePath.Equals(NameSpoofingRules.AccountsPath,
                                             StringComparison.OrdinalIgnoreCase))
@@ -96,8 +103,7 @@ namespace Rocket_Swap
         {
             updatedBody = body;
             JObject root = JObject.Parse(body);
-            JArray friends = root["friends"] as JArray ?? new JArray();
-            if (root["friends"] == null) root["friends"] = friends;
+            if (root["friends"] is not JArray friends) return false;
             var existing = new HashSet<string>(
                 friends.OfType<JObject>().Select(item => item.Value<string>("accountId") ?? string.Empty),
                 StringComparer.OrdinalIgnoreCase);
