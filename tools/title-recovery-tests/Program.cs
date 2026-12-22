@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using RocketSwap;
 
@@ -78,6 +80,20 @@ internal static class Program
             Assert(Has("127.0.0.1 localhost\r\n127.0.0.1   CONFIG.psynet.gg # other tool\r\n"), "Unmanaged catalog entry missed.");
             Assert(!Has("# 127.0.0.1 config.psynet.gg\r\n127.0.0.1 localhost\n"), "Commented entry treated as active.");
             Assert(!Has("127.0.0.1 notconfig.psynet.gg\n"), "Different host treated as catalog entry.");
+            var isManaged = proxy.GetMethod("IsManagedTrustedRoot", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var markerOid = (string)proxy.GetField("ManagedCertificateExtensionOid", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            X509Certificate2 MakeCert(string cn, bool withMarker) {
+                using var rsa = RSA.Create(2048);
+                var req = new CertificateRequest("CN=" + cn, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                if (withMarker) req.CertificateExtensions.Add(new X509Extension(new Oid(markerOid), new byte[] { 0x05, 0x00 }, false));
+                return req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+            }
+            using (var currentCert = MakeCert("config.psynet.gg", true))
+                Assert((bool)isManaged.Invoke(null, new object[] { currentCert })!, "Current config.psynet.gg managed cert was skipped.");
+            using (var unmarkedCert = MakeCert("config.psynet.gg", false))
+                Assert(!(bool)isManaged.Invoke(null, new object[] { unmarkedCert })!, "Unmarked cert matched as managed.");
+            using (var unrelatedCert = MakeCert("example.com", true))
+                Assert(!(bool)isManaged.Invoke(null, new object[] { unrelatedCert })!, "Unrelated CN matched as managed.");
             Console.WriteLine("PASS: occupied 443/8025 refused, listeners retained, hosts/marker unchanged, actionable recovery messages.");
         } catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
         // No service was started. Avoid unrelated managed exit cleanup in a

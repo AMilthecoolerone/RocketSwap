@@ -2251,7 +2251,8 @@ namespace Rocket_Swap
                     X509NameType.SimpleName,
                     forIssuer: false);
                 return hasMarker &&
-                       string.Equals(commonName, LegacyCertificateCommonName, StringComparison.Ordinal);
+                       (string.Equals(commonName, CatalogHost, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(commonName, LegacyCertificateCommonName, StringComparison.Ordinal));
             }
             catch (ArgumentException)
             {
