@@ -5,6 +5,7 @@
 #include "backend/LaunchPreparation.h"
 #include "backend/LaunchSupport.h"
 #include "backend/SaveProfiles.h"
+#include "backend/SkippedFeature.h"
 #include "ui/PublicError.h"
 #include "backend/CarColors.h"
 #include "backend/NativeUnderglow.h"
@@ -343,19 +344,14 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                             // a game update, or a TAGame.upk changed elsewhere) are skipped
                             // with an RS-P05 notice after the first line; say so instead
                             // of failing launch.
-                            if (const auto notice = underglow.second.find('\n');
-                                notice != std::string::npos &&
-                                underglow.second.find("[RS-P05]", notice) != std::string::npos) {
-                                const auto text = underglow.second.substr(notice + 1);
-                                const auto split = text.find("\nTechnical cause:\n");
+                            if (const auto skipped = backend::ReadSkippedFeature(underglow.second)) {
                                 // A custom decal changes the No Decal body on purpose;
                                 // Underglow leaves that one file alone.
                                 if (CustomTexturesPage::CustomDecalApplied() &&
-                                    text.find(" skipped=1 package=body_grain_SF.upk ") != std::string::npos)
+                                    skipped->detail.find(" skipped=1 package=body_grain_SF.upk ") != std::string::npos)
                                     LogInfo("Underglow & Camber", "Underglow leaves the No Decal body to your custom decal.");
                                 else
-                                    LogWarningDetailed("Underglow & Camber", text.substr(0, split),
-                                        split == std::string::npos ? std::string{} : text.substr(split + 18));
+                                    LogWarningDetailed("Underglow & Camber", skipped->message, skipped->detail);
                             }
                             const auto colors = backend::PrepareCarColors(*gameRoot, assets);
                             if (!colors.first) return colors;
