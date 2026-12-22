@@ -25,9 +25,26 @@ internal static class LocalWebHost
         try
         {
             string path = c.Request.Url?.AbsolutePath ?? "/";
-            if (path.Equals("/rank_icon", StringComparison.OrdinalIgnoreCase)) { await RankIconAsync(c); return; }
-            if (path == "/ws" && c.Request.IsWebSocketRequest) { await SocketAsync((await c.AcceptWebSocketAsync(null)).WebSocket); return; }
-            if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)) { await ApiAsync(c, path); return; }
+            string? origin = c.Request.Headers["Origin"];
+            string? secFetchSite = c.Request.Headers["Sec-Fetch-Site"];
+            if (path.Equals("/rank_icon", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!LocalRequestPolicy.AllowLocalHttp(origin, secFetchSite)) { c.Response.StatusCode = 403; c.Response.Close(); return; }
+                await RankIconAsync(c);
+                return;
+            }
+            if (path.Equals("/ws", StringComparison.OrdinalIgnoreCase) && c.Request.IsWebSocketRequest)
+            {
+                if (!LocalRequestPolicy.AllowWebSocket(origin)) { c.Response.StatusCode = 403; c.Response.Close(); return; }
+                await SocketAsync((await c.AcceptWebSocketAsync(null)).WebSocket);
+                return;
+            }
+            if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!LocalRequestPolicy.AllowLocalHttp(origin, secFetchSite)) { c.Response.StatusCode = 403; c.Response.Close(); return; }
+                await ApiAsync(c, path);
+                return;
+            }
             string name = path switch { "/mmr_overlay" => "overlay_mmr.html", "/ballspeed_overlay" => "overlay_ballspeed.html", _ => path.TrimStart('/') };
             if (name.StartsWith("static/", StringComparison.OrdinalIgnoreCase)) name = name[7..];
             string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "tracker-web"));
@@ -97,8 +114,6 @@ internal static class LocalWebHost
             // Current ranked MMR for the playlist you're in + the last change,
             // maintained by MmrTracker from tracker.gg. Drives the MMR overlay.
             "/api/my_mmr" => MmrTracker.Current,
-            "/api/clear_session" => ClearSession(),
-            "/api/clear_history" => ClearHistory(),
             _ => new { ok = false, local_only = true, unavailable = true }
         };
         return value;
@@ -134,9 +149,6 @@ internal static class LocalWebHost
         }
         return name;
     }
-
-    private static object ClearSession() { tracker!.ClearSession(); return new { ok = true }; }
-    private static object ClearHistory() { tracker!.ClearHistory(); return new { ok = true }; }
 
     private static async Task SocketAsync(WebSocket ws)
     {

@@ -38,11 +38,6 @@ internal sealed class LocalTracker
     private readonly object gate = new(); private DateTime started = DateTime.Now; private readonly List<MatchRow> recent = new();
     private MatchLive live = new(); private int wins, losses, goals, assists, saves, shots; private bool connected; private DateTime lastFinalized=DateTime.MinValue;
     internal Snapshot Snapshot { get { lock (gate) return new(wins, losses, goals, assists, saves, shots, DateTime.Now - started, live.Clone(), recent.ToArray(), connected); } }
-    // Reset the running session totals (wins/losses/goals/… and elapsed time)
-    // from now, without touching recorded match history. Backs /api/clear_session.
-    internal void ClearSession() { lock (gate) { wins = losses = goals = assists = saves = shots = 0; started = DateTime.Now; Save(); } }
-    // Clear recorded match history. Backs /api/clear_history.
-    internal void ClearHistory() { lock (gate) { recent.Clear(); Save(); } }
     internal async Task RunAsync() { Load(); while (true) { try { await ReceiveAsync(); } catch { lock (gate) { connected = false; Save(); } } await Task.Delay(1500); } }
     private async Task ReceiveAsync()
     {
