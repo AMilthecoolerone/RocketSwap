@@ -3657,12 +3657,13 @@ public:
         // never prevent Rocket League itself from launching.
         if (!tracker::ConfigureStatsApi(launchRoot))
             rs::ui::LogWarning("Game tracking", "Game tracking could not be configured. Match overlays may be unavailable. [RS-P03]");
-        // Run the 4 completely disjoint pre-launch stages in parallel:
+        // Run disjoint pre-launch stages in parallel while preserving ordering dependencies:
         // - IntroLogo: only modifies WebCache/
-        // - NativeInventory: only modifies ProjectX.upk
         // - NativePing: only modifies Engine.upk
-        // - NativeAvatar: only modifies GFxShell_SF / Startup / GFX_StartMenu / GFX_PlayMenuV4
-        // All 4 complete before RankSpoofBridge runs (which layers on top of GFxShell_SF / GFX_PlayMenuV4).
+        // - NativeInventory (ProjectX.upk) -> then NativeAvatar (GFxShell_SF / Startup /
+        //   GFX_StartMenu / GFX_PlayMenuV4), because NativeAvatar verifies the developer-title
+        //   bridge that NativeInventory writes to NativeInventory/session.json + ProjectX.upk.
+        // All complete before RankSpoofBridge runs (which layers on top of GFxShell_SF / GFX_PlayMenuV4).
         const auto assetsRoot = ExecutableFolder() / L"assets";
         struct IntroLaunchResult {
             bool installed = false;
@@ -3685,20 +3686,17 @@ public:
             }
             return res;
         });
-        auto inventoryFuture = std::async(std::launch::async, [launchRoot, assetsRoot]() {
-            return PrepareNativeInventory(launchRoot, assetsRoot);
-        });
         auto pingFuture = std::async(std::launch::async, [launchRoot, assetsRoot]() {
             return PrepareNativePing(launchRoot, assetsRoot);
         });
-        auto avatarFuture = std::async(std::launch::async, [launchRoot, assetsRoot]() {
-            return PrepareNativeAvatar(launchRoot, assetsRoot);
-        });
+        const auto nativeInventory = PrepareNativeInventory(launchRoot, assetsRoot);
+        std::pair<bool, std::string> nativeAvatar{false, {}};
+        if (nativeInventory.first) {
+            nativeAvatar = PrepareNativeAvatar(launchRoot, assetsRoot);
+        }
 
         const auto introResult = introFuture.get();
-        const auto nativeInventory = inventoryFuture.get();
         const auto nativePing = pingFuture.get();
-        const auto nativeAvatar = avatarFuture.get();
 
         bool rollbackIntroBranding = introResult.installed;
         struct IntroBrandingGuard {
