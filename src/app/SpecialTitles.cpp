@@ -1,5 +1,7 @@
 #include "app/SpecialTitles.h"
 #include "app/ProjectLinks.h"
+#include "app/SpecialTitleRoster.h"
+#include "app/UpdateService.h"
 #include "update/UpdateSignature.h"
 
 #include <winsock2.h>
@@ -66,60 +68,6 @@ Json ReadJson(const std::filesystem::path& path) {
     if (std::filesystem::file_size(path, ec) > 131072 || ec) return Json::object();
     std::ifstream in(path, std::ios::binary);
     return Json::parse(in);
-}
-
-std::string LabelForKey(const std::string& key) {
-    static constexpr std::pair<const char*, const char*> kTitles[] = {
-        {"developer", "RS DEVELOPER"},
-        {"admin", "RS DISCORD ADMIN"},
-        {"community_manager", "RS COMMUNITY MANAGER"},
-        {"core_contributor", "RS CORE CONTRIBUTOR"},
-        {"qa", "RS QA TESTER"},
-        {"senior_support", "RS SENIOR SUPPORT"},
-        {"tier2_support", "RS TIER 2 SUPPORT"},
-        {"tier1_support", "RS TIER 1 SUPPORT"},
-        {"vip_supporter", "RS VIP SUPPORTER"},
-        {"elite_supporter", "RS ELITE SUPPORTER"},
-        {"supporter", "RS SUPPORTER"},
-        {"holiday26_holiday_hero", "RS HOLIDAY HERO '26"},
-        {"holiday26_head_toymaker", "RS HEAD TOYMAKER '26"},
-        {"holiday26_santas_helper", "RS SANTA'S HELPER '26"},
-        {"holiday26_rudolph", "RS RUDOLPH '26"},
-        {"holiday26_blitzen", "RS BLITZEN '26"},
-        {"holiday26_comet", "RS COMET '26"},
-        {"holiday26_cupid", "RS CUPID '26"},
-        {"holiday26_donner", "RS DONNER '26"},
-        {"holiday26_vixen", "RS VIXEN '26"},
-        {"holiday26_prancer", "RS PRANCER '26"},
-        {"holiday26_dancer", "RS DANCER '26"},
-        {"holiday26_dasher", "RS DASHER '26"},
-    };
-    for (const auto& [id, label] : kTitles) {
-        if (key == id) return label;
-    }
-    return {};
-}
-
-bool ValidHexColor(const std::string& value) {
-    return value.size() == 7 && value[0] == '#' &&
-           value.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos;
-}
-
-std::string NormalizePrimaryId(const std::string& text) {
-    std::string s = text;
-    if (s.size() > 2 && (s.ends_with("/0") || s.ends_with("|0"))) s.resize(s.size() - 2);
-    if (s.starts_with("Steam|")) {
-        const auto id = s.substr(6);
-        return (id.size() == 17 && id.starts_with("7656119") &&
-                id.find_first_not_of("0123456789") == std::string::npos) ? s : std::string{};
-    }
-    if (s.starts_with("Epic|")) s.erase(0, 5);
-    if (s.size() != 32) return {};
-    for (char& c : s) {
-        if (c >= 'A' && c <= 'F') c += 32;
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return {};
-    }
-    return "Epic|" + s;
 }
 
 std::wstring Utf8ToWide(const std::string& s) {
@@ -250,7 +198,9 @@ HttpResponse HttpRequest(const wchar_t* method, const std::wstring& path,
     parts.dwHostNameLength = 256;
     if (!WinHttpCrackUrl(baseUrl.c_str(), 0, 0, &parts)) return res;
 
-    HINTERNET session = WinHttpOpen(L"RocketSwap/2.7", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    // The real version, so the server can tell which titles this app knows.
+    const std::wstring agent = L"RocketSwap/" + Utf8ToWide(UpdateService::CurrentVersion());
+    HINTERNET session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) return res;
     WinHttpSetTimeouts(session, 8000, 8000, 10000, 10000);
@@ -358,32 +308,10 @@ bool ValidateAndSaveSignedRoster(const std::string& responseBody) {
         update::kSpecialTitlesRosterFormat, payload, signature, update::EmbeddedRosterPublicKeys());
     if (!verification.valid) return false;
 
-    const auto doc = Json::parse(payload);
-    if (doc.value("protocol", 0) != 2 || !doc.contains("roster") || !doc.at("roster").is_array()) return false;
-    const auto& entries = doc.at("roster");
-    if (entries.size() > 256) return false;
-
     const auto fetched = NowMs();
-    Json outRoster = Json::array();
-    for (const auto& entry : entries) {
-        const auto primary = NormalizePrimaryId(entry.value("primaryId", std::string{}));
-        const int ttl = entry.value("expiresInSeconds", 0);
-        const auto key = entry.value("titleKey", std::string{});
-        const auto color = entry.value("color", std::string{});
-        const auto glow = entry.value("glowColor", std::string{});
-        if (primary.empty() || ttl <= 0 || ttl > 90 || LabelForKey(key).empty() ||
-            !ValidHexColor(color) || !ValidHexColor(glow)) {
-            return false;
-        }
-        outRoster.push_back(Json{
-            {"primaryId", primary},
-            {"expiresAtMs", fetched + ttl * 1000LL},
-            {"titleKey", key},
-            {"color", color},
-            {"glowColor", glow},
-        });
-    }
-    WriteJson(Root() / L"roster.json", Json{{"protocol", 2}, {"fetchedAtMs", fetched}, {"roster", outRoster}});
+    const auto roster = ReadSpecialTitleRoster(Json::parse(payload), fetched);
+    if (!roster) return false;
+    WriteJson(Root() / L"roster.json", Json{{"protocol", 2}, {"fetchedAtMs", fetched}, {"roster", *roster}});
     return true;
 }
 
