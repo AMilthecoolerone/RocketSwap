@@ -35,16 +35,32 @@ if (args.Length > 0)
             if(root.Thumbprint!=File.ReadAllText(marker)) throw new Exception("Identity changed between processes");
             using var privateRoot=CertificateAuthority.Shared.GetRootCertificateWithPrivateKeyCopy() ?? throw new Exception("Signing key lost on restart");
             if(!privateRoot.HasPrivateKey) throw new Exception("Signing key lost on restart");
-            var leaf=CertificateAuthority.Shared.GetOrCreateLeafCertificate("rocketswap-certificate-test.invalid");
+            if(!CertificateAuthority.HasExpectedNameConstraints(root))
+                throw new Exception("Root CA is missing critical Epic-only X.509 Name Constraints.");
+            if(CertificateAuthority.NeedsRotation(root))
+                throw new Exception("Freshly created root CA unexpectedly requires rotation.");
+            if((root.NotAfter.ToUniversalTime()-root.NotBefore.ToUniversalTime()).TotalDays > CertificateAuthority.RootLifetimeDays + 2)
+                throw new Exception("Root CA lifetime exceeds the 90-day limit.");
+            bool ChainValid(X509Certificate2 testLeaf) {
+                using var testChain=new X509Chain();
+                testChain.ChainPolicy.TrustMode=X509ChainTrustMode.CustomRootTrust;
+                testChain.ChainPolicy.CustomTrustStore.Add(root);
+                testChain.ChainPolicy.RevocationMode=X509RevocationMode.NoCheck;
+                testChain.ChainPolicy.DisableCertificateDownloads=true;
+                return testChain.Build(testLeaf);
+            }
+            var leaf=CertificateAuthority.Shared.GetOrCreateLeafCertificate("api.epicgames.dev");
             if(leaf==null || !leaf.HasPrivateKey || leaf.Issuer!=root.Subject)
                 throw new Exception("Restored signing identity cannot issue a TLS certificate");
-            using var chain=new X509Chain();
-            chain.ChainPolicy.TrustMode=X509ChainTrustMode.CustomRootTrust;
-            chain.ChainPolicy.CustomTrustStore.Add(root);
-            chain.ChainPolicy.RevocationMode=X509RevocationMode.NoCheck;
-            chain.ChainPolicy.DisableCertificateDownloads=true;
-            if(!chain.Build(leaf)) throw new Exception("Restored leaf signature/chain failed: "+
-                string.Join(",",chain.ChainStatus.Select(s=>s.Status)));
+            if(!ChainValid(leaf)) throw new Exception("Restored Epic leaf signature/chain failed");
+            foreach(string allowedHost in new[]{"epicgames.com","epicgames.dev","account-public-service-prod.ol.epicgames.com","friends-public-service-prod.ol.epicgames.com"}) {
+                var allowedLeaf=CertificateAuthority.Shared.GetOrCreateLeafCertificate(allowedHost);
+                if(!ChainValid(allowedLeaf)) throw new Exception("Allowed Epic host rejected by Name Constraints: "+allowedHost);
+            }
+            foreach(string forbiddenHost in new[]{"rocketswap-certificate-test.invalid","example.com","google.com","discord.com","evil-epicgames.com","epicgames.com.evil.com","127.0.0.1"}) {
+                var forbiddenLeaf=CertificateAuthority.Shared.GetOrCreateLeafCertificate(forbiddenHost);
+                if(ChainValid(forbiddenLeaf)) throw new Exception("Non-Epic host accepted despite Name Constraints: "+forbiddenHost);
+            }
             foreach(var certificate in new[]{privateRoot,leaf}) {
                 using var signing=certificate.GetRSAPrivateKey();using var verifying=certificate.GetRSAPublicKey();
                 byte[] message=RandomNumberGenerator.GetBytes(32);
@@ -68,7 +84,7 @@ if (args.Length > 0)
             policy.CustomTrustStore.Add(root);
             try {
                 await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {
-                    TargetHost="rocketswap-certificate-test.invalid",CertificateChainPolicy=policy },timeout.Token);
+                    TargetHost="api.epicgames.dev",CertificateChainPolicy=policy },timeout.Token);
             } catch {
                 try { await serverTask; } catch(Exception serverError) { throw new Exception("Local TLS server rejected its certificate/key",serverError); }
                 throw;

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Concurrent;
+using System.Formats.Asn1;
+using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -10,6 +12,15 @@ internal sealed class CertificateAuthority : IDisposable
 {
     private const string DefaultRootSubject = "CN=RocketSwap Local Root CA, O=RocketSwap";
     private const string ServerAuthOid = "1.3.6.1.5.5.7.3.1";
+    internal const string NameConstraintsOid = "2.5.29.30";
+    internal const int RootLifetimeDays = 90;
+    internal const int RootRenewalMarginDays = 7;
+    private static readonly string[] PermittedDnsSubtrees =
+    {
+        "epicgames.com",
+        "epicgames.dev"
+    };
+    private static readonly byte[] ExpectedNameConstraintsValue = BuildNameConstraintsDer();
 
     internal static CertificateAuthority Shared { get; } = new CertificateAuthority();
 
@@ -119,10 +130,14 @@ internal sealed class CertificateAuthority : IDisposable
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(
             request.PublicKey,
             critical: false));
+        request.CertificateExtensions.Add(new X509Extension(
+            new Oid(NameConstraintsOid),
+            ExpectedNameConstraintsValue,
+            critical: true));
 
         using X509Certificate2 ephemeralRoot = request.CreateSelfSigned(
-            now.AddDays(-7),
-            now.AddYears(10));
+            now.AddDays(-1),
+            now.AddDays(RootLifetimeDays));
 
         byte[] pkcs12 = ephemeralRoot.Export(X509ContentType.Pkcs12, string.Empty);
         X509Certificate2 persisted;
@@ -318,6 +333,60 @@ internal sealed class CertificateAuthority : IDisposable
         {
             CryptographicOperations.ZeroMemory(pkcs12);
         }
+    }
+
+    internal static bool HasExpectedNameConstraints(X509Certificate2 certificate)
+    {
+        X509Extension? ext = certificate.Extensions[NameConstraintsOid];
+        return ext != null
+            && ext.Critical
+            && ext.RawData.AsSpan().SequenceEqual(ExpectedNameConstraintsValue);
+    }
+
+    internal static bool NeedsRotation(X509Certificate2 certificate, DateTimeOffset? utcNow = null)
+    {
+        DateTimeOffset now = utcNow ?? DateTimeOffset.UtcNow;
+        if (!HasExpectedNameConstraints(certificate))
+            return true;
+        DateTimeOffset notAfter = new DateTimeOffset(certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero);
+        return notAfter <= now.AddDays(RootRenewalMarginDays);
+    }
+
+    private static byte[] BuildNameConstraintsDer()
+    {
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        using (writer.PushSequence())
+        {
+            // permittedSubtrees [0] GeneralSubtrees
+            using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true)))
+            {
+                foreach (string dns in PermittedDnsSubtrees)
+                {
+                    using (writer.PushSequence())
+                    {
+                        // GeneralName dNSName [2] IMPLICIT IA5String
+                        writer.WriteCharacterString(
+                            UniversalTagNumber.IA5String,
+                            dns,
+                            new Asn1Tag(TagClass.ContextSpecific, 2, isConstructed: false));
+                    }
+                }
+            }
+
+            // excludedSubtrees [1] GeneralSubtrees — forbid IP literals (0.0.0.0/0 and ::/0)
+            using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 1, isConstructed: true)))
+            {
+                using (writer.PushSequence())
+                {
+                    writer.WriteOctetString(new byte[8], new Asn1Tag(TagClass.ContextSpecific, 7, isConstructed: false));
+                }
+                using (writer.PushSequence())
+                {
+                    writer.WriteOctetString(new byte[32], new Asn1Tag(TagClass.ContextSpecific, 7, isConstructed: false));
+                }
+            }
+        }
+        return writer.Encode();
     }
 
     private static string NormalizeHost(string host)
