@@ -12,6 +12,7 @@ internal sealed class RewardSession(string root, string cooked)
     internal void Apply(string prepared)
     {
         if (File.Exists(State)) throw new IOException("Previous reward session needs restoration");
+        Directory.CreateDirectory(Path.GetDirectoryName(Original)!);
         File.Copy(Live, Original, true);
         var snapshot = new Snapshot(Path.GetFullPath(Live), Hash(Original), Hash(prepared));
         var temp = State + ".tmp";
@@ -25,7 +26,7 @@ internal sealed class RewardSession(string root, string cooked)
         if (!File.Exists(State)) return;
         var snapshot = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(State)) ?? throw new IOException();
         if (!Path.GetFullPath(Live).Equals(snapshot.Target, StringComparison.OrdinalIgnoreCase) ||
-            Hash(Original) != snapshot.Before) throw new IOException("Reward backup mismatch");
+            !File.Exists(Original) || Hash(Original) != snapshot.Before) throw new IOException("Reward backup mismatch");
         var current = Hash(Live);
         if (current == snapshot.After) RankFiles.Restore(Original, Live);
         else if (current != snapshot.Before) throw new IOException("Menu changed since reward preparation");
