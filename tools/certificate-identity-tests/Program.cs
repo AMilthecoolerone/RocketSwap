@@ -124,6 +124,35 @@ try
     for(int i=0;i<3;i++) Run("reload");
     File.WriteAllText(ownership,new string('A',40)); Run("reject");
     Console.WriteLine("PASS: 3 fresh processes reuse the same root and signing key; mismatched ownership rejected; DPAPI protected. No trust store modified.");
+
+    // A replaced root must stay on record until Windows stops trusting it. The
+    // remover is a stand-in, so no certificate store is opened.
+    string retired=Path.Combine(directory,"retired.thumbprints");
+    void Expect(bool ok,string message) { if(!ok) throw new Exception(message); }
+    bool Blocked(string thumbprint,out string error) { error="blocked"; return false; }
+    bool Removed(string thumbprint,out string error) { error=""; return true; }
+    File.WriteAllText(identity,"old identity");
+    Expect(!RetiredCertificates.Retire(retired,identity,oldRoot.Thumbprint,Blocked),"A blocked removal must be reported.");
+    Expect(!File.Exists(identity),"The replaced identity must be gone before the new marker is written.");
+    Expect(RetiredCertificates.Read(retired).SequenceEqual(new[]{oldRoot.Thumbprint}),"A root that is still trusted must stay on record.");
+    Expect(!RetiredCertificates.Retire(retired,identity,newRoot.Thumbprint,Blocked)
+        && !RetiredCertificates.Retire(retired,identity,oldRoot.Thumbprint.ToLowerInvariant(),Blocked)
+        && RetiredCertificates.Read(retired).Length==2,"Each replaced root must be kept once.");
+    bool OnlyOld(string thumbprint,out string error) { error=""; return thumbprint==oldRoot.Thumbprint; }
+    Expect(!RetiredCertificates.RemoveTrust(retired,OnlyOld)
+        && RetiredCertificates.Read(retired).SequenceEqual(new[]{newRoot.Thumbprint}),"Only the root still trusted must stay on record.");
+    Expect(RetiredCertificates.RemoveTrust(retired,Removed) && !File.Exists(retired),"The record must go once nothing is trusted.");
+    File.WriteAllText(retired,"damaged");
+    Expect(RetiredCertificates.RemoveTrust(retired,Blocked) && !File.Exists(retired),"A damaged record must not fail every cleanup.");
+
+    // Roots from before the Epic-only limit lose trust whatever the setting is.
+    using var limitedAuthority=new CertificateAuthority();
+    using var limitedRoot=limitedAuthority.CreateNewRoot();
+    using var legacyRoot=oldRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-7),DateTimeOffset.UtcNow.AddYears(10));
+    Expect(NameSpoofingProxy.ShouldRemoveTrust(legacyRoot,false),"Cleanup must not keep an unlimited 10-year root.");
+    Expect(!NameSpoofingProxy.ShouldRemoveTrust(limitedRoot,false),"Cleanup must keep the current root by default.");
+    Expect(NameSpoofingProxy.ShouldRemoveTrust(limitedRoot,true),"Automatic certificate removal must still remove it.");
+    Console.WriteLine("PASS: replaced roots are remembered until removed; cleanup drops unlimited roots and keeps the current one.");
 }
 finally
 {
