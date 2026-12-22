@@ -52,7 +52,7 @@ public static class NativeTitleProxyBridge
 
     [UnmanagedCallersOnly(EntryPoint = "StartTitleProxy")]
     public static int StartTitleProxy(nint swapFilePointer)
-        => StartCore(Marshal.PtrToStringUni(swapFilePointer) ?? "", TimeSpan.FromSeconds(20));
+        => StartCore(Marshal.PtrToStringUni(swapFilePointer) ?? "", TimeSpan.FromSeconds(45));
 
     private static int StartCore(string swapFile, TimeSpan startupTimeout)
     {
