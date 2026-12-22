@@ -322,7 +322,14 @@ def encode_dds_mip_with_texconv(image_path: Path,
         "-o", str(out_dir),
         str(image_path),
     ]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    proc = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
     if proc.returncode != 0:
         raise ValueError(f"texconv failed for {image_path.name}: {proc.stdout.strip()}")
 
@@ -405,7 +412,14 @@ def tint_bc7_mip(raw: bytes,
         "-o", str(decode_dir),
         str(source_dds),
     ]
-    decoded = subprocess.run(decode_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    decoded = subprocess.run(
+        decode_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
     if decoded.returncode != 0:
         raise ValueError(f"texconv could not decode BC7 texture: {decoded.stdout.strip()}")
 
