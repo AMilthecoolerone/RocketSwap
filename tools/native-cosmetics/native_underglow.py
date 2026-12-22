@@ -106,6 +106,11 @@ def _ensure_dynamic_lights():
             pass
 
 
+def needs_live_body_templates(config):
+    """Only patch car body UPKs in live_lobby mode when Wheel Camber is enabled."""
+    return bool(config.get('camberEnabled', False))
+
+
 def prepare(args):
     began=time.monotonic()
     avatar.STOCK.update(STOCK)
@@ -122,9 +127,10 @@ def prepare(args):
     enabled = False
     live_lobby = bool(getattr(args, 'live_lobby', False))
     camber = normalize_camber(config.get('camberDegrees', 0.0)) if config.get('camberEnabled',True) and not live_lobby else 0.0
-    # Live edits still need the neutral rotation-enabled body templates loaded
-    # before native animation setup. Keep their cache independent of the slider.
-    body_camber = 1.0 if live_lobby else camber
+    # Live wheel edits need the neutral rotation-enabled body templates loaded
+    # before native animation setup. Skip all 183 body UPKs when Wheel Camber
+    # is disabled so normal launches only prepare TAGame.upk + MENU_Main_p.upk.
+    body_camber = (1.0 if needs_live_body_templates(config) else 0.0) if live_lobby else camber
     from live_appearance import wire as appearance_wire
     appearance_config=appearance_wire(state.parent) if live_lobby else ''
     if not enabled and camber == 0 and not live_lobby:return 'Underglow and wheel camber are disabled.'

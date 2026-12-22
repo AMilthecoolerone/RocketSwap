@@ -780,6 +780,14 @@ void MiscellaneousPage::DrawWheelCamber(const ImRect& content, PageContext& cont
     sliderRow("##wheelToe", "##resetWheelToe", "Front toe",
               config.wheelToe, 0.f, -45.f, 45.f, 1.f, "%.0f deg");
 
+    SkipTop(area, m.sm);
+    const char* camberLaunchNote =
+        "Enable Wheel Camber before launching Rocket League to allow live adjustments across all cars.";
+    const float camberNoteH = draw::TextWrappedHeight(type::Role::Caption, area.GetWidth() - m.xl * 2.f, camberLaunchNote);
+    draw::TextWrapped(dl, type::Role::Caption, ImVec2(area.Min.x + m.xl, area.Min.y),
+                      area.GetWidth() - m.xl * 2.f, c.textTertiary, camberLaunchNote);
+    SkipTop(area, camberNoteH);
+
     ReserveTo(area.Min.y + PageBottomPadding()); EndScrollArea();
 }
 

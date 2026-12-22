@@ -51,4 +51,10 @@ class AppearanceCaches(unittest.TestCase):
             unknown.save(built,['car.upk','glow.upk'])
             self.assertFalse(LegacyAppearance(root/'other',inputs,['car.upk','glow.upk']).load(out,['car.upk']))
 
+    def test_live_lobby_skips_car_bodies_when_camber_disabled(self):
+        from native_underglow import needs_live_body_templates
+        self.assertFalse(needs_live_body_templates({}))
+        self.assertFalse(needs_live_body_templates({'camberEnabled': False, 'camberDegrees': 20}))
+        self.assertTrue(needs_live_body_templates({'camberEnabled': True}))
+
 if __name__=='__main__':unittest.main()
