@@ -28,6 +28,9 @@ namespace Rocket_Swap
         private static readonly string TrustCertificateMarkerFile = Path.Combine(
             DataDirectory,
             "trusted-root.thumbprint");
+        private static readonly string RetiredCertificatesFile = Path.Combine(
+            DataDirectory,
+            "retired-roots.thumbprints");
         private static string? epicAccountId;
         private static string? spoofName;
         private static string? armedEpicAccountId;
@@ -70,7 +73,8 @@ namespace Rocket_Swap
                     if (started
                         || File.Exists(ResponseFile)
                         || File.Exists(OwnedCertificateMarkerFile)
-                        || File.Exists(TrustCertificateMarkerFile))
+                        || File.Exists(TrustCertificateMarkerFile)
+                        || File.Exists(RetiredCertificatesFile))
                     {
                         return true;
                     }
@@ -371,7 +375,10 @@ namespace Rocket_Swap
                     if (existingRoot == null || CertificateAuthority.NeedsRotation(existingRoot))
                     {
                         DiagnosticLog("Rotating saved root certificate to a fresh 90-day Epic-constrained root.");
-                        UntrustCurrentRootCertificate(out _);
+                        if (existingRoot != null
+                            && !RetiredCertificates.Retire(
+                                RetiredCertificatesFile, identityPath, existingRoot.Thumbprint, TryRemoveTrustedRootSilently))
+                            DiagnosticLog("The replaced root certificate is still trusted; cleanup will try again.");
                         using var rotatedRoot = CertificateAuthority.Shared.CreateNewRoot();
                         if (rotatedRoot == null)
                             throw new InvalidOperationException("The HTTPS interception certificate could not be rotated.");
@@ -440,6 +447,10 @@ namespace Rocket_Swap
         {
             error = null!;
 
+            // Independent of the current identity, which may be missing or unreadable.
+            if (!RetiredCertificates.RemoveTrust(RetiredCertificatesFile, TryRemoveTrustedRootSilently))
+                DiagnosticLog("A replaced root certificate is still trusted; the next cleanup will try again.");
+
             try
             {
                 CertificateIdentityStore.Load(Path.Combine(DataDirectory, "root-identity.dpapi"), OwnedCertificateMarkerFile);
@@ -467,8 +478,13 @@ namespace Rocket_Swap
             {
                 // Only a proven RocketSwap-owned root may retain trust. Proxy
                 // shutdown/restoration still happens independently of this policy.
-                if (!CertificateCleanupPolicy.ShouldRemoveOwnedRoot())
-                    return true;
+                // RocketSwap runs this cleanup when it opens, so a root from before
+                // the Epic-only limit goes even if Name Spoofing is never used again.
+                using (X509Certificate2? root = CertificateAuthority.Shared.GetRootCertificateCopy())
+                {
+                    if (root != null && !ShouldRemoveTrust(root, CertificateCleanupPolicy.ShouldRemoveOwnedRoot()))
+                        return true;
+                }
                 // Retain the reusable certificate, removing its trust silently.
                 if (!UntrustCurrentRootCertificate(out error))
                     return false;
@@ -492,6 +508,10 @@ namespace Rocket_Swap
             TryDeleteFile(TrustCertificateMarkerFile, "certificate-trust marker");
             return true;
         }
+
+        // The player's setting only keeps a certificate that is still fit to use.
+        internal static bool ShouldRemoveTrust(X509Certificate2 root, bool removalRequested) =>
+            removalRequested || CertificateAuthority.NeedsRotation(root);
 
         private static bool TryMarkerMatchesCurrentRoot(
             string markerFile,
