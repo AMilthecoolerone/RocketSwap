@@ -13,6 +13,10 @@ public:
     void Draw(const ImRect& content, PageContext& context) override;
 
 private:
+    app::uninstall::Plan uninstallPlan_;
+    bool showUninstall_ = false;
+    bool fullRemoval_ = false;
+    void DrawUninstall(PageContext& context);
     unsigned long long joyToKeyCheckAt_ = 0;
     bool repairing_=false;
     std::future<std::pair<bool,std::string>> repairTask_;

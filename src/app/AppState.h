@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "backend/Types.h"
+#include "app/Uninstall.h"
 #include "ui/theme/Theme.h"
 
 namespace rs::app {
@@ -155,6 +156,7 @@ struct LaunchState {
 };
 
 struct SettingsState {
+    uninstall::Choice uninstallRequested = uninstall::Choice::None;
     int sectionIndex = 0;
     bool folderSetupOpen = false;
 };

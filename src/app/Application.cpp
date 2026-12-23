@@ -43,6 +43,7 @@
 #include "ui/theme/Theme.h"
 #include "ui/theme/Typography.h"
 #include "app/GameFpsOverlay.h"
+#include "app/Uninstall.h"
 #include "app/WorkshopOverlay.h"
 #include "app/LegacyMigration.h"
 #include "app/Localization.h"
@@ -817,7 +818,16 @@ int Application::Run() {
     bool savedPresencePreference=state_.preferences.discordRichPresence;
     bool savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
     auto nextBackgroundFrame = std::chrono::steady_clock::time_point{};
+    auto uninstallConfirmed = uninstall::Choice::None;
     while (window_.PumpMessages()) {
+        if (state_.settings.uninstallRequested != uninstall::Choice::None) {
+            const auto choice = state_.settings.uninstallRequested;
+            state_.settings.uninstallRequested = uninstall::Choice::None;
+            if (!backend::launchPreparing.load() && window_.onCloseRequested()) {
+                uninstallConfirmed = choice;
+                break;
+            }
+        }
         // Error reports read the game folder from this copy, never from the UI state.
         if (backend_ && backend_->hub().game) backend::SetDiagnosticGameRoot(backend_->hub().game->Status().installPath);
         // Presence is a background service, not a drawing feature. Starting
@@ -876,7 +886,7 @@ int Application::Run() {
         RenderFrame();
     }
     Shutdown();
-    return 0;
+    return static_cast<int>(uninstallConfirmed);
 }
 
 void Application::Shutdown() {

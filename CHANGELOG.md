@@ -1,3 +1,7 @@
+# Unreleased
+
+- Added a removal dialog to Settings and a standalone Uninstall.exe. Choose between removing the app only and clearing shared RocketSwap data and installation backups.
+
 # RocketSwap v2.8.4
 
 Painted Default Items, Multi-Playlist Rank Spoofing, Season 25 Menu/Logo & Recovery Fixes - December 20, 2026.

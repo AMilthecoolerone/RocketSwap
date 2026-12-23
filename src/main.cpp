@@ -9,6 +9,7 @@
 
 #include "app/Application.h"
 #include "app/InstanceHandoff.h"
+#include "app/Uninstall.h"
 
 namespace {
 
@@ -170,9 +171,34 @@ int APIENTRY wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR commandLin
     ClearRocketSwapProxy();
     PrepareCrashNotice();
     SetUnhandledExceptionFilter(UnhandledCrash);
-    rs::app::Application application;
-    const int result = application.Run();
+    int result;
+    {
+        rs::app::Application application;
+        result = application.Run();
+    }
     ReleaseMutex(singleInstance);
     CloseHandle(singleInstance);
+    using rs::app::uninstall::Choice;
+    if (result == static_cast<int>(Choice::AppOnly) || result == static_cast<int>(Choice::Full)) {
+        wchar_t path[32768]{};
+        const auto n = GetModuleFileNameW(nullptr, path, 32768);
+        if (n && n < 32768) {
+            const auto root = std::filesystem::path(path).parent_path();
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION child{};
+            std::wstring command = result == static_cast<int>(Choice::Full)
+                ? L"Uninstall.exe --review-full" : L"Uninstall.exe --review-app";
+            if (CreateProcessW((root / L"Uninstall.exe").c_str(), command.data(), nullptr, nullptr, FALSE,
+                               0, nullptr, root.c_str(), &startup, &child)) {
+                CloseHandle(child.hThread);
+                CloseHandle(child.hProcess);
+                return 0;
+            }
+        }
+        MessageBoxW(nullptr, L"Cannot start Uninstall.exe. Check the RocketSwap installation folder.",
+                    L"Uninstall RocketSwap", MB_OK | MB_ICONERROR);
+        return 1;
+    }
     return result;
 }

@@ -191,7 +191,11 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     const float repairWidth = ButtonWidth(repairLabel, action);
     const float fixWidth = ButtonWidth(fixLabel, action);
     const float fixHeight = height(fixHelp, fixWidth);
-    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight);
+    const char* uninstallHelp = game.running ? "Close Rocket League first." :
+        "Review what to remove before closing RocketSwap.";
+    const float uninstallWidth = ButtonWidth("Uninstall", action);
+    const float uninstallHeight = height(uninstallHelp, uninstallWidth);
+    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight + uninstallHeight);
     action.disabled = game.running || repairing_;
     if (Button("##repairLaunch", row(repairRows, m.rowHeight, "Repair RocketSwap", nullptr,
                                     repairWidth, ButtonHeight(action.size), false), repairLabel, action)) {
@@ -211,6 +215,20 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     draw::TextIn(dl, type::Role::BodyStrong,
                  row(repairRows, m.rowHeight, "RocketSwap playtime", nullptr, playtimeWidth, m.controlSm, true),
                  c.textSecondary, playtime.c_str(), draw::Align::Right);
+    auto remove = action;
+    remove.variant = ButtonVariant::Danger;
+    remove.disabled = game.running || repairing_ || backend::launchPreparing.load();
+    if (Button("##uninstallRocketSwap", row(repairRows, uninstallHeight, "Uninstall RocketSwap",
+               uninstallHelp, uninstallWidth, ButtonHeight(remove.size), true), "Uninstall", remove)) {
+        try {
+            uninstallPlan_ = app::uninstall::Inspect(ExeRoot());
+            fullRemoval_ = false;
+            showUninstall_ = true;
+        } catch (...) {
+            PushToast(ToastTone::Error, "Uninstaller unavailable",
+                      "Check that Uninstall.exe and the assets folder are next to RocketSwap.exe.");
+        }
+    }
     note(itemsFixStatus_);
     SkipTop(area, m.x3l);
 
@@ -434,6 +452,79 @@ void SettingsPage::DrawPresets(ImRect& area, PageContext& context) {
     SkipTop(area,m.x3l);SectionHeading(TakeTop(area,SectionHeadingHeight("Share safely",nullptr,width)+m.lg),"Share safely",nullptr);ImRect note=TakeTop(area,std::round(104.f*theme::Active().scale()));Surface(note);draw::TextIn(dl,type::Role::Body,Inset(note,m.xl,m.lg),theme::C().textSecondary,"Preset imports use a strict file whitelist. Extra files inside a ZIP are ignored, and files are limited in size before extraction.",draw::Align::Left,false);SkipTop(area,PageBottomPadding());
 }
 
+void SettingsPage::DrawUninstall(PageContext& context) {
+    constexpr char id[] = "##uninstallReview";
+    if (showUninstall_) { OpenModal(id); showUninstall_ = false; }
+    if (!ImGui::IsPopupOpen(id)) return;
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    const auto scale = theme::Active().scale();
+    ModalOptions modal;
+    modal.title = "Uninstall RocketSwap";
+    modal.description = "Choose what to remove. Rocket League and its saves stay in place.";
+    modal.width = 560.f * scale;
+    const float height = std::min((fullRemoval_ ? 300.f : 220.f) * scale, ImGui::GetMainViewport()->Size.y * .48f);
+    auto frame = BeginModal(id, modal, height, ButtonHeight(ButtonSize::Medium));
+    if (!frame.open) { EndModal(frame); return; }
+    auto body = frame.body;
+    auto choices = TakeTop(body, ButtonHeight(ButtonSize::Medium));
+    const auto half = (choices.GetWidth() - m.sm) * .5f;
+    ButtonOptions option;
+    option.selected = !fullRemoval_;
+    if (Button("##appOnly", ImRect(choices.Min, {choices.Min.x + half, choices.Max.y}),
+               "App only", option)) fullRemoval_ = false;
+    option.selected = fullRemoval_;
+    if (Button("##full", ImRect({choices.Max.x - half, choices.Min.y}, choices.Max),
+               "Full removal", option)) fullRemoval_ = true;
+    SkipTop(body, m.lg);
+    ImGui::SetCursorScreenPos(body.Min);
+    if (BeginScrollArea("##uninstallDetails", body.GetSize())) {
+        auto point = ImGui::GetCursorScreenPos();
+        const auto width = body.GetWidth() - m.md;
+        auto line = [&](const char* text, type::Role role, ImU32 color, float gap) {
+            point.y += draw::TextWrapped(ImGui::GetWindowDrawList(), role, point, width, color, text) + gap;
+        };
+        auto folder = [&](const std::filesystem::path& path) {
+            const auto utf8 = path.u8string();
+            line(reinterpret_cast<const char*>(utf8.c_str()), type::Role::Secondary, c.textSecondary, m.sm);
+        };
+        line(fullRemoval_ ? "Remove shared profiles, presets and recovery data for all copies on this account. Installation backups cannot be restored."
+                          : "Remove this copy and its desktop shortcut. Keep your settings, presets and backups.",
+             type::Role::Body, fullRemoval_ ? c.warning : c.textPrimary, m.lg);
+        line("Program folder", type::Role::BodyStrong, c.textPrimary, m.sm);
+        folder(uninstallPlan_.root);
+        if (fullRemoval_) {
+            if (!uninstallPlan_.data.empty()) {
+                line("Shared data", type::Role::BodyStrong, c.textPrimary, m.sm);
+                for (const auto& path : uninstallPlan_.data) folder(path);
+            }
+            if (!uninstallPlan_.backups.empty()) {
+                line("Installation backups", type::Role::BodyStrong, c.textPrimary, m.sm);
+                for (const auto& path : uninstallPlan_.backups) folder(path);
+            }
+        }
+        point.y += m.sm;
+        line("Restore any textures or graphics settings you want to undo first. If you continue, RocketSwap will close and ask for final confirmation.",
+             type::Role::Secondary, c.textSecondary, m.sm);
+        ReserveTo(point.y);
+    }
+    EndScrollArea();
+    ButtonOptions next;
+    next.variant = ButtonVariant::Danger;
+    next.disabled = repairing_ || backend::launchPreparing.load() || context.services.game->Status().running;
+    auto box = frame.footer;
+    box.Min.x = box.Max.x - ButtonWidth("Continue", next);
+    if (Button("##continueUninstall", box, "Continue", next)) {
+        using app::uninstall::Choice;
+        context.state->settings.uninstallRequested = fullRemoval_ ? Choice::Full : Choice::AppOnly;
+        CloseModal();
+    }
+    box.Max.x = box.Min.x - m.md;
+    box.Min.x = box.Max.x - ButtonWidth("Cancel");
+    if (Button("##cancelUninstall", box, "Cancel")) CloseModal();
+    EndModal(frame);
+}
+
 void SettingsPage::DrawFolderSetup(PageContext& context) {
     auto&s=context.state->settings;if(s.folderSetupOpen){OpenModal("Rocket League folder");s.folderSetupOpen=false;}
     bool required=true;{std::ifstream saved(DataRoot()/L"game-path.txt",std::ios::binary);std::string selected;std::getline(saved,selected);if(!selected.empty())required=!ValidGameFolder(std::filesystem::u8path(selected));}
@@ -626,6 +717,7 @@ void SettingsPage::Draw(const ImRect& content, PageContext& context) {
     EndScrollArea();
     ImGui::PopID();
     DrawFolderSetup(context);
+    DrawUninstall(context);
 }
 
 void SettingsPage::DrawLanguageSettings(ImRect& area, PageContext& context) {
