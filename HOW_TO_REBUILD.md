@@ -95,8 +95,8 @@ harmless.
 1. Rebuilds every bundled helper from source (`tools/build-feature-runtime.ps1`)
    and runs their test suites. **It writes the rebuilt helpers into this
    folder's `assets/tools`** (save helper, cosmetics helper, swapper, rank,
-   car colors, textures, menu customization and others). This is expected.
-   Back up `assets/tools` first if you need the previous binaries.
+   car colors, textures, menu customization, input overlay and others). This is
+   expected. Back up `assets/tools` first if you need the previous binaries.
 2. Configures CMake (Ninja, Release) and embeds the SHA-256 of
    `assets/tools/save-data/RocketSwap.SaveDataBridge.exe`. The app refuses a
    save helper with any other fingerprint (RS-S07).

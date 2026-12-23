@@ -49,6 +49,13 @@ try {
     $swapDestination = Join-Path $AssetsRoot 'tools/swapper'
     New-Item -ItemType Directory -Path $swapDestination -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $swapOutput 'RocketSwap.SwapperBridge.exe') -Destination $swapDestination -Force
+    # The input overlay has the same problem: its fixes only ship when it is rebuilt.
+    $overlayOutput = Join-Path $root 'build/feature-runtime/input-overlay'
+    dotnet publish (Join-Path $PSScriptRoot 'InputOverlayBridge/InputOverlayBridge.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o $overlayOutput -v quiet /clp:ErrorsOnly
+    if ($LASTEXITCODE -ne 0) { throw 'Input overlay runtime build failed.' }
+    $overlayDestination = Join-Path $AssetsRoot 'tools/input-overlay'
+    New-Item -ItemType Directory -Path $overlayDestination -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $overlayOutput 'RocketSwap.InputOverlayBridge.exe') -Destination $overlayDestination -Force
     & (Join-Path $PSScriptRoot 'RankRewardRuntime/build.ps1') -AssetsRoot $AssetsRoot
     if (-not $?) { throw 'Season-reward runtime build failed.' }
     & (Join-Path $PSScriptRoot 'build-car-colors.ps1') -AssetsRoot $AssetsRoot
