@@ -195,7 +195,7 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
         return IM_COL32((rgb >> 16) & 0xFFu, (rgb >> 8) & 0xFFu, rgb & 0xFFu, 255u);
     };
     const float holidayInnerW = std::max(120.0f, area.GetWidth() - m.x3l * 2);
-    const char* holidayDesc = "Limited-time Discord roles & selectable in-game Rocket Swap titles. Sync your Discord account in Titles -> Special titles to equip any title you own.";
+    const char* holidayDesc = "Limited-time Discord roles & selectable in-game Rocket Swap titles. Connect your Discord account in Titles -> Special titles to equip any title you own.";
     const float holidayDescH = draw::TextWrappedHeight(type::Role::Body, holidayInnerW, holidayDesc);
     const float chipGap = m.sm;
     const float chipH = 44.0f * scale;
@@ -265,7 +265,7 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
     const float linkInnerW = std::max(120.0f, area.GetWidth() - m.x3l * 2);
     const char* linkHeading = "Equip your special in-game title";
     const char* linkDesc =
-        "Discord role sync and all special in-game titles (Supporter, Holiday '26, Staff & Contributors) "
+        "All special in-game titles (Supporter, Holiday '26, Staff & Contributors) "
         "now live in Titles -> Special titles.";
     const float linkDescH = draw::TextWrappedHeight(type::Role::Body, linkInnerW, linkDesc);
     const float linkCardH = m.x3l * 2 + type::LineHeight(type::Role::SectionTitle) + m.sm +

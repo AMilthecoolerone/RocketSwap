@@ -63,6 +63,10 @@ void WriteJson(const std::filesystem::path& path, const Json& value) {
     WriteAtomic(path, value.dump());
 }
 
+void SaveChoice(const SpecialTitleChoice& choice) {
+    WriteJson(Root() / L"selection.json", Json{{"selectedTitle", choice.selected}, {"wornKey", choice.worn}});
+}
+
 Json ReadJson(const std::filesystem::path& path) {
     std::error_code ec;
     if (std::filesystem::file_size(path, ec) > 131072 || ec) return Json::object();
@@ -309,9 +313,10 @@ bool ValidateAndSaveSignedRoster(const std::string& responseBody) {
     if (!verification.valid) return false;
 
     const auto fetched = NowMs();
-    const auto roster = ReadSpecialTitleRoster(Json::parse(payload), fetched);
+    const auto document = Json::parse(payload);
+    const auto roster = ReadSpecialTitleRoster(document, fetched);
     if (!roster) return false;
-    WriteJson(Root() / L"roster.json", Json{{"protocol", 2}, {"fetchedAtMs", fetched}, {"roster", *roster}});
+    WriteJson(Root() / L"roster.json", Json{{"protocol", document.at("protocol")}, {"fetchedAtMs", fetched}, {"roster", *roster}});
     return true;
 }
 
@@ -332,15 +337,19 @@ void SpecialTitles::Start() {
         token_ = LoadProtectedToken();
         status_ = {};
         status_.synced = !token_.empty();
-        selectionSaved_ = false;
+        choice_ = {};
         try {
             const auto saved = ReadJson(Root() / L"selection.json");
             if (saved.is_object() && saved.contains("selectedTitle")) {
-                selectionSaved_ = true;
-                const auto sel = saved.value("selectedTitle", std::string{});
-                if (!sel.empty() && !LabelForKey(sel).empty()) status_.selectedTitle = sel;
+                choice_.saved = true;
+                const auto selected = saved.value("selectedTitle", std::string{});
+                const auto worn = saved.value("wornKey", std::string{});
+                // The first sync drops it if the player doesn't own it anymore.
+                if (ValidTitleKey(selected)) choice_.selected = selected;
+                if (ValidTitleKey(worn)) choice_.worn = worn;
             }
         } catch (...) {}
+        status_.selectedTitle = choice_.selected;
         refreshRequested_ = !token_.empty();
         changed_ = true;
     }
@@ -457,8 +466,8 @@ void SpecialTitles::RunOAuthLoopback(unsigned short /*port*/, std::string nonce,
             }
         }
         const std::string html = ok
-            ? "<!doctype html><html><body style='font-family:Segoe UI,sans-serif;background:#0e1117;color:#f1f5f9;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='text-align:center'><h2>Discord role synced</h2><p>You can close this tab and return to RocketSwap.</p></div></body></html>"
-            : "<!doctype html><html><body style='font-family:Segoe UI,sans-serif;background:#0e1117;color:#f1f5f9;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='text-align:center'><h2>Sync did not complete</h2><p>Return to RocketSwap and try again.</p></div></body></html>";
+            ? "<!doctype html><html><body style='font-family:Segoe UI,sans-serif;background:#0e1117;color:#f1f5f9;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='text-align:center'><h2>Discord connected</h2><p>You can close this tab and return to RocketSwap.</p></div></body></html>"
+            : "<!doctype html><html><body style='font-family:Segoe UI,sans-serif;background:#0e1117;color:#f1f5f9;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='text-align:center'><h2>Discord did not connect</h2><p>Return to RocketSwap and try again.</p></div></body></html>";
         const std::string resp = "HTTP/1.1 " + std::string(ok ? "200 OK" : "400 Bad Request") +
                                  "\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: " +
                                  std::to_string(html.size()) + "\r\n\r\n" + html;
@@ -474,7 +483,7 @@ void SpecialTitles::RunOAuthLoopback(unsigned short /*port*/, std::string nonce,
         SaveProtectedToken(receivedToken);
         token_ = std::move(receivedToken);
         status_.synced = true;
-        status_.message = "Checking your Discord roles...";
+        status_.message = "Checking your titles...";
         refreshRequested_ = true;
         changed_ = true;
         wake_.notify_all();
@@ -497,13 +506,17 @@ bool SpecialTitles::SelectTitle(const std::string& key) {
                                      [&](const auto& t) { return t.key == key; })) {
         return false;
     }
+    auto next = choice_;
+    next.selected = key;
+    next.saved = true;
+    next.picked = key;
     try {
-        WriteJson(Root() / L"selection.json", Json{{"selectedTitle", key}});
+        SaveChoice(next);
     } catch (...) {
         status_.message = "Could not save your special title choice.";
         return false;
     }
-    selectionSaved_ = true;
+    choice_ = std::move(next);
     status_.selectedTitle = key;
     status_.active = false;
     changed_ = true;
@@ -524,8 +537,8 @@ void SpecialTitles::Disconnect() {
         status_.titles.clear();
         status_.selectedTitle.clear();
         status_.active = false;
-        status_.message = "Discord role disconnected.";
-        selectionSaved_ = false;
+        status_.message = "Discord disconnected.";
+        choice_ = {};
         changed_ = true;
         wake_.notify_all();
     }
@@ -560,6 +573,7 @@ void SpecialTitles::Run() {
     for (;;) {
         bool stop = false, changed = false, refresh = false;
         std::string token, selected;
+        std::optional<std::string> picked;
         {
             std::unique_lock lock(mutex_);
             wake_.wait_for(lock, std::chrono::seconds(1),
@@ -571,6 +585,7 @@ void SpecialTitles::Run() {
             refreshRequested_ = false;
             token = token_;
             selected = status_.selectedTitle;
+            picked = choice_.picked;
         }
 
         const long long tick = static_cast<long long>(GetTickCount64());
@@ -590,11 +605,12 @@ void SpecialTitles::Run() {
             if (gameId.empty()) clearRoster();
         }
 
-        // 1. Optional publisher heartbeat / role refresh (only when Discord synced).
+        // 1. Optional publisher heartbeat / title refresh (only when Discord is connected).
         const bool wantPublish = !stop && !token.empty() && !gameId.empty() && !selected.empty();
         const bool needWithdraw = published && !wantPublish && !publishedToken.empty();
         const bool needSync = refresh || needWithdraw ||
-                              (!stop && !token.empty() && (changed || gameChanged || (wantPublish && tick >= nextSyncTick)));
+                              (!stop && !token.empty() && (changed || gameChanged ||
+                                  ((!gameId.empty() || picked) && tick >= nextSyncTick)));
 
         if (needSync) {
             const std::string useToken = needWithdraw && token.empty() ? publishedToken : token;
@@ -611,7 +627,14 @@ void SpecialTitles::Run() {
                 } else {
                     req = {{"action", "status"}};
                 }
-                nextSyncTick = tick + 30000;
+                // Protocol 4: title text, and titles that need no Discord role.
+                req["protocol"] = 4;
+                req["refresh"] = refresh;
+                if (token.empty()) picked.reset();
+                if (picked) req["picked"] = *picked;
+                // A shown title lasts 90 seconds. While Off, only look now and
+                // then for a title chosen on the website.
+                nextSyncTick = tick + (wantPublish || picked ? 30000 : 120000);
                 const auto res = HttpRequest(L"POST", L"/titles/sync", req.dump(), useToken);
                 if (res.status == 401) {
                     SaveProtectedToken({});
@@ -621,51 +644,37 @@ void SpecialTitles::Run() {
                         status_.synced = false;
                         status_.titles.clear();
                         status_.active = false;
-                        status_.message = "Discord session expired. Click Sync Discord Role again.";
+                        status_.message = "Your Discord sign-in expired. Connect Discord again.";
+                    }
+                } else if (res.status == 409) {
+                    std::lock_guard lock(mutex_);
+                    if (token_ == useToken) {
+                        if (choice_.picked == picked) choice_.picked.reset();
+                        status_.active = false;
+                        status_.message = "This game account is linked to another Discord account, so your title can't be shown. Contact support to move it.";
                     }
                 } else if (res.status == 200) {
                     try {
                         const auto body = Json::parse(res.body);
                         if (body.value("success", false)) {
-                            std::vector<SpecialTitleOption> opts;
-                            if (body.contains("availableTitles") && body.at("availableTitles").is_array()) {
-                                for (const auto& item : body.at("availableTitles")) {
-                                    SpecialTitleOption o{
-                                        item.value("key", std::string{}),
-                                        {},
-                                        item.value("color", std::string{}),
-                                        item.value("glowColor", std::string{}),
-                                    };
-                                    o.title = LabelForKey(o.key);
-                                    if (!o.title.empty() && ValidHexColor(o.color) && ValidHexColor(o.glowColor)) {
-                                        opts.push_back(std::move(o));
-                                    }
-                                }
-                            }
                             std::lock_guard lock(mutex_);
                             if (token_ == useToken) {
                                 status_.discordId = body.value("discordId", std::string{});
                                 status_.username = body.value("username", std::string{});
-                                status_.titles = std::move(opts);
                                 status_.active = body.value("active", false);
 
-                                // First sync: automatically pick highest owned role.
-                                if (!selectionSaved_ && !status_.titles.empty()) {
-                                    status_.selectedTitle = status_.titles.front().key;
-                                    selectionSaved_ = true;
-                                    try { WriteJson(Root() / L"selection.json", Json{{"selectedTitle", status_.selectedTitle}}); } catch (...) {}
+                                const auto before = choice_;
+                                ApplyTitleReply(choice_, status_.titles, body, picked);
+                                status_.selectedTitle = choice_.selected;
+                                if (choice_.selected != before.selected) {
+                                    status_.active = false;
                                     if (!gameId.empty()) { changed_ = true; wake_.notify_all(); }
                                 }
-                                // If user lost their selected role, withdraw cleanly.
-                                if (!status_.selectedTitle.empty() &&
-                                    std::none_of(status_.titles.begin(), status_.titles.end(),
-                                                 [&](const auto& o) { return o.key == status_.selectedTitle; })) {
-                                    status_.selectedTitle.clear();
-                                    status_.active = false;
-                                    try { WriteJson(Root() / L"selection.json", Json{{"selectedTitle", ""}}); } catch (...) {}
+                                if (choice_.selected != before.selected || choice_.worn != before.worn) {
+                                    try { SaveChoice(choice_); } catch (...) {}
                                 }
                                 if (status_.titles.empty()) {
-                                    status_.message = "No special title role found on your Discord account.";
+                                    status_.message = "You don't have a special title yet.";
                                 } else if (status_.selectedTitle.empty()) {
                                     status_.message = "Special title is off. Your equipped game title is shown.";
                                 } else if (status_.active) {
@@ -686,7 +695,9 @@ void SpecialTitles::Run() {
         // 2. Always-on signed public roster fetch (while Rocket League is running).
         if (!gameId.empty() && tick >= nextRosterTick) {
             nextRosterTick = tick + 20000;
-            const auto res = HttpRequest(L"GET", L"/titles/roster");
+            auto res = HttpRequest(L"GET", L"/titles/roster/v4");
+            // A server without protocol 4 still has the older list.
+            if (res.status == 404) res = HttpRequest(L"GET", L"/titles/roster");
             if (res.status == 200) {
                 try {
                     ValidateAndSaveSignedRoster(res.body);

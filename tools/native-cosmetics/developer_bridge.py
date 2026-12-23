@@ -65,6 +65,23 @@ TITLE_KEYS={
     'holiday26_dasher',
 }
 
+def title_text_lines(entries,fetched,now):
+    """Protocol 4 lines, with each title's own text. A bad entry leaves out only that player."""
+    result=[];seen=set()
+    for entry in entries:
+        if len(result)>=256:break
+        try:
+            primary=normalize(entry['primaryId']);expires=entry['expiresAtMs'];title=entry['title']
+            colors=(entry['color'],entry['glowColor'])
+            ttl=min((expires-now)/1000,(fetched+45000-now)/1000)
+            if not primary or primary in seen or expires>fetched+90000 or ttl<=0:continue
+            if not all(re.fullmatch(r'#[0-9a-fA-F]{6}',c) for c in colors):continue
+            if not re.fullmatch(r'[\x20-\x7e]{1,32}',title) or not title.strip():continue
+        except (KeyError,TypeError):continue
+        seen.add(primary)
+        result.append('\t'.join((str(round(ttl,3)),primary,colors[0][1:],colors[1][1:],title)))
+    return result
+
 def roster(root,now=None):
     now=time.time()*1000 if now is None else now
     # Continue serving the old format for old native-service files.
@@ -73,9 +90,10 @@ def roster(root,now=None):
         path=root/'roster.json'
         if path.stat().st_size>131072:return header+'\n'
         document=json.loads(path.read_text('utf-8'));fetched=document['fetchedAtMs']
-        protocol=document['protocol'];header='RSDEV2' if protocol==2 else 'RSDEV1'
-        if protocol not in (1,2) or fetched>now+1000 or now-fetched>45000:return header+'\n'
+        protocol=document['protocol'];header={2:'RSDEV2',4:'RSDEV3'}.get(protocol,'RSDEV1')
+        if protocol not in (1,2,4) or fetched>now+1000 or now-fetched>45000:return header+'\n'
         entries=document['roster']
+        if protocol==4:return '\n'.join([header,*title_text_lines(entries if isinstance(entries,list) else [],fetched,now)])+'\n'
         if not isinstance(entries,list) or len(entries)>(256 if protocol==2 else 64):return header+'\n'
         result=[header];seen=set()
         for entry in entries:
