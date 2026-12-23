@@ -1,5 +1,6 @@
 #include "ui/PublicError.h"
 #include "backend/HelperLaunchError.h"
+#include "backend/SkippedFeature.h"
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -85,6 +86,19 @@ int main() {
         cars.find("cars whose game files") == std::string::npos || file.find("Verify game files") == std::string::npos ||
         cars.find("body_berry") != std::string::npos || file.find("TAGame") != std::string::npos)
         throw std::runtime_error("Underglow/camber RS-P05 message mapped incorrectly");
+    // Issue 128: Credits are left out with a warning, in their own words, and
+    // the helper's reason stays in the technical part.
+    const auto credits = rs::backend::ReadSkippedFeature("Appearance was not prepared.\nCredits were skipped because the game file "
+        "TAGame.upk is a version RocketSwap does not support. [RS-P05]\nTechnical cause:\nstage=appearance_compatibility features=credits");
+    const auto creditsShown = credits ? rs::ui::PublicError(credits->message) : std::string{};
+    if (!credits || credits->detail != "stage=appearance_compatibility features=credits" ||
+        creditsShown.find("Credits were skipped") != 0 || creditsShown.find("Verify game files") == std::string::npos ||
+        creditsShown.find("TAGame") != std::string::npos || creditsShown.find("Underglow") != std::string::npos ||
+        rs::ui::PublicError(creditsShown) != creditsShown)
+        throw std::runtime_error("Credits RS-P05 message mapped incorrectly: " + creditsShown);
+    if (rs::backend::ReadSkippedFeature("Headlights and cosmetic credits prepared. Originals restore after game exit.") ||
+        rs::backend::ReadSkippedFeature("Failed\nwithout a notice"))
+        throw std::runtime_error("A result without an RS-P05 notice is not a skipped feature");
     const std::string safe = "Close Rocket League before launching.";
     if (rs::ui::PublicError(safe) != safe) throw std::runtime_error("Actionable error changed");
     if (rs::ui::PublicError(safe + "\nTechnical cause:\nSystem.IOException: C:\\private-user\\file") != safe)

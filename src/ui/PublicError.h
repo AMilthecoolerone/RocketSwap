@@ -71,6 +71,8 @@ inline std::string PublicError(const std::string& input) {
     if(lower.find("[rs-p05]")!=std::string::npos){
         // Underglow / wheel camber skipped unverified game files. Package names
         // and hashes stay in the technical part for consented reports.
+        if(lower.find("credits were skipped")!=std::string::npos)
+            return "Credits were skipped for this launch because a game file is damaged or is a version RocketSwap does not support. No game files were changed and other features still work. Verify game files in your launcher, then launch again. [RS-P05]";
         if(lower.find("skipped because")!=std::string::npos)
             return "Underglow or wheel camber was skipped because a game file is a version RocketSwap does not support. No game files were changed and other features still work. Verify game files in your launcher, then retry. [RS-P05]";
         return "Wheel camber skipped cars whose game files RocketSwap does not support yet. Other cars and features still work. [RS-P05]";

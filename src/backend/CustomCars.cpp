@@ -4,6 +4,8 @@
 #include "backend/Appearance.h"
 #include "backend/NativeUnderglow.h"
 #include "backend/HelperLaunchError.h"
+#include "backend/SkippedFeature.h"
+#include "ui/ConsoleLog.h"
 #include <windows.h>
 #include <fstream>
 #include <algorithm>
@@ -157,7 +159,11 @@ std::pair<bool,std::string> PrepareAppearance(const std::filesystem::path& game,
 #else
     if(!s.headlightsEnabled&&!s.creditsEnabled)return {true,""};
 #endif
-    return Run(assets,game,{},false,false,true);
+    auto result=Run(assets,game,{},false,false,true);
+    // Credits are cosmetic: say they were left out and let the launch continue.
+    if(const auto skipped=ReadSkippedFeature(result.second);result.first&&skipped)
+        rs::ui::LogWarningDetailed("Credits",skipped->message,skipped->detail);
+    return result;
 }
 std::pair<bool,std::string> RestoreAppearance(const std::filesystem::path& assets){return Run(assets,{},{},true,false,true);}
 

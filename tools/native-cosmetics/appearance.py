@@ -1,6 +1,6 @@
 """Local headlights and cosmetic credits; retains recovery for retired sky edits."""
 from pathlib import Path
-import json,struct,hashlib,os,re,subprocess,sys,tempfile,time,uuid,shutil,io
+import json,struct,hashlib,os,re,subprocess,sys,tempfile,time,uuid,shutil,io,zlib
 import rl_upk_editor as u
 import native_avatar as avatar
 import headlights
@@ -66,6 +66,19 @@ def build_native_changes(source,target,keys,work,settings):
         if check.read_bytes()!=data:raise ValueError("Cosmetic wallet failed roundtrip verification.")
     return {('TAGame.upk',0,source.stat().st_size):(source.read_bytes(),target.read_bytes())}
 
+# What reading or editing a damaged or unsupported package raises. Disk errors
+# are not included: they need other advice and still stop the launch.
+UNREADABLE=(ValueError,LookupError,EOFError,OverflowError,struct.error,zlib.error)
+
+def skip_message(settings,source,error):
+    """Leave the feature out and say why, like Underglow does (issue 128)."""
+    from native_underglow import compatibility_notice,file_skip_sentence
+    features=[name for name in ('headlights','credits') if settings[name+'Enabled']]
+    notice=compatibility_notice([(file_skip_sentence(' and '.join(features).capitalize()+' were',source.name),
+                                  features,[(source.name,avatar.digest(source))])])
+    return ('Appearance was not prepared.'+notice+' reason='+type(error).__name__+
+            ' detail='+' '.join(str(error).split())[:400])
+
 def prepare(args):
     avatar.closed();state=Path(args.state)
     if (state/'session.json').exists():avatar.restore_coordinated(state)
@@ -83,7 +96,9 @@ def prepare(args):
             native_identity=appearance_results.inputs(cooked,args.keys,native_settings,False)
             def build_native():
                 return build_native_changes(source,target,args.keys,work,settings)
-            changes.update(appearance_results.resolve(state/"prepared",cooked,native_identity,build_native))
+            # This step has not changed a game file yet, so leaving the feature out is safe.
+            try:changes.update(appearance_results.resolve(state/"prepared",cooked,native_identity,build_native))
+            except UNREADABLE as error:return skip_message(settings,source,error)
 
         token=uuid.uuid4().hex;ready=state/('ready-'+token)
         command=[sys.executable] if getattr(sys,'frozen',False) else [sys.executable,str(Path(avatar.__file__).resolve())]
