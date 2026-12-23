@@ -157,29 +157,22 @@ internal sealed class CertificateAuthority : IDisposable
         return X509CertificateLoader.LoadCertificate(persisted.RawData);
     }
 
-    internal bool TrustRootCertificate()
+    // Shows the Windows trust prompt. Throws CryptographicException when the
+    // player declines it or Windows refuses the certificate.
+    internal void TrustRootCertificate()
     {
         byte[] publicCertBytes;
         lock (rootLock)
         {
             if (rootCertificate == null)
-                return false;
+                throw new InvalidOperationException("The saved HTTPS certificate is unavailable.");
             publicCertBytes = rootCertificate.Export(X509ContentType.Cert);
         }
 
-        try
-        {
-            using X509Certificate2 publicCert = X509CertificateLoader.LoadCertificate(publicCertBytes);
-            using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
-            store.Open(OpenFlags.ReadWrite);
-            store.Add(publicCert);
-            return true;
-        }
-        catch (CryptographicException)
-        {
-            // User declined the Windows root trust prompt or store rejected it.
-            return false;
-        }
+        using X509Certificate2 publicCert = X509CertificateLoader.LoadCertificate(publicCertBytes);
+        using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadWrite);
+        store.Add(publicCert);
     }
 
     internal X509Certificate2 GetOrCreateLeafCertificate(string host)

@@ -11,6 +11,7 @@ internal static class NameProxyStatus
     private static int requests, responses, rewrites, lastResponse;
     private static int epicConnects,epicRequests,launcherBypasses;
     private static string route = "", state = "starting";
+    private static string? failure, failureCode;
     private static bool routing;
 
     internal static void Begin(string directory) {
@@ -18,7 +19,7 @@ internal static class NameProxyStatus
             path = Path.Combine(directory, "session-status.json");
             requests = responses = rewrites = lastResponse = 0;
             epicConnects=epicRequests=launcherBypasses=0;
-            route = ""; state = "starting"; routing = false;
+            route = ""; state = "starting"; routing = false; failure = failureCode = null;
             Save();
         }
     }
@@ -52,6 +53,11 @@ internal static class NameProxyStatus
             state = "running"; routing = active; Save();
         }
     }
+    // The error type and code only: messages can contain paths.
+    internal static void Fail(Exception error) {
+        Exception cause = error.GetBaseException();
+        lock (Gate) { failure = cause.GetType().Name; failureCode = "0x" + cause.HResult.ToString("X8"); }
+    }
     internal static void End() {
         lock (Gate) { if (path != null) { state = "stopped"; routing = false; Save(); path = null; } }
     }
@@ -62,7 +68,7 @@ internal static class NameProxyStatus
                 state, routingActive = routing, matchedRequests = requests,
                 accountResponses = responses, rewrittenResponses = rewrites,
                 lastResponseCode = lastResponse, lastAccountRoute = route
-                ,epicConnects,epicRequests,launcherBypasses
+                ,epicConnects,epicRequests,launcherBypasses,failure,failureCode
             }));
             File.Move(temporary, path!, overwrite: true);
         } catch (IOException) { } catch (UnauthorizedAccessException) { }

@@ -278,7 +278,7 @@ if (instanceLease == null) {
 using var stopRequested = new EventWaitHandle(false, EventResetMode.ManualReset, ProxySessionLease.StopName);
 stopRequested.Reset();
 
-bool proxyStarted = false;
+bool proxyStarted = false, ready = false;
 try {
     NameProxyStatus.Begin(data);
     Log("Name helper v2 starting; interactive certificate deletion is disabled.");
@@ -297,6 +297,7 @@ try {
     SetRocketSwapProxy();
     NameProxyStatus.Routing(RocketSwapProxyIsActive());
     File.WriteAllText(readyPath, DateTime.UtcNow.ToString("O"));
+    ready = true;
     Log("Scoped Epic account proxy started.");
     // Launch is transactional in RocketSwap. A launcher that has not produced
     // the game within 90 seconds is treated as failed so the system proxy is
@@ -338,7 +339,12 @@ try {
         Thread.Sleep(500);
     }
     return 0;
-} catch (Exception ex) { Log("ERROR " + ex.Message); return 1; }
+} catch (Exception ex) {
+    // Until it is ready, RocketSwap is waiting and reports the failure itself.
+    if (ready) Log("ERROR " + ex.Message);
+    NameProxyStatus.Fail(ex);
+    return HelperStart.ExitCode(ex);
+}
 finally {
     // Once the proxy has started, every exit path must disarm it. Leaving a
     // system proxy or trusted interception root behind after a failed launch
