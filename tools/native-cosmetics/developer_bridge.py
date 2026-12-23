@@ -79,13 +79,15 @@ def roster(root,now=None):
         if not isinstance(entries,list) or len(entries)>(256 if protocol==2 else 64):return header+'\n'
         result=[header];seen=set()
         for entry in entries:
+            # Added in a newer version: leave out this player, not everyone.
+            if protocol==2 and entry['titleKey'] not in TITLE_KEYS:continue
             primary=normalize(entry['primaryId']);expires=entry['expiresAtMs']
             ttl=min((expires-now)/1000,(fetched+45000-now)/1000)
             if not primary or primary in seen or expires>fetched+90000:return header+'\n'
             seen.add(primary)
             if protocol==2:
                 key=entry['titleKey'];color=entry['color'];glow=entry['glowColor']
-                if key not in TITLE_KEYS or not all(isinstance(c,str) and re.fullmatch(r'#[0-9a-fA-F]{6}',c) for c in (color,glow)):return header+'\n'
+                if not all(isinstance(c,str) and re.fullmatch(r'#[0-9a-fA-F]{6}',c) for c in (color,glow)):return header+'\n'
                 suffix='\t'+key+'\t'+color[1:]+'\t'+glow[1:]
             else:suffix=''
             if ttl>0:result.append(str(round(ttl,3))+'\t'+primary+suffix)

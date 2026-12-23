@@ -54,6 +54,16 @@ class BridgeTests(unittest.TestCase):
         (self.root/'roster.json').write_text(json.dumps(doc));self.assertEqual(bridge.roster(self.root,110000),'RSDEV2\n')
         doc['roster'][0]['color']='#123456';doc['roster']*=257
         (self.root/'roster.json').write_text(json.dumps(doc));self.assertEqual(bridge.roster(self.root,110000),'RSDEV2\n')
+    def test_title_from_a_newer_version_hides_only_that_player(self):
+        ids=['Steam|76561198000000000',ID,'Steam|76561198000000001']
+        entries=[dict(primaryId=value,expiresAtMs=190000,titleKey=key,color='#123456',glowColor='#ABCDEF')
+            for value,key in zip(ids,('qa','title_from_a_newer_version','supporter'))]
+        (self.root/'roster.json').write_text(json.dumps(dict(protocol=2,fetchedAtMs=100000,roster=entries)))
+        self.assertEqual(bridge.roster(self.root,110000),'RSDEV2\n'
+            '35.0\t'+ids[0]+'\tqa\t123456\tABCDEF\n35.0\t'+ids[2]+'\tsupporter\t123456\tABCDEF\n')
+        del entries[1]['titleKey']
+        (self.root/'roster.json').write_text(json.dumps(dict(protocol=2,fetchedAtMs=100000,roster=entries)))
+        self.assertEqual(bridge.roster(self.root,110000),'RSDEV2\n')
     def request(self,path,headers=None):
         connection=http.client.HTTPConnection('127.0.0.1',self.port,timeout=3)
         try:
