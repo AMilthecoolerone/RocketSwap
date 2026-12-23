@@ -174,7 +174,9 @@ public partial class OverlayWindow : Window
         try
         {
             string processName = Path.GetFileNameWithoutExtension(Settings.GameProcess);
-            return Process.GetProcessesByName(processName).Length > 0;
+            Process[] processes = Process.GetProcessesByName(processName);
+            try { return processes.Length > 0; }
+            finally { foreach (Process p in processes) p.Dispose(); }
         }
         catch { return false; }
     }
@@ -186,7 +188,8 @@ public partial class OverlayWindow : Window
             GetWindowThreadProcessId(GetForegroundWindow(), out uint processId);
             if (processId == 0)
                 return false;
-            string name = Process.GetProcessById((int)processId).ProcessName;
+            using Process process = Process.GetProcessById((int)processId);
+            string name = process.ProcessName;
             return name.Replace(" ", string.Empty).Contains(Settings.GameProcess, StringComparison.OrdinalIgnoreCase);
         }
         catch { return false; }
