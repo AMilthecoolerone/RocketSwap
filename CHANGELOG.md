@@ -1,3 +1,7 @@
+# Unreleased
+
+- RocketSwap Setup now lets you choose an install folder and remembers it for future installations.
+
 # RocketSwap v2.8.4
 
 Painted Default Items, Multi-Playlist Rank Spoofing, Season 25 Menu/Logo & Recovery Fixes - December 20, 2026.
