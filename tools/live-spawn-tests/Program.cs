@@ -246,6 +246,7 @@ Check(LocalProductRegistry.Read(parallelRegistry).Count == 0, "Recovery resurrec
 Console.WriteLine("PASS: cached-inventory launch restore, stable IDs, reconnect deduplication, interrupted-file recovery, concurrent writes, removal recovery.");
 Console.WriteLine("PASS: headers, ACK, paints, stable IDs, visual item order, deduplication, rejection, batching, validation, automatic timeout retry, bounded retries, late ACK.");
 await HttpInventoryTests.RunAsync();
+await RelayCallerTests.RunAsync();
 
 sealed class GameSocket : WebSocket
 {
