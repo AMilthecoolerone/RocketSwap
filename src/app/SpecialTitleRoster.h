@@ -1,12 +1,24 @@
 #pragma once
-// Special title names, and the checks on the signed list of who shows one.
+// Special title names, the checks on the signed list of who shows one, and how
+// a server reply changes the player's own choice.
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace rs::app {
 
+struct SpecialTitleOption {
+    std::string key;
+    std::string title;
+    std::string color;
+    std::string glowColor;
+    bool earned = false;  // Earned by the player, not given by a Discord role.
+};
+
+// Only for lists and servers that don't send a title's text (protocol 2).
 inline std::string LabelForKey(const std::string& key) {
     static constexpr std::pair<const char*, const char*> kTitles[] = {
         {"developer", "RS DEVELOPER"},
@@ -61,11 +73,53 @@ inline std::string NormalizePrimaryId(const std::string& text) {
     return "Epic|" + s;
 }
 
+inline bool ValidTitleKey(const std::string& key) {
+    return !key.empty() && key.size() <= 64 &&
+           key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos;
+}
+
+// 1 to 32 printable ASCII characters, so nothing can break the line format the
+// game reads.
+inline bool ValidTitleText(const std::string& text) {
+    return !text.empty() && text.size() <= 32 && text.find_first_not_of(' ') != std::string::npos &&
+           std::all_of(text.begin(), text.end(), [](char c) { return c >= 0x20 && c <= 0x7E; });
+}
+
+inline constexpr size_t kMaxRosterPlayers = 256;
+
+// Protocol 4 sends each title's text, so a new title needs no app update. A bad
+// entry leaves out that player, and players past the limit are not shown.
+inline nlohmann::json ReadTitleTextRoster(const nlohmann::json& entries, long long nowMs) {
+    auto roster = nlohmann::json::array();
+    for (const auto& entry : entries) {
+        if (roster.size() >= kMaxRosterPlayers) break;
+        try {
+            const auto key = entry.at("titleKey").get<std::string>();
+            const auto title = entry.at("title").get<std::string>();
+            const auto primary = NormalizePrimaryId(entry.at("primaryId").get<std::string>());
+            const int ttl = entry.at("expiresInSeconds").get<int>();
+            const auto color = entry.at("color").get<std::string>();
+            const auto glow = entry.at("glowColor").get<std::string>();
+            if (primary.empty() || ttl <= 0 || ttl > 90 || !ValidTitleKey(key) || !ValidTitleText(title) ||
+                !ValidHexColor(color) || !ValidHexColor(glow)) {
+                continue;
+            }
+            roster.push_back(nlohmann::json{
+                {"primaryId", primary}, {"expiresAtMs", nowMs + ttl * 1000LL}, {"titleKey", key},
+                {"title", title}, {"color", color}, {"glowColor", glow},
+            });
+        } catch (const nlohmann::json::exception&) {}
+    }
+    return roster;
+}
+
 // The entries the game may show, or nothing when the list is malformed.
 inline std::optional<nlohmann::json> ReadSpecialTitleRoster(const nlohmann::json& document, long long nowMs) {
-    if (document.value("protocol", 0) != 2 || !document.contains("roster") || !document.at("roster").is_array()) return std::nullopt;
+    const int protocol = document.value("protocol", 0);
+    if ((protocol != 2 && protocol != 4) || !document.contains("roster") || !document.at("roster").is_array()) return std::nullopt;
     const auto& entries = document.at("roster");
-    if (entries.size() > 256) return std::nullopt;
+    if (protocol == 4) return ReadTitleTextRoster(entries, nowMs);
+    if (entries.size() > kMaxRosterPlayers) return std::nullopt;
 
     auto roster = nlohmann::json::array();
     for (const auto& entry : entries) {
@@ -89,6 +143,71 @@ inline std::optional<nlohmann::json> ReadSpecialTitleRoster(const nlohmann::json
         });
     }
     return roster;
+}
+
+// The titles the player owns, as sent by the server. A bad one is left out.
+inline std::vector<SpecialTitleOption> ReadSpecialTitleOptions(const nlohmann::json& reply) {
+    std::vector<SpecialTitleOption> options;
+    if (!reply.contains("availableTitles") || !reply.at("availableTitles").is_array()) return options;
+    for (const auto& item : reply.at("availableTitles")) {
+        try {
+            SpecialTitleOption option{item.value("key", std::string{}), item.value("title", std::string{}),
+                                      item.value("color", std::string{}), item.value("glowColor", std::string{}),
+                                      item.value("source", std::string{}) == "earned"};
+            if (!ValidTitleText(option.title)) option.title = LabelForKey(option.key);
+            if (ValidTitleKey(option.key) && !option.title.empty() &&
+                ValidHexColor(option.color) && ValidHexColor(option.glowColor)) {
+                options.push_back(std::move(option));
+            }
+        } catch (const nlohmann::json::exception&) {}
+    }
+    return options;
+}
+
+struct SpecialTitleChoice {
+    std::string selected;               // Empty means Off.
+    bool saved = false;                 // False until the player or the first sync chose.
+    std::string worn;                   // The website's choice when the app last saw it.
+    std::optional<std::string> picked;  // Chosen in the app, not confirmed by the server yet.
+};
+
+// Applies a server reply: refreshes the owned titles, follows a newer choice
+// made on the website, and drops a selected title the player no longer owns.
+// sentPick is the choice this request carried, if any.
+inline void ApplyTitleReply(SpecialTitleChoice& choice, std::vector<SpecialTitleOption>& titles,
+                            const nlohmann::json& reply, const std::optional<std::string>& sentPick) {
+    const bool rolesUnavailable = reply.value("rolesUnavailable", false);
+    const bool earnedUnavailable = reply.value("earnedUnavailable", false);
+    const auto owns = [&](const std::string& key) {
+        return std::any_of(titles.begin(), titles.end(), [&](const auto& title) { return title.key == key; });
+    };
+
+    // Titles that couldn't be checked right now are not lost titles.
+    const auto previous = std::move(titles);
+    titles = ReadSpecialTitleOptions(reply);
+    for (const auto& title : previous) {
+        if ((title.earned ? earnedUnavailable : rolesUnavailable) && !owns(title.key)) titles.push_back(title);
+    }
+    std::stable_partition(titles.begin(), titles.end(), [](const auto& title) { return !title.earned; });
+
+    if (sentPick && choice.picked == sentPick && !earnedUnavailable) choice.picked.reset();
+    // A choice still on its way to the server is newer than this reply.
+    if (!choice.picked && reply.contains("wornKey")) {
+        const auto worn = reply.at("wornKey").is_string() ? reply.at("wornKey").get<std::string>() : std::string{};
+        if (worn != choice.worn && owns(worn)) {
+            choice.selected = worn;
+            choice.saved = true;
+        }
+        choice.worn = worn;
+    }
+
+    // First sync: show the highest role title. An earned title is only shown
+    // once the player picks it, because that makes their game ID public.
+    if (!choice.saved && !titles.empty() && !titles.front().earned) {
+        choice.selected = titles.front().key;
+        choice.saved = true;
+    }
+    if (!choice.selected.empty() && !owns(choice.selected) && !rolesUnavailable && !earnedUnavailable) choice.selected.clear();
 }
 
 }  // namespace rs::app

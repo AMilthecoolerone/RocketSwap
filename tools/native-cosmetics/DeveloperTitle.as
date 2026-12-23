@@ -186,7 +186,7 @@ package rocketswap.developer {
                             }
                         }
                     }
-                    if((body.indexOf("RSDEV1\n")==0 || body.indexOf("RSDEV2\n")==0)) {
+                    if((body.indexOf("RSDEV1\n")==0 || body.indexOf("RSDEV2\n")==0 || body.indexOf("RSDEV3\n")==0)) {
                         roster=parse(body,now);pending=false;watching=true;
                         var count:int=0;for(var member:String in roster)count++;
                         if(count!=lastRosterCount){lastRosterCount=count;log("roster-count-"+count);}
@@ -236,12 +236,32 @@ package rocketswap.developer {
             }
             return "";
         }
+        private static function plain(text:String):Boolean {
+            if(text.length<1 || text.length>32)return false;
+            for(var i:int=0;i<text.length;i++)if(text.charCodeAt(i)<32 || text.charCodeAt(i)>126)return false;
+            return true;
+        }
+        // RSDEV3 carries each title's text. A bad line leaves out only that player.
+        private static function parseText(lines:Array,now:int):Object {
+            var result:Object={};
+            for(var i:int=0;i<lines.length && i<256;i++) {
+                var parts:Array=String(lines[i]).split("\t");
+                if(parts.length!=5)continue;
+                var id:String=normalize(parts[1]);var ttl:Number=Number(parts[0]);
+                if(id.length==0 || result[id]!=null || isNaN(ttl) || ttl<=0 || ttl>90)continue;
+                if(!/^[a-f0-9]{6}$/i.test(parts[2]) || !/^[a-f0-9]{6}$/i.test(parts[3]) || !plain(parts[4]))continue;
+                var color:uint=uint("0x"+parts[2]);var glow:uint=uint("0x"+parts[3]);
+                result[id]={expires:now+ttl*1000,title:parts[4],color:color,glow:glow};
+            }
+            return result;
+        }
         // The local bridge supplies remaining lifetimes, never permanent badges.
         private static function parse(body:String,now:int):Object {
             var result:Object={};
             if(body.length>32768)return result;
             var lines:Array=body.split("\n");
             var header:String=String(lines.shift());
+            if(header=="RSDEV3")return parseText(lines,now);
             if((header!="RSDEV1" && header!="RSDEV2") || lines.length>(header=="RSDEV2"?257:65))return result;
             for each(var line:String in lines) {
                 if(line.length==0)continue;

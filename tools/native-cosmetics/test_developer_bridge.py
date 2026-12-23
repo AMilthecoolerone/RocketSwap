@@ -64,6 +64,23 @@ class BridgeTests(unittest.TestCase):
         del entries[1]['titleKey']
         (self.root/'roster.json').write_text(json.dumps(dict(protocol=2,fetchedAtMs=100000,roster=entries)))
         self.assertEqual(bridge.roster(self.root,110000),'RSDEV2\n')
+    def test_title_text_comes_from_the_list_and_bad_entries_hide_only_one_player(self):
+        good=dict(expiresAtMs=190000,titleKey='never_seen_before',title="NEW TITLE (#1), IT'S-OK!",color='#123456',glowColor='#ABCDEF')
+        ids=['Steam|7656119800000%04d'%i for i in range(300)]
+        bad=[dict(title=''),dict(title='   '),dict(title='X'*33),dict(title='TAB\tHERE'),dict(title='LINE\nBREAK'),dict(title='END\n'),
+            dict(title='CAF\u00c9'),dict(title=5),dict(primaryId='name'),dict(primaryId=ID),dict(color='<script>'),dict(glowColor=None),
+            dict(expiresAtMs=999999999),dict(expiresAtMs='soon'),dict(expiresAtMs=100000)]
+        def save(entries,fetched=100000):
+            (self.root/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=fetched,roster=entries)))
+            return bridge.roster(self.root,110000)
+        entries=[good|dict(primaryId=ID)]+[good|dict(primaryId=ids[i])|change for i,change in enumerate(bad)]+[{},None,'x',good|dict(primaryId=ids[99])]
+        line="\t123456\tABCDEF\tNEW TITLE (#1), IT'S-OK!\n"
+        self.assertEqual(save(entries),'RSDEV3\n35.0\t'+ID+line+'35.0\t'+ids[99]+line)
+        self.assertEqual(bridge.roster(self.root,145001),'RSDEV3\n')
+        self.assertEqual(save('x'),'RSDEV3\n')
+        longest=save([good|dict(primaryId='Epic|%032x'%i,title='X'*32) for i in range(300)])
+        self.assertEqual(longest.count('\n'),257)
+        self.assertLess(len(longest),32768)  # DeveloperTitle.as refuses anything longer.
     def request(self,path,headers=None):
         connection=http.client.HTTPConnection('127.0.0.1',self.port,timeout=3)
         try:

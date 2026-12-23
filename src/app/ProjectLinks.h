@@ -19,7 +19,7 @@
 #define ROCKETSWAP_ISSUES_URL "https://github.com/RocketSwapDev/RocketSwap/issues/new"
 #endif
 
-// Public endpoint for optional Discord role sync and signed special title rosters.
+// Public endpoint for optional Discord sign-in and signed special title rosters.
 #ifndef ROCKETSWAP_TITLES_API_URL
 #define ROCKETSWAP_TITLES_API_URL "https://rocket-swap-auth.alphymods.workers.dev"
 #endif

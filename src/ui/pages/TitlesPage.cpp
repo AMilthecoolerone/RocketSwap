@@ -754,7 +754,7 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
     const auto& titles = context.services.titles->All();
     auto findTitle = [&](const std::string& id) -> const backend::Title* { for (const auto& title : titles) if (title.id == id) return &title; return nullptr; };
     const backend::Title* original = findTitle(s.targetTitleId); const backend::Title* replacement = findTitle(s.selectedTitleId);
-    const char* pageDescription = "Swap titles, create custom styled titles, or sync special Discord role titles visible to other RocketSwap users.";
+    const char* pageDescription = "Swap titles, create custom styled titles, or show a special title that other RocketSwap users can see.";
     PageHeader(TakeTop(area, PageHeaderHeight(pageDescription, width)), "Titles", pageDescription);
     std::vector<TabItem> pageTabs = {{"Title catalogue", static_cast<int>(titles.size()) - 1},
                                      {"Custom titles", -1},
@@ -779,28 +779,38 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                 if (t.key == st.selectedTitle) { activeOpt = &t; break; }
             }
 
-            // 1. Discord Role Sync & Special Title Selector Card
+            // 1. Discord Sign-In & Special Title Selector Card
             const float buttonHeight = ButtonHeight(ButtonSize::Medium);
             const float syncInnerW = std::max(120.0f, canvas.GetWidth() - m.x3l * 2.0f);
             const std::string syncHeading = st.synced && !st.username.empty()
-                ? ("Discord role synced (" + st.username + ")")
-                : "Sync Discord role";
+                ? ("Discord connected (" + st.username + ")")
+                : (st.synced ? "Discord connected" : "Connect Discord");
             const std::string syncDesc = st.synced
                 ? (st.message.empty() ? "Choose which special title to display in-game for other RocketSwap users." : st.message)
-                : (st.syncing ? st.message : "Sign in with Discord (optional) to display your Staff, Contributor, Supporter, or Holiday title in-game for other RocketSwap users.");
+                : (st.syncing ? st.message : "Sign in with Discord (optional) to show a special title you own to other RocketSwap users.");
             const float syncDescH = draw::TextWrappedHeight(type::Role::Body, syncInnerW, syncDesc.c_str());
             const float bridgeWarnH = st.bridgeProblem.empty() ? 0.0f
                 : (m.md + draw::TextWrappedHeight(type::Role::Caption, syncInnerW, st.bridgeProblem.c_str()));
             const float previewH = (st.synced && activeOpt != nullptr) ? (m.lg + 58.0f * scale) : 0.0f;
-            const int pillCount = static_cast<int>(st.titles.size()) + 1;
+            const char* publicNote = "While a title is on, your game account ID and title are on a public list, so other RocketSwap users can see it.";
+            const float publicNoteH = m.md + draw::TextWrappedHeight(type::Role::Caption, syncInnerW, publicNote);
+            // A long list gets a search box, and the buttons move above it.
+            const bool longList = st.titles.size() > 15;
+            const std::string titleSearch = longList ? Lower(s.search) : std::string{};
+            std::vector<const app::SpecialTitleOption*> shownTitles;
+            for (const auto& title : st.titles) {
+                if (titleSearch.empty() || Lower(title.title).find(titleSearch) != std::string::npos) shownTitles.push_back(&title);
+            }
+            const int pillCount = static_cast<int>(shownTitles.size()) + 1;
             const float pillGap = m.sm;
             const float minPillW = 190.0f * scale;
             const int pillCols = std::max(1, static_cast<int>((syncInnerW + pillGap) / (minPillW + pillGap)));
             const int pillRows = (pillCount + pillCols - 1) / pillCols;
             const float selectorGridH = pillRows * buttonHeight + (pillRows - 1) * pillGap;
-            const float selectorH = (st.synced && !st.titles.empty()) ? (m.lg + selectorGridH) : 0.0f;
+            const float selectorSearchH = longList ? SearchFieldHeight() + m.md : 0.0f;
+            const float selectorH = (st.synced && !st.titles.empty()) ? (m.lg + selectorSearchH + selectorGridH) : 0.0f;
             const float syncCardH = m.x3l * 2.0f + type::LineHeight(type::Role::SectionTitle) + m.sm +
-                                    syncDescH + bridgeWarnH + previewH + selectorH + m.lg + buttonHeight;
+                                    syncDescH + publicNoteH + bridgeWarnH + previewH + selectorH + m.lg + buttonHeight;
             ImRect syncCard = TakeTop(canvas, syncCardH);
             draw::Shadow(dl, syncCard, m.radiusXl, 10.0f * scale, 0.25f);
             Surface(syncCard, SurfaceLevel::Raised, m.radiusXl);
@@ -810,6 +820,8 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                          c.textPrimary, syncHeading.c_str(), draw::Align::Left);
             SkipTop(si, m.sm);
             draw::TextWrapped(dl, type::Role::Body, TakeTop(si, syncDescH).Min, syncInnerW, c.textSecondary, syncDesc.c_str());
+            SkipTop(si, m.md);
+            draw::TextWrapped(dl, type::Role::Caption, TakeTop(si, publicNoteH - m.md).Min, syncInnerW, c.textTertiary, publicNote);
             if (!st.bridgeProblem.empty()) {
                 SkipTop(si, m.md);
                 draw::TextWrapped(dl, type::Role::Caption, TakeTop(si, bridgeWarnH - m.md).Min,
@@ -828,8 +840,19 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                              theme::Hex(HexRgb(activeOpt->glowColor, 0xFFFFFF)), 1.0f);
                 dl->PopClipRect();
             }
+            ImRect actions;
+            if (longList) {
+                SkipTop(si, m.lg);
+                actions = TakeTop(si, buttonHeight);
+            }
             if (st.synced && !st.titles.empty()) {
                 SkipTop(si, m.lg);
+                if (longList) {
+                    SearchFieldOptions searchOptions;
+                    searchOptions.placeholder = "Search your titles";
+                    SearchField("##specialTitleSearch", TakeTop(si, SearchFieldHeight()), s.search, searchOptions);
+                    SkipTop(si, m.md);
+                }
                 ImRect pills = TakeTop(si, selectorGridH);
                 const float pillW = (pillCount <= pillCols)
                     ? std::min(216.0f * scale, (pills.GetWidth() - pillGap * (pillCount - 1)) / static_cast<float>(pillCount))
@@ -840,27 +863,30 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                     const float x = pills.Min.x + static_cast<float>(cIdx) * (pillW + pillGap);
                     const float y = pills.Min.y + static_cast<float>(rIdx) * (buttonHeight + pillGap);
                     ImRect r(x, y, x + pillW, y + buttonHeight);
+                    if (longList && !InView(r)) return;
                     ButtonOptions opt;
                     opt.variant = (st.selectedTitle == key) ? ButtonVariant::Primary : ButtonVariant::Secondary;
-                    if (Button(("##stChoice_" + std::to_string(idx)).c_str(), r, text.c_str(), opt)) {
+                    if (Button(("##stChoice_" + key).c_str(), r, text.c_str(), opt)) {
                         app::SpecialTitles::Instance().SelectTitle(key);
                     }
                 };
                 drawChoice(0, "", "Off");
-                for (size_t i = 0; i < st.titles.size(); ++i) {
-                    drawChoice(static_cast<int>(i + 1), st.titles[i].key, st.titles[i].title);
+                for (size_t i = 0; i < shownTitles.size(); ++i) {
+                    drawChoice(static_cast<int>(i + 1), shownTitles[i]->key, shownTitles[i]->title);
                 }
             }
-            SkipTop(si, m.lg);
-            ImRect actions = TakeTop(si, buttonHeight);
+            if (!longList) {
+                SkipTop(si, m.lg);
+                actions = TakeTop(si, buttonHeight);
+            }
             if (!st.synced && !st.syncing) {
                 ButtonOptions syncBtn;
                 syncBtn.variant = ButtonVariant::Primary;
                 syncBtn.trailingIcon = icons::Icon::ExternalLink;
                 if (Button("##syncDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + 210.0f * scale, actions.Max.y),
-                           "Sync Discord role", syncBtn)) {
+                           "Connect Discord", syncBtn)) {
                     if (!app::SpecialTitles::Instance().BeginDiscordSync()) {
-                        PushToast(ToastTone::Error, "Discord sync", "Could not start Discord role sync.");
+                        PushToast(ToastTone::Error, "Special titles", "Could not start the Discord sign-in.");
                     }
                 }
             } else if (st.syncing) {
@@ -873,11 +899,11 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
             } else {
                 ButtonOptions refreshBtn;
                 refreshBtn.variant = ButtonVariant::Secondary;
-                const float bw = 130.0f * scale;
+                const float bw = 136.0f * scale;
                 if (Button("##refreshDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + bw, actions.Max.y),
-                           "Refresh roles", refreshBtn)) {
+                           "Refresh titles", refreshBtn)) {
                     app::SpecialTitles::Instance().RefreshRoles();
-                    PushToast(ToastTone::Info, "Discord sync", "Refreshing your Discord roles...");
+                    PushToast(ToastTone::Info, "Special titles", "Checking your titles...");
                 }
                 ButtonOptions disconnectBtn;
                 disconnectBtn.variant = ButtonVariant::Secondary;
@@ -885,7 +911,7 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                            ImRect(actions.Min.x + bw + m.sm, actions.Min.y, actions.Min.x + bw * 2 + m.sm, actions.Max.y),
                            "Disconnect", disconnectBtn)) {
                     app::SpecialTitles::Instance().Disconnect();
-                    PushToast(ToastTone::Info, "Discord sync", "Discord role disconnected.");
+                    PushToast(ToastTone::Info, "Special titles", "Discord disconnected.");
                 }
             }
 
@@ -931,7 +957,7 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                 return IM_COL32((rgb >> 16) & 0xFFu, (rgb >> 8) & 0xFFu, rgb & 0xFFu, 255u);
             };
             const float listInnerW = std::max(120.0f, canvas.GetWidth() - m.x3l * 2.0f);
-            const char* listDesc = "These special Discord roles grant exclusive in-game titles visible to all RocketSwap users. Roles you own are highlighted once synced above.";
+            const char* listDesc = "These special Discord roles grant exclusive in-game titles visible to all RocketSwap users. Roles you own are highlighted once Discord is connected above.";
             const float listDescH = draw::TextWrappedHeight(type::Role::Body, listInnerW, listDesc);
             const float chipGap = m.sm;
             const float chipH = 44.0f * scale;

@@ -7,14 +7,9 @@
 #include <thread>
 #include <vector>
 
-namespace rs::app {
+#include "app/SpecialTitleRoster.h"
 
-struct SpecialTitleOption {
-    std::string key;
-    std::string title;
-    std::string color;
-    std::string glowColor;
-};
+namespace rs::app {
 
 struct SpecialTitlesStatus {
     bool synced = false;
@@ -29,7 +24,7 @@ struct SpecialTitlesStatus {
 };
 
 // Always-on signed roster viewer for all RocketSwap users, plus optional
-// Discord role sync from the Donate page for special title holders.
+// Discord sign-in for players who have a special title.
 class SpecialTitles {
 public:
     static SpecialTitles& Instance();
@@ -60,7 +55,7 @@ private:
     bool stopping_ = false;
     bool changed_ = false;
     bool refreshRequested_ = false;
-    bool selectionSaved_ = false;
+    SpecialTitleChoice choice_;  // choice_.selected is mirrored in status_.selectedTitle.
 };
 
 }  // namespace rs::app

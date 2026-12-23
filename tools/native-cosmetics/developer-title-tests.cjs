@@ -9,7 +9,7 @@ function method(name){
 }
 const context={String,Number,uint:Number,isNaN,getTimer:()=>1000,roster:{},matchedSeen:false,log:()=>{},GlowFilter:function(...args){this.args=args;}};
 vm.createContext(context);
-vm.runInContext(['normalize','label','parse','paint'].map(method).join('\n'),context);
+vm.runInContext(['normalize','label','plain','parseText','parse','paint'].map(method).join('\n'),context);
 const id='Epic|'+'a'.repeat(32),other='Epic|'+'b'.repeat(32);
 assert.equal(context.normalize('Epic|'+'A'.repeat(32)+'|0'),id);
 for(const bad of ['name',id+'/1',id+'\n','prefix'+id])assert.equal(context.normalize(bad),'');
@@ -61,6 +61,20 @@ for(const suffix of ['forged\t123456\tABCDEF','qa\t<script>\tABCDEF','qa\t123456
 console.log('PASS: all nine role titles, per-role colors/glow and invalid metadata rejection');
 
 const steam='Steam|76561198000000001';
+{
+ const text="NEW TITLE (#1), IT'S-OK!",row=(who,title,color='123456',glow='ABCDEF',ttl=30)=>[ttl,who,color,glow,title].join('\t');
+ const bad=[row(other,''),row(other,'X'.repeat(33)),row(other,'CAF\u00c9'),row(other,'A\tB'),row(other,'A','red'),row(other,'A','123456',''),
+  row(other,'A','123456','ABCDEF',91),row(other,'A','123456','ABCDEF',0),row('name','A'),row(id,'SECOND'),'x',''];
+ const parsed=context.parse(['RSDEV3',row(id,text),...bad,row(steam,'X'.repeat(32)),''].join('\n'),now);
+ assert.deepEqual(Object.keys(parsed),[id,steam]);assert.equal(parsed[id].title,text);assert.equal(parsed[id].expires,now+30000);
+ context.roster=parsed;state.id=id;state.applied=false;context.paint(field,state);
+ assert.equal(field.text,text);assert.equal(field.textColor,0x123456);assert.equal(field.filters[0].args[0],0xABCDEF);
+ const crowd=Array.from({length:300},(_,i)=>row('Epic|'+i.toString(16).padStart(32,'0'),'X'));
+ assert.equal(Object.keys(context.parse(['RSDEV3',...crowd].join('\n'),now)).length,256);
+ context.fields={};context.bridgeReady=true;context.pending=true;body='RSDEV3\n'+row(id,text)+'\n';context.tick(null);
+ assert.equal(context.pending,false);assert.equal(context.roster[id].title,text);
+ console.log('PASS: RSDEV3 shows the text it came with; bad lines and extra players are skipped one by one');
+}
 assert.equal(context.normalize(steam+'|0'),steam);
 const mixed=context.parse('RSDEV2\n30\t'+id+'\tdeveloper\tFF00BE\tFF0070\n30\t'+steam+'\tqa\tFFD56C\tB3954C\n',now);
 assert.equal(Object.keys(mixed).length,2);assert.equal(mixed[steam].title,'RS QA TESTER');

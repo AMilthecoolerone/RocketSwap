@@ -6,10 +6,10 @@ param(
 $ErrorActionPreference = 'Stop'
 # Read-only investigation. The only write is the requested diagnostic JSON.
 # Never copy credentials, user/account IDs, full game logs or memory dumps.
-function Read-SmallJson([string]$Path) {
+function Read-SmallJson([string]$Path, [int]$MaxBytes = 16384) {
     try {
         $item = Get-Item -LiteralPath $Path -ErrorAction Stop
-        if ($item.Length -gt 16384) { return $null }
+        if ($item.Length -gt $MaxBytes) { return $null }
         return (Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json)
     } catch { return $null }
 }
@@ -26,7 +26,7 @@ $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $titles = Join-Path $ProfileRoot 'DeveloperTitles'
 $bridge = Read-SmallJson (Join-Path $titles 'bridge-status.json')
 $connected = Read-SmallJson (Join-Path $titles 'connected-game.json')
-$roster = Read-SmallJson (Join-Path $titles 'roster.json')
+$roster = Read-SmallJson (Join-Path $titles 'roster.json') 131072
 $service = Read-SmallJson (Join-Path $titles 'service-status.json')
 $journal = Read-SmallJson (Join-Path $ProfileRoot 'NativeInventory/session.json')
 $avatar = Read-SmallJson (Join-Path $ProfileRoot 'NativeAvatar/session.json')
