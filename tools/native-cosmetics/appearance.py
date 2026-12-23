@@ -115,7 +115,7 @@ def prepare(args):
             if not backup.exists():avatar.atomic(backup,before)
             if sha(backup.read_bytes())!=sha(before):raise ValueError('Appearance backup verification failed.')
             records.append(dict(name=name,offset=offset,size=len(after),before=sha(before),after=sha(after)))
-        avatar.atomic(state/'session.json',json.dumps(dict(kind='appearance',cooked=str(cooked),token=token,changes=records)).encode())
+        avatar.atomic(state/'session.json',json.dumps(dict(kind='appearance',cooked=str(cooked),token=token,watcher=watcher.pid,changes=records)).encode())
         try:
             for (name,offset,size),(before,after) in changes.items():
                 avatar.closed();path=cooked/name
