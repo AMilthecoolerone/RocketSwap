@@ -75,9 +75,15 @@ int main() {
         game.find("Rocket League rejected") == std::string::npos || old != game ||
         rs::ui::LocalTlsMessage(tls + "otherwise trusted_machine=yes") != game)
         throw std::runtime_error("RS-H11 message chosen incorrectly");
-    for (const auto& message : {other, removed, game})
+    if (other.find("exception") == std::string::npos || game.find("exception") == std::string::npos)
+        throw std::runtime_error("RS-H11 must suggest an exception");
+    for (const auto& message : {other, removed, game}) {
         if (message.find("[RS-H11]") == std::string::npos || rs::ui::PublicError(message) != message)
             throw std::runtime_error("RS-H11 message changed by sanitization: " + message);
+        // Players are asked for an exception, never to switch protection off.
+        if (message.find("urn off") != std::string::npos || message.find("isable") != std::string::npos)
+            throw std::runtime_error("RS-H11 tells players to turn protection off: " + message);
+    }
     // RS-P05 must never show the Profile Pictures (RS-P04) text, and the two
     // underglow/camber cases keep their own wording.
     const auto cars = rs::ui::PublicError("Wheel camber skipped 1 car(s): body_berry_SF.upk. [RS-P05]\nTechnical cause:\nx");
