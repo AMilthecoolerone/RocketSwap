@@ -835,6 +835,71 @@ RgbaImage ResizeRgbaImage(const RgbaImage& source, int targetWidth, int targetHe
     return dst;
 }
 
+bool InspectDecalTarget(const std::filesystem::path& assetsDir,
+                        const std::filesystem::path& installRoot,
+                        int skinId,
+                        std::string& outError) {
+    outError.clear();
+    if (skinId <= 0) return true;
+    std::error_code ec;
+    const auto absAssets = std::filesystem::weakly_canonical(assetsDir, ec);
+    const auto absInstall = std::filesystem::weakly_canonical(installRoot, ec);
+    const auto bridge = absAssets / L"tools" / L"rocketswap-textures" / L"RocketSwap.Textures.exe";
+    if (!std::filesystem::is_regular_file(bridge, ec)) {
+        outError = "RocketSwap.Textures.exe helper is missing.";
+        return false;
+    }
+    const auto cookedDir = absInstall / L"TAGame" / L"CookedPCConsole";
+    Json job{
+        {"action", "inspect_decal_target"},
+        {"skinId", skinId},
+        {"cookedDir", Utf8(cookedDir.wstring())},
+    };
+    Json result;
+    std::string bridgeErr;
+    RunTextureBridgeJob(bridge, job, result, bridgeErr);
+    if (result.is_object() && result.value("ok", false)) return true;
+    if (result.is_object() && result.contains("error") && result["error"].is_string() &&
+        !result["error"].get<std::string>().empty()) {
+        outError = result["error"].get<std::string>();
+    } else if (!bridgeErr.empty()) {
+        outError = bridgeErr;
+    } else {
+        outError = "The selected decal cannot be used as a full-color target. Choose another decal or No Decal.";
+    }
+    return false;
+}
+
+bool FilterUsableCarDecals(const std::filesystem::path& assetsDir,
+                           const std::filesystem::path& installRoot,
+                           const std::vector<int>& skinIds,
+                           std::vector<int>& outValidIds) {
+    outValidIds.clear();
+    if (skinIds.empty()) return true;
+    std::error_code ec;
+    const auto absAssets = std::filesystem::weakly_canonical(assetsDir, ec);
+    const auto absInstall = std::filesystem::weakly_canonical(installRoot, ec);
+    const auto bridge = absAssets / L"tools" / L"rocketswap-textures" / L"RocketSwap.Textures.exe";
+    if (!std::filesystem::is_regular_file(bridge, ec)) return false;
+    const auto cookedDir = absInstall / L"TAGame" / L"CookedPCConsole";
+    Json job{
+        {"action", "inspect_car_decals"},
+        {"skinIds", skinIds},
+        {"cookedDir", Utf8(cookedDir.wstring())},
+    };
+    Json result;
+    std::string bridgeErr;
+    if (!RunTextureBridgeJob(bridge, job, result, bridgeErr)) return false;
+    if (!result.is_object() || !result.value("ok", false) ||
+        !result.contains("validSkinIds") || !result["validSkinIds"].is_array()) {
+        return false;
+    }
+    for (const auto& v : result["validSkinIds"]) {
+        if (v.is_number_integer()) outValidIds.push_back(v.get<int>());
+    }
+    return true;
+}
+
 bool ExportDecalZip(const std::filesystem::path& outZipPath,
                     int bodyId,
                     const std::string& decalName,

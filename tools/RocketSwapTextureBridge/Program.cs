@@ -155,6 +155,13 @@ try
         Console.WriteLine(JsonSerializer.Serialize(inspection));
         return inspection.TryGetValue("ok", out object? ok) && ok is true ? 0 : 1;
     }
+    if (action == "inspect_car_decals")
+    {
+        var ids = root.GetProperty("skinIds").EnumerateArray().Select(e => e.GetInt32()).ToList();
+        var valid = DecalPatcher.FilterUsableNamedSkins(ids, root.GetProperty("cookedDir").GetString()!);
+        Console.WriteLine(JsonSerializer.Serialize(new { ok = true, validSkinIds = valid }));
+        return 0;
+    }
     if (action == "inspect_decal")
     {
         string archive = root.GetProperty("archivePath").GetString() ?? "";

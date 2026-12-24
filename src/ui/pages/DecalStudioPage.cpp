@@ -457,11 +457,31 @@ void DecalStudioPage::StartLoadCar(const PageContext& context) {
     const std::filesystem::path installRoot = PathFromUtf8(cachedInstallPath_);
     const std::filesystem::path umodel = umodelExe_;
     const int targetTexSize = texSize_;
+    const bool needsSkinFilter =
+        !car.skins.empty() &&
+        std::find(filteredCarBodyIds_.begin(), filteredCarBodyIds_.end(), car.id) ==
+            filteredCarBodyIds_.end();
 
     loadCarTask_ = std::async(
-        std::launch::async, [assetsDir, installRoot, umodel, car, skinId, targetTexSize]() {
+        std::launch::async, [assetsDir, installRoot, umodel, car, skinId, targetTexSize, needsSkinFilter]() {
             LoadedCarBundle out;
             std::string error;
+            if (skinId > 0) {
+                if (!backend::InspectDecalTarget(assetsDir, installRoot, skinId, error)) {
+                    out.invalidTargetSkin = true;
+                    out.error = error;
+                    return out;
+                }
+            }
+            if (needsSkinFilter) {
+                std::vector<int> candidateIds;
+                candidateIds.reserve(car.skins.size());
+                for (const auto& s : car.skins) candidateIds.push_back(s.id);
+                if (backend::FilterUsableCarDecals(assetsDir, installRoot, candidateIds, out.validSkinIds)) {
+                    out.hasValidSkins = true;
+                    out.filteredBodyId = car.id;
+                }
+            }
             if (!backend::PrepareCarAssets(assetsDir, installRoot, umodel, car, skinId, out.assets,
                                            error)) {
                 out.error = error;
@@ -510,7 +530,42 @@ void DecalStudioPage::StartLoadCar(const PageContext& context) {
 }
 
 void DecalStudioPage::ApplyLoadedBundle(LoadedCarBundle&& bundle, const PageContext& context) {
+    if (bundle.hasValidSkins && bundle.filteredBodyId > 0) {
+        if (std::find(filteredCarBodyIds_.begin(), filteredCarBodyIds_.end(), bundle.filteredBodyId) ==
+            filteredCarBodyIds_.end()) {
+            filteredCarBodyIds_.push_back(bundle.filteredBodyId);
+        }
+        for (auto& car : allCars_) {
+            if (car.id != bundle.filteredBodyId) continue;
+            int prevSkinId = 0;
+            if (selectedSkinIdx_ > 0 && selectedSkinIdx_ - 1 < static_cast<int>(car.skins.size())) {
+                prevSkinId = car.skins[static_cast<size_t>(selectedSkinIdx_ - 1)].id;
+            }
+            car.skins.erase(
+                std::remove_if(car.skins.begin(), car.skins.end(),
+                               [&](const backend::StudioSkin& s) {
+                                   return std::find(bundle.validSkinIds.begin(),
+                                                    bundle.validSkinIds.end(),
+                                                    s.id) == bundle.validSkinIds.end();
+                               }),
+                car.skins.end());
+            selectedSkinIdx_ = 0;
+            if (prevSkinId > 0) {
+                for (size_t i = 0; i < car.skins.size(); ++i) {
+                    if (car.skins[i].id == prevSkinId) {
+                        selectedSkinIdx_ = static_cast<int>(i + 1);
+                        break;
+                    }
+                }
+            }
+            RebuildCarDropdownLists();
+            break;
+        }
+    }
     if (!bundle.success) {
+        if (bundle.invalidTargetSkin) {
+            selectedSkinIdx_ = 0;
+        }
         lastLoadError_ = bundle.error.empty() ? Tr("Failed to load vehicle.") : bundle.error;
         PushToast(ToastTone::Error, Tr("Decal Studio"), lastLoadError_);
         LogError("Decal Studio", lastLoadError_);

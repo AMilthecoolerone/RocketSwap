@@ -1354,6 +1354,34 @@ internal static partial class DecalPatcher
 			.FirstOrDefault();
 	}
 
+	private static bool IsMaskArtworkName(string exportName)
+	{
+		string lower = (exportName ?? "").ToLowerInvariant();
+		return lower.EndsWith("_rgb") || lower.EndsWith("_mask") || lower.EndsWith("_m");
+	}
+
+	private static bool HasFullColorDiffuseParameter(byte[] upkData)
+	{
+		if (upkData == null || upkData.Length == 0) return false;
+		// Full-color Rocket League decals bind their artwork to the Diffuse_Skin
+		// (1_Diffuse_Skin) shader parameter; RGB/color-mask decals (e.g. Flames, Suji)
+		// do not have this parameter and tint through primary/secondary car colors.
+		ReadOnlySpan<byte> needle = "diffuse_skin"u8;
+		int max = upkData.Length - needle.Length;
+		for (int i = 0; i <= max; i++)
+		{
+			bool match = true;
+			for (int j = 0; j < needle.Length; j++)
+			{
+				byte b = upkData[i + j];
+				if (b >= (byte)'A' && b <= (byte)'Z') b = (byte)(b + 32);
+				if (b != needle[j]) { match = false; break; }
+			}
+			if (match) return true;
+		}
+		return false;
+	}
+
 	public static Dictionary<string, object> InspectNamedSkinArtwork(int skinId, string gameDir)
 	{
 		var skin = LookupSkinUpk(skinId);
@@ -1362,16 +1390,51 @@ internal static partial class DecalPatcher
 		string package = Path.Combine(gameDir, skin.Value.SkinUpk);
 		if (!File.Exists(package))
 			return new Dictionary<string, object> { ["ok"] = false, ["error"] = "Selected decal package is missing." };
-		var (data, _, _) = DecompressUpk(File.ReadAllBytes(package));
-		var exports = ParseBulkDataSafe(data, gameDir);
-		var artwork = ResolveNamedSkinArtwork(skin.Value.SkinUpk, exports);
-		return new Dictionary<string, object> {
-			["ok"] = artwork != null,
-			["upk"] = skin.Value.SkinUpk,
-			["artworkExport"] = artwork?.ExportName ?? "",
-			["exports"] = exports.Select(texture => texture.ExportName).ToArray(),
-			["error"] = artwork == null ? "The selected decal has no identifiable artwork texture." : ""
-		};
+		try
+		{
+			var (data, _, _) = DecompressUpk(File.ReadAllBytes(package));
+			var exports = ParseBulkDataSafe(data, gameDir);
+			var artwork = ResolveNamedSkinArtwork(skin.Value.SkinUpk, exports);
+			if (artwork == null)
+			{
+				return new Dictionary<string, object> {
+					["ok"] = false,
+					["upk"] = skin.Value.SkinUpk,
+					["artworkExport"] = "",
+					["exports"] = exports.Select(texture => texture.ExportName).ToArray(),
+					["error"] = "The selected decal has no identifiable artwork texture. Choose another target decal or No Decal."
+				};
+			}
+			bool isMask = IsMaskArtworkName(artwork.ExportName) || !HasFullColorDiffuseParameter(data);
+			return new Dictionary<string, object> {
+				["ok"] = !isMask,
+				["isMask"] = isMask,
+				["upk"] = skin.Value.SkinUpk,
+				["artworkExport"] = artwork.ExportName,
+				["exports"] = exports.Select(texture => texture.ExportName).ToArray(),
+				["error"] = isMask ? "This decal uses a color mask instead of full-color artwork, so custom colors will not display accurately. Choose a full-color decal or No Decal." : ""
+			};
+		}
+		catch (Exception ex)
+		{
+			return new Dictionary<string, object> { ["ok"] = false, ["error"] = ex.Message };
+		}
+	}
+
+	public static List<int> FilterUsableNamedSkins(IEnumerable<int> skinIds, string gameDir)
+	{
+		var valid = new System.Collections.Concurrent.ConcurrentBag<int>();
+		Parallel.ForEach(skinIds.Distinct(), skinId =>
+		{
+			try
+			{
+				var info = InspectNamedSkinArtwork(skinId, gameDir);
+				if (info.TryGetValue("ok", out object? ok) && ok is true)
+					valid.Add(skinId);
+			}
+			catch { }
+		});
+		return valid.OrderBy(id => id).ToList();
 	}
 
 	private static TextureExport? MatchTextureForField(string fieldKey, List<TextureExport> textures, string? excludeExport, bool skinSpecificUpk)
@@ -1805,10 +1868,18 @@ internal static partial class DecalPatcher
 					continue;
 				}
 				TextureExport artwork = skinSpecificUpk ? ResolveNamedSkinArtwork(item, candidateTextures) : null;
-				if (skinSpecificUpk && entry.Fields.Keys.Any(IsGenericArtworkField) && artwork == null)
+				if (skinSpecificUpk && entry.Fields.Keys.Any(IsGenericArtworkField))
 				{
-					text3 = "The selected decal has no identifiable artwork texture. Choose another target decal.";
-					continue;
+					if (artwork == null)
+					{
+						text3 = "The selected decal has no identifiable artwork texture. Choose another target decal.";
+						continue;
+					}
+					if (IsMaskArtworkName(artwork.ExportName) || !HasFullColorDiffuseParameter(array5))
+					{
+						text3 = "This decal uses a color mask instead of full-color artwork, so custom colors will not display accurately. Choose a full-color decal or No Decal.";
+						continue;
+					}
 				}
 				if (!entry.Fields.Keys.Any((string fk) =>
 					(IsGenericArtworkField(fk) && skinSpecificUpk ? artwork :
