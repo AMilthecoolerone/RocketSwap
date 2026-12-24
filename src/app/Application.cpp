@@ -92,6 +92,7 @@ void LoadPreferences(Preferences& p) {
         p.discordRichPresence = j.value("discordRichPresence", p.discordRichPresence);
         p.automaticCertificateRemoval = j.value("automaticCertificateRemoval", false);
         p.ownedInventorySynced = j.value("ownedInventorySynced", false);
+        p.customFontPath = j.value("customFontPath", std::string{});
         p.languageIndex = std::clamp(j.value("language", p.languageIndex), 0, static_cast<int>(LanguageNames().size()) - 1);
     } catch (...) {}
 }
@@ -107,6 +108,7 @@ void SavePreferences(const Preferences& p) {
             {"animatedBackground",p.animatedBackground},
             {"backgroundOptionsVersion",6},
             {"ownedInventorySynced",p.ownedInventorySynced},
+            {"customFontPath",p.customFontPath},
             {"discordRichPresence",p.discordRichPresence},
             {"automaticCertificateRemoval",p.automaticCertificateRemoval}};
         // Helpers read preferences during shutdown; publish complete JSON atomically.
@@ -483,7 +485,7 @@ bool Application::Initialize() {
     imguiReady_ = true;
 
     std::string fontError;
-    if (!type::LoadFonts(assetsDir_, &fontError)) {
+    if (!type::LoadFonts(assetsDir_, &fontError, state_.preferences.customFontPath)) {
         const std::wstring message(fontError.begin(), fontError.end());
         MessageBoxW(nullptr, message.c_str(), L"RocketSwap", MB_ICONERROR | MB_OK);
         return false;
@@ -813,6 +815,7 @@ int Application::Run() {
     }
     backend::InstallDiagnosticContextProviders();
     std::string savedAccent = state_.preferences.accentId;
+    std::string savedCustomFont = state_.preferences.customFontPath;
     int savedBackground = state_.preferences.animatedBackground;
     bool savedPresencePreference=state_.preferences.discordRichPresence;
     bool savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
@@ -823,6 +826,17 @@ int Application::Run() {
         // Presence is a background service, not a drawing feature. Starting
         // minimized or minimizing after toggling it must not skip activation.
         discordPresence_.SetEnabled(state_.preferences.discordRichPresence);
+        if (savedCustomFont != state_.preferences.customFontPath) {
+            std::string fontErr;
+            if (!type::ReloadFonts(assetsDir_, state_.preferences.customFontPath, &fontErr)) {
+                state_.preferences.customFontPath.clear();
+                type::ReloadFonts(assetsDir_, {}, nullptr);
+                ui::PushToast(ui::ToastTone::Error, "Custom font",
+                              fontErr.empty() ? "Could not load the selected font." : fontErr.c_str());
+            }
+            SavePreferences(state_.preferences);
+            savedCustomFont = state_.preferences.customFontPath;
+        }
         if(savedPresencePreference!=state_.preferences.discordRichPresence
             || savedCertificatePreference!=state_.preferences.automaticCertificateRemoval
             || savedAccent != state_.preferences.accentId

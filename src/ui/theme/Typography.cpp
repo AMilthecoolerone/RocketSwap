@@ -52,7 +52,18 @@ std::filesystem::path WindowsFontsFolder() {
         ? std::filesystem::path(windows) / L"Fonts" : std::filesystem::path{};
 }
 
-FaceSet LoadFaces(const std::filesystem::path& bundled, const std::filesystem::path& system) {
+FaceSet LoadFaces(const std::filesystem::path& bundled, const std::filesystem::path& system,
+                  const std::filesystem::path& customFont) {
+    if (!customFont.empty()) {
+        if (auto* custom = LoadFace(customFont, 1.0f)) {
+            FaceSet faces;
+            faces.regular = custom;
+            faces.medium = custom;
+            faces.semibold = custom;
+            faces.display = custom;
+            return faces;
+        }
+    }
     const auto face = [&](const char* portable, const char* fallback) {
         if (auto* font = LoadFace(bundled / portable, 1.0f)) return font;
         return system.empty() ? nullptr : LoadFace(system / fallback, 1.0f);
@@ -83,9 +94,12 @@ void Define(Role role, ImFont* font, float size, float tracking, float lineHeigh
 
 }  // namespace
 
-bool LoadFonts(const std::string& assetsDir, std::string* error) {
+bool LoadFonts(const std::string& assetsDir, std::string* error,
+               const std::string& customFontPath) {
     const std::filesystem::path fonts = std::filesystem::u8path(assetsDir) / "fonts";
-    g_faces = LoadFaces(fonts, WindowsFontsFolder());
+    const std::filesystem::path custom =
+        customFontPath.empty() ? std::filesystem::path{} : std::filesystem::u8path(customFontPath);
+    g_faces = LoadFaces(fonts, WindowsFontsFolder(), custom);
 
     if (g_faces.regular == nullptr) {
         if (error != nullptr) {
@@ -115,6 +129,14 @@ bool LoadFonts(const std::string& assetsDir, std::string* error) {
     Define(Role::Badge,         g_faces.medium,     11.0f,  0.10f, 1.20f);
 
     return true;
+}
+
+bool ReloadFonts(const std::string& assetsDir, const std::string& customFontPath,
+                 std::string* error) {
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    if (atlas == nullptr) return false;
+    atlas->Clear();
+    return LoadFonts(assetsDir, error, customFontPath);
 }
 
 const Style& Get(Role role) {
