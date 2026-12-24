@@ -388,8 +388,9 @@ try
         }
         foreach (var target in targets)
         {
-            // Read the pack's artwork, then always target the stock body.
-            int? effectiveSkinId = 0;
+            int? effectiveSkinId = target.SkinId.GetValueOrDefault() > 0
+                ? target.SkinId.GetValueOrDefault()
+                : 0;
             var entry = archivedEntry is null
                 ? BuildEntry(target.BodyId, effectiveSkinId, target.Name)
                 : new DecalPatcher.DecalZipEntry {
@@ -403,32 +404,44 @@ try
                         StringComparer.OrdinalIgnoreCase)
                 };
             if (entry.Fields.Count == 0) return Fail("The decal contains no usable PNG fields.");
-            int sourceSkinId = archivedEntry?.SkinId ??
-                (root.TryGetProperty("sourceSkinId", out var sourceSkin) ? sourceSkin.GetInt32() : 0);
-            var materialJob = JsonNode.Parse(root.GetRawText())!;
-            materialJob["action"] = "apply_no_decal_slot";
-            materialJob["bodyId"] = target.BodyId; materialJob["skinId"] = 0;
-            materialJob["sourceSkinId"] = sourceSkinId;
-            materialJob["bodyPackage"] = DecalPatcher.ResolveDecalTargetUpk(target.BodyId, null)
-                ?? throw new InvalidDataException("The car body package is unavailable.");
-            if (sourceSkinId > 0)
+            if (effectiveSkinId.GetValueOrDefault() > 0)
             {
-                string? sourcePkg = DecalPatcher.ResolveDecalTargetUpk(target.BodyId, sourceSkinId);
-                if (!string.IsNullOrWhiteSpace(sourcePkg))
-                    materialJob["sourcePackage"] = sourcePkg;
+                result = DecalPatcher.ApplyDecal(entry, cooked, backup);
+                if (!Ok(result, out string targetMessage))
+                {
+                    DecalPatcher.RestoreDecal(cooked, backup);
+                    return Fail(target.Name + ": " + targetMessage);
+                }
             }
-            string inputs = Path.Combine(backup, "no-decal-inputs"); Directory.CreateDirectory(inputs);
-            var exact = new JsonObject(); int number = 0;
-            foreach (var field in entry.Fields) {
-                string image = Path.Combine(inputs, $"{number++:D2}.png");
-                File.WriteAllBytes(image, field.Value); exact[field.Key] = image;
-            }
-            materialJob["decalFields"] = exact;
-            result = RunNoDecalSlot(materialJob, backup);
-            if (!Ok(result, out string targetMessage))
+            else
             {
-                DecalPatcher.RestoreDecal(cooked, backup);
-                return Fail(target.Name + ": " + targetMessage);
+                int sourceSkinId = archivedEntry?.SkinId ??
+                    (root.TryGetProperty("sourceSkinId", out var sourceSkin) ? sourceSkin.GetInt32() : 0);
+                var materialJob = JsonNode.Parse(root.GetRawText())!;
+                materialJob["action"] = "apply_no_decal_slot";
+                materialJob["bodyId"] = target.BodyId; materialJob["skinId"] = 0;
+                materialJob["sourceSkinId"] = sourceSkinId;
+                materialJob["bodyPackage"] = DecalPatcher.ResolveDecalTargetUpk(target.BodyId, null)
+                    ?? throw new InvalidDataException("The car body package is unavailable.");
+                if (sourceSkinId > 0)
+                {
+                    string? sourcePkg = DecalPatcher.ResolveDecalTargetUpk(target.BodyId, sourceSkinId);
+                    if (!string.IsNullOrWhiteSpace(sourcePkg))
+                        materialJob["sourcePackage"] = sourcePkg;
+                }
+                string inputs = Path.Combine(backup, "no-decal-inputs"); Directory.CreateDirectory(inputs);
+                var exact = new JsonObject(); int number = 0;
+                foreach (var field in entry.Fields) {
+                    string image = Path.Combine(inputs, $"{number++:D2}.png");
+                    File.WriteAllBytes(image, field.Value); exact[field.Key] = image;
+                }
+                materialJob["decalFields"] = exact;
+                result = RunNoDecalSlot(materialJob, backup);
+                if (!Ok(result, out string targetMessage))
+                {
+                    DecalPatcher.RestoreDecal(cooked, backup);
+                    return Fail(target.Name + ": " + targetMessage);
+                }
             }
             applied.Add(target.Name);
             var displayTarget = DecalPatcher.ResolveDecalDisplayTarget(entry.BodyId, entry.SkinId);

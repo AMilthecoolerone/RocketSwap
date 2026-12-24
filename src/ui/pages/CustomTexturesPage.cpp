@@ -1335,7 +1335,10 @@ void CustomTexturesPage::Start(const Pack& pack, bool restore,
   ResolveManifestPaths(config, folder);
   const int bodyId =
       pack.category == Decals ? JsonInt(manifest, "bodyId", -1) : -1;
-  const int selectedSkinId = 0;
+  const int selectedSkinId =
+      (!restore && pack.category == Decals && DecalTargetId(manifest) > 0)
+          ? DecalTargetId(manifest)
+          : 0;
   const bool redirectMaterial = false;
   backend::Item targetItem, sourceItem;
   backend::Paint noPaint;
@@ -1361,9 +1364,9 @@ void CustomTexturesPage::Start(const Pack& pack, bool restore,
       config["bodyId"] = body->productId;
       config["carBody"] = body->name;
     }
-    config["skinId"] = 0;
-    config["targetSkinId"] = 0;
-    config["bodyTextureMode"] = true;
+    config["skinId"] = selectedSkinId;
+    config["targetSkinId"] = selectedSkinId;
+    config["bodyTextureMode"] = (selectedSkinId == 0);
     config["fullColorCarrier"] = false;
     config.erase("skinPackageTexturePath");
   }
