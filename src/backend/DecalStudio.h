@@ -100,7 +100,8 @@ bool ExportDecalZip(const std::filesystem::path& outZipPath,
                     int bodyId,
                     const std::string& decalName,
                     const RgbaImage& diffuse,
-                    std::string& outError);
+                    std::string& outError,
+                    int targetSkinId = 0);
 
 // Saves a decal directly into %LOCALAPPDATA%\RocketSwapRS\CustomTextures\Mods\Custom Decals.
 bool SaveDecalToLibrary(int bodyId,
@@ -108,6 +109,8 @@ bool SaveDecalToLibrary(int bodyId,
                         const std::string& decalName,
                         const RgbaImage& diffuse,
                         std::filesystem::path& outFolder,
-                        std::string& outError);
+                        std::string& outError,
+                        int targetSkinId = 0,
+                        const std::string& targetSkinName = {});
 
 }  // namespace rs::backend

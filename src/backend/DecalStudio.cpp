@@ -839,9 +839,11 @@ bool ExportDecalZip(const std::filesystem::path& outZipPath,
                     int bodyId,
                     const std::string& decalName,
                     const RgbaImage& diffuse,
-                    std::string& outError) {
+                    std::string& outError,
+                    int targetSkinId) {
     outError.clear();
     const std::string cleanName = SanitizeName(decalName);
+    const int safeSkinId = targetSkinId > 0 ? targetSkinId : 0;
     const auto stamp = static_cast<unsigned long long>(
         std::chrono::steady_clock::now().time_since_epoch().count());
     const auto stageDir = std::filesystem::temp_directory_path() /
@@ -852,7 +854,7 @@ bool ExportDecalZip(const std::filesystem::path& outZipPath,
     const Json manifest{
         {cleanName, {
             {"BodyID", bodyId},
-            {"SkinID", 0},
+            {"SkinID", safeSkinId},
             {"Body", {{"Diffuse", "diffuse.png"}}},
         }},
     };
@@ -882,9 +884,17 @@ bool SaveDecalToLibrary(int bodyId,
                         const std::string& decalName,
                         const RgbaImage& diffuse,
                         std::filesystem::path& outFolder,
-                        std::string& outError) {
+                        std::string& outError,
+                        int targetSkinId,
+                        const std::string& targetSkinName) {
     outFolder.clear();
     outError.clear();
+    const int safeSkinId = targetSkinId > 0 ? targetSkinId : 0;
+    const std::string equipLabel =
+        safeSkinId > 0 && !targetSkinName.empty()
+            ? (carName + " -> " + targetSkinName)
+            : (safeSkinId > 0 ? (carName + " -> Decal " + std::to_string(safeSkinId))
+                              : (carName + " -> No Decal"));
     const auto root = LocalDataRoot();
     if (root.empty()) {
         outError = "Could not locate %LOCALAPPDATA% for Custom Decals.";
@@ -903,7 +913,7 @@ bool SaveDecalToLibrary(int bodyId,
     std::filesystem::create_directories(folder / L"textures", ec);
 
     const auto zipPath = folder / L"uploaded-pack.zip";
-    if (!ExportDecalZip(zipPath, bodyId, cleanName, diffuse, outError)) {
+    if (!ExportDecalZip(zipPath, bodyId, cleanName, diffuse, outError, safeSkinId)) {
         std::filesystem::remove_all(folder, ec);
         return false;
     }
@@ -920,12 +930,12 @@ bool SaveDecalToLibrary(int bodyId,
         {"category", "Custom Decals"},
         {"name", cleanName},
         {"bodyId", bodyId},
-        {"skinId", 0},
-        {"sourceSkinId", 0},
-        {"bodyTextureMode", true},
+        {"skinId", safeSkinId},
+        {"sourceSkinId", safeSkinId},
+        {"bodyTextureMode", safeSkinId == 0},
         {"carBody", carName},
-        {"targetSkinId", 0},
-        {"equipTarget", carName + " -> No Decal"},
+        {"targetSkinId", safeSkinId},
+        {"equipTarget", equipLabel},
         {"archivePath", "uploaded-pack.zip"},
         {"manifestKey", "decal.json::" + cleanName},
         {"diffusePath", Utf8(primaryPng.wstring())},

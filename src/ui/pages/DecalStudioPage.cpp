@@ -1613,23 +1613,39 @@ void DecalStudioPage::StartSaveToLibrary(const PageContext& context) {
     const int bodyId = activeBodyId_;
     const std::string carName = activeCarName_;
     const std::string name = decalName_.empty() ? (carName + " Decal") : decalName_;
+    int targetSkinId = 0;
+    std::string targetSkinName;
+    if (selectedCarOrderIdx_ >= 0 &&
+        selectedCarOrderIdx_ < static_cast<int>(orderedCarIndices_.size())) {
+        const int carIdx = orderedCarIndices_[static_cast<size_t>(selectedCarOrderIdx_)];
+        if (carIdx >= 0 && carIdx < static_cast<int>(allCars_.size())) {
+            const auto& car = allCars_[static_cast<size_t>(carIdx)];
+            if (selectedSkinIdx_ > 0 && selectedSkinIdx_ - 1 < static_cast<int>(car.skins.size())) {
+                targetSkinId = car.skins[static_cast<size_t>(selectedSkinIdx_ - 1)].id;
+                targetSkinName = car.skins[static_cast<size_t>(selectedSkinIdx_ - 1)].name;
+            }
+        }
+    }
     backend::RgbaImage snapshot = compositeBuffer_;
 
     actionTask_ = std::async(
-        std::launch::async, [bodyId, carName, name, snapshot = std::move(snapshot)]() {
+        std::launch::async, [bodyId, carName, name, targetSkinId, targetSkinName,
+                             snapshot = std::move(snapshot)]() {
             ActionResult res;
             res.isSaveLibrary = true;
             std::filesystem::path outFolder;
             std::string error;
-            if (!backend::SaveDecalToLibrary(bodyId, carName, name, snapshot, outFolder, error)) {
+            if (!backend::SaveDecalToLibrary(bodyId, carName, name, snapshot, outFolder, error,
+                                             targetSkinId, targetSkinName)) {
                 res.title = Tr("Save to Decals failed");
                 res.detail = error;
                 return res;
             }
             res.success = true;
             res.title = Tr("Saved to Custom Decals");
-            res.detail = name + " (" + carName + ") " +
-                         Tr("added to Custom Textures -> Custom Decals.");
+            res.detail = name + " (" + carName +
+                         (targetSkinId > 0 && !targetSkinName.empty() ? (" -> " + targetSkinName) : "") +
+                         ") " + Tr("added to Custom Textures -> Custom Decals.");
             return res;
         });
     (void)context;
@@ -1645,14 +1661,25 @@ void DecalStudioPage::StartExportZip(const PageContext& context) {
     actionBusy_ = true;
     const int bodyId = activeBodyId_;
     const std::string name = decalName_.empty() ? "Custom Decal" : decalName_;
+    int targetSkinId = 0;
+    if (selectedCarOrderIdx_ >= 0 &&
+        selectedCarOrderIdx_ < static_cast<int>(orderedCarIndices_.size())) {
+        const int carIdx = orderedCarIndices_[static_cast<size_t>(selectedCarOrderIdx_)];
+        if (carIdx >= 0 && carIdx < static_cast<int>(allCars_.size())) {
+            const auto& car = allCars_[static_cast<size_t>(carIdx)];
+            if (selectedSkinIdx_ > 0 && selectedSkinIdx_ - 1 < static_cast<int>(car.skins.size())) {
+                targetSkinId = car.skins[static_cast<size_t>(selectedSkinIdx_ - 1)].id;
+            }
+        }
+    }
     backend::RgbaImage snapshot = compositeBuffer_;
 
     actionTask_ = std::async(
-        std::launch::async, [outPath, bodyId, name, snapshot = std::move(snapshot)]() {
+        std::launch::async, [outPath, bodyId, name, targetSkinId, snapshot = std::move(snapshot)]() {
             ActionResult res;
             res.isExportZip = true;
             std::string error;
-            if (!backend::ExportDecalZip(outPath, bodyId, name, snapshot, error)) {
+            if (!backend::ExportDecalZip(outPath, bodyId, name, snapshot, error, targetSkinId)) {
                 res.title = Tr("ZIP export failed");
                 res.detail = error;
                 return res;
