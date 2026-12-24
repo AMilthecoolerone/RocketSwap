@@ -327,7 +327,7 @@ def encode_dds_mip_with_texconv(image_path: Path,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
-        timeout=60,
+        timeout=480,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if proc.returncode != 0:
@@ -417,7 +417,7 @@ def tint_bc7_mip(raw: bytes,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
-        timeout=60,
+        timeout=480,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if decoded.returncode != 0:
