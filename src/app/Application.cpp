@@ -486,9 +486,23 @@ bool Application::Initialize() {
 
     std::string fontError;
     if (!type::LoadFonts(assetsDir_, &fontError, state_.preferences.customFontPath)) {
-        const std::wstring message(fontError.begin(), fontError.end());
-        MessageBoxW(nullptr, message.c_str(), L"RocketSwap", MB_ICONERROR | MB_OK);
-        return false;
+        if (!state_.preferences.customFontPath.empty()) {
+            state_.preferences.customFontPath.clear();
+            SavePreferences(state_.preferences);
+            fontError.clear();
+            if (ImGui::GetIO().Fonts != nullptr) {
+                ImGui::GetIO().Fonts->Clear();
+            }
+            if (!type::LoadFonts(assetsDir_, &fontError)) {
+                const std::wstring message(fontError.begin(), fontError.end());
+                MessageBoxW(nullptr, message.c_str(), L"RocketSwap", MB_ICONERROR | MB_OK);
+                return false;
+            }
+        } else {
+            const std::wstring message(fontError.begin(), fontError.end());
+            MessageBoxW(nullptr, message.c_str(), L"RocketSwap", MB_ICONERROR | MB_OK);
+            return false;
+        }
     }
 
     SyncThemeWithPreferences(/*force=*/true);
@@ -829,10 +843,19 @@ int Application::Run() {
         if (savedCustomFont != state_.preferences.customFontPath) {
             std::string fontErr;
             if (!type::ReloadFonts(assetsDir_, state_.preferences.customFontPath, &fontErr)) {
-                state_.preferences.customFontPath.clear();
-                type::ReloadFonts(assetsDir_, {}, nullptr);
+                if (!savedCustomFont.empty() &&
+                    type::ReloadFonts(assetsDir_, savedCustomFont, nullptr)) {
+                    state_.preferences.customFontPath = savedCustomFont;
+                } else {
+                    state_.preferences.customFontPath.clear();
+                    type::ReloadFonts(assetsDir_, {}, nullptr);
+                }
                 ui::PushToast(ui::ToastTone::Error, "Custom font",
                               fontErr.empty() ? "Could not load the selected font." : fontErr.c_str());
+            } else if (!state_.preferences.customFontPath.empty()) {
+                ui::PushToast(ui::ToastTone::Success, "Custom font", "Font applied.");
+            } else {
+                ui::PushToast(ui::ToastTone::Success, "Custom font", "Default Inter font restored.");
             }
             SavePreferences(state_.preferences);
             savedCustomFont = state_.preferences.customFontPath;

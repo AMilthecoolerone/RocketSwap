@@ -753,14 +753,12 @@ void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
         if (!picked.empty()) {
             const auto u8 = std::filesystem::path(picked).u8string();
             customFont.assign(reinterpret_cast<const char*>(u8.c_str()));
-            PushToast(ToastTone::Success, "Custom font", "Font applied.");
         }
     }
     if (!customFont.empty()) {
         fontCtrl.Min.x += m.sm;
         if (Button("##resetCustomFont", TakeLeft(fontCtrl, resetW), "Reset", fontBtn)) {
             customFont.clear();
-            PushToast(ToastTone::Success, "Custom font", "Default Inter font restored.");
         }
     }
 

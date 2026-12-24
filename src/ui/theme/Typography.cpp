@@ -21,7 +21,8 @@ struct FaceSet {
 
 FaceSet g_faces;
 
-ImFont* LoadFace(const std::filesystem::path& file, float rasterizerMultiply) {
+ImFont* LoadFace(const std::filesystem::path& file, float rasterizerMultiply,
+                 bool mergeMode = false) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file, ec)) {
         return nullptr;
@@ -30,6 +31,7 @@ ImFont* LoadFace(const std::filesystem::path& file, float rasterizerMultiply) {
     cfg.SizePixels = 0.0f;  // dynamic: rasterised on demand at the pushed size
     cfg.OversampleH = 3;
     cfg.OversampleV = 1;
+    cfg.MergeMode = mergeMode;
     // Inter's stems are thin at UI sizes; a touch of gain keeps small text
     // legible on dark surfaces without looking bolded.
     cfg.RasterizerMultiply = rasterizerMultiply;
@@ -52,18 +54,7 @@ std::filesystem::path WindowsFontsFolder() {
         ? std::filesystem::path(windows) / L"Fonts" : std::filesystem::path{};
 }
 
-FaceSet LoadFaces(const std::filesystem::path& bundled, const std::filesystem::path& system,
-                  const std::filesystem::path& customFont) {
-    if (!customFont.empty()) {
-        if (auto* custom = LoadFace(customFont, 1.0f)) {
-            FaceSet faces;
-            faces.regular = custom;
-            faces.medium = custom;
-            faces.semibold = custom;
-            faces.display = custom;
-            return faces;
-        }
-    }
+FaceSet LoadFaces(const std::filesystem::path& bundled, const std::filesystem::path& system) {
     const auto face = [&](const char* portable, const char* fallback) {
         if (auto* font = LoadFace(bundled / portable, 1.0f)) return font;
         return system.empty() ? nullptr : LoadFace(system / fallback, 1.0f);
@@ -97,9 +88,25 @@ void Define(Role role, ImFont* font, float size, float tracking, float lineHeigh
 bool LoadFonts(const std::string& assetsDir, std::string* error,
                const std::string& customFontPath) {
     const std::filesystem::path fonts = std::filesystem::u8path(assetsDir) / "fonts";
-    const std::filesystem::path custom =
-        customFontPath.empty() ? std::filesystem::path{} : std::filesystem::u8path(customFontPath);
-    g_faces = LoadFaces(fonts, WindowsFontsFolder(), custom);
+    const std::filesystem::path system = WindowsFontsFolder();
+    if (!customFontPath.empty()) {
+        const std::filesystem::path custom = std::filesystem::u8path(customFontPath);
+        ImFont* customFace = LoadFace(custom, 1.0f);
+        if (customFace == nullptr) {
+            if (error != nullptr) {
+                *error = "Could not load the selected font file.";
+            }
+            return false;
+        }
+        // Merge bundled Inter (or Segoe UI) as a fallback so glyphs missing from
+        // the custom font (such as accented European characters) still render.
+        if (!LoadFace(fonts / "Inter-Regular.ttf", 1.0f, /*mergeMode=*/true) && !system.empty()) {
+            LoadFace(system / "segoeui.ttf", 1.0f, /*mergeMode=*/true);
+        }
+        g_faces = FaceSet{customFace, customFace, customFace, customFace};
+    } else {
+        g_faces = LoadFaces(fonts, system);
+    }
 
     if (g_faces.regular == nullptr) {
         if (error != nullptr) {
