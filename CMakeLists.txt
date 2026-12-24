@@ -120,11 +120,17 @@ file(GLOB_RECURSE rs_assets CONFIGURE_DEPENDS LIST_DIRECTORIES false
      RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
 list(FILTER rs_assets EXCLUDE REGEX "(^|/)(tracker-bridge|win-arm64|win-x86)/|\\.(rc|pdb)$")
 list(APPEND rs_assets "assets/tools/swapper/Resources/items.json" "assets/repair/helpers.zip")
+# These app-managed runtime files are populated after the first launch.
+list(APPEND rs_assets
+    "assets/tools/custom-textures/keys.txt" "assets/tools/rank/backend/keys.txt"
+    "assets/tools/swapper/keys.txt" "assets/tools/swapper/Resources/keys.txt"
+    "assets/tools/rocketswap-textures/assets/upk_keys.txt"
+    "assets/tools/rocketswap-textures/win-x64/assets/upk_keys.txt")
 list(REMOVE_DUPLICATES rs_assets)
 list(JOIN rs_assets "\",\nL\"" rs_asset_lines)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/RocketSwapAssets.inc"
      CONTENT "L\"${rs_asset_lines}\",\n")
-add_executable(RocketSwapUninstaller WIN32 tools/uninstaller/main.cpp tools/uninstaller/uninstall.rc tools/uninstaller/Removal.cpp src/app/Uninstall.cpp)
+add_executable(RocketSwapUninstaller WIN32 tools/uninstaller/main.cpp tools/uninstaller/uninstall.rc tools/uninstaller/Removal.cpp src/app/Uninstall.cpp src/app/InstanceHandoff.cpp)
 target_include_directories(RocketSwapUninstaller PRIVATE src tools/uninstaller "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(RocketSwapUninstaller PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(RocketSwapUninstaller PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)

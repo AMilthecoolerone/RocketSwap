@@ -1,6 +1,6 @@
 # Unreleased
 
-- Added a removal dialog to Settings and a standalone Uninstall.exe. Choose between removing the app only and clearing shared RocketSwap data and installation backups.
+- Added a standalone Uninstall.exe. The Uninstall button in Settings closes RocketSwap and opens the same uninstaller.
 
 # RocketSwap v2.8.4
 

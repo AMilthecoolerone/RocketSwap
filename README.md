@@ -152,7 +152,9 @@ Get it at **[rocketswap.dev](https://rocketswap.dev/)**.
 
 ## Uninstalling RocketSwap
 
-Close Rocket League, then choose **Settings → General → Maintenance → Uninstall**. Review the [affected folders](.github/readme/screens/uninstall.png) and select **Continue** to close RocketSwap and open a final confirmation. You can also run **Uninstall.exe** next to **RocketSwap.exe** with the app closed.
+![RocketSwap uninstall options](.github/readme/screens/uninstall.png)
+
+Close Rocket League, then choose **Settings → General → Maintenance → Uninstall**. RocketSwap closes and opens **Uninstall.exe**. You can also run it directly from the installation folder. Choose a removal option and review the confirmation before proceeding.
 
 - **Remove the app only** removes this copy's program files and the desktop shortcut if it points to this installation.
 - **Full removal** also removes shared RocketSwap data for this Windows account, including profiles and recovery data, and recognized program files from adjacent Setup backups. This affects other copies of RocketSwap.

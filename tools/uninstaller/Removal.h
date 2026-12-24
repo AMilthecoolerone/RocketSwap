@@ -2,7 +2,16 @@
 #include "app/Uninstall.h"
 
 namespace rs::app::uninstall {
-bool RemoveFiles(const std::filesystem::path& executable, bool backup = false);
-bool Cleanup(const Plan& plan, bool full);
+struct PendingRemoval {
+    std::filesystem::path folder;
+    std::vector<std::filesystem::path> files;
+    bool restart = false;
+    bool retrying = false;
+    std::wstring remaining;
+};
+bool FinishPending(PendingRemoval& pending);
+bool RemoveFiles(const std::filesystem::path& executable, bool backup = false,
+                 std::wstring* failure = nullptr, PendingRemoval* pending = nullptr);
+bool Cleanup(const Plan& plan, bool full, PendingRemoval* pending = nullptr);
 bool StartBatch(const std::filesystem::path& root);
 }

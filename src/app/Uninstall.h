@@ -3,7 +3,7 @@
 #include <vector>
 
 namespace rs::app::uninstall {
-enum class Choice { None, AppOnly = 0x525355, Full };
+constexpr int Requested = 0x525355;
 struct Plan {
     std::filesystem::path root;
     std::vector<std::filesystem::path> backups, data;

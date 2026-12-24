@@ -1,4 +1,5 @@
 #include "Removal.h"
+#include "app/InstanceHandoff.h"
 #include <windows.h>
 #include <objbase.h>
 #include <commctrl.h>
@@ -77,6 +78,9 @@ bool Confirm(const Plan& plan, bool& full, const wchar_t* arguments) {
 
 struct Job {
     Plan plan;
+    DWORD parent = 0;
+    std::wstring failure;
+    PendingRemoval pending;
     bool full = false;
     std::future<Result> task;
     Result result = Result::Failed;
@@ -89,11 +93,21 @@ HRESULT CALLBACK Progress(HWND window, UINT msg, WPARAM, LPARAM, LONG_PTR data) 
         SendMessageW(window, TDM_SET_PROGRESS_BAR_MARQUEE, TRUE, 30);
         try {
             job.task = std::async(std::launch::async, [&job] {
-                if (!GameClosed() || !RemoveFiles(job.plan.root / L"RocketSwap.exe")) return Result::Failed;
-                if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return Result::Partial;
+                if (!rs::app::WaitForPreviousInstance(job.parent, 60000, job.failure)) {
+                    job.failure = L"RocketSwap has not finished closing. Wait for process " +
+                        std::to_wstring(job.parent) + L" to exit, then run Uninstall.exe again. No files were removed.";
+                    return Result::Failed;
+                }
+                if (!GameClosed()) {
+                    job.failure = L"Close Rocket League before uninstalling. No files were removed.";
+                    return Result::Failed;
+                }
+                if (!RemoveFiles(job.plan.root / L"RocketSwap.exe", false, &job.failure, &job.pending)) return Result::Failed;
+                const bool initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
                 bool ok = false;
-                try { ok = Cleanup(job.plan, job.full); } catch (...) {}
-                CoUninitialize();
+                try { if (initialized) ok = Cleanup(job.plan, job.full, &job.pending); } catch (...) {}
+                if (!FinishPending(job.pending)) ok = false;
+                if (initialized) CoUninitialize();
                 return ok ? Result::Complete : Result::Partial;
             });
         } catch (...) {
@@ -110,12 +124,17 @@ HRESULT CALLBACK Progress(HWND window, UINT msg, WPARAM, LPARAM, LONG_PTR data) 
         const bool failed = job.result == Result::Failed;
         const wchar_t* heading = failed ? L"Could not finish uninstalling" :
             job.result == Result::Partial ? L"Some files remain" : L"RocketSwap was uninstalled";
-        const wchar_t* text = failed ? L"Close Rocket League, Setup and any helpers. Check for locked files, linked folders or missing permissions, then try again." :
+        const wchar_t* text = failed ? (job.failure.empty() ? L"Could not verify the installation. Check the program folder and retry." : job.failure.c_str()) :
             job.result == Result::Partial ? L"Program files were removed. Check the desktop shortcut and selected folders for remaining files." :
             job.full ? L"Full removal finished. Rocket League and its saves were left in place." :
                        L"Your settings, presets and backups were kept.";
+        std::wstring details = text;
+        if (job.pending.retrying) details += L"\n\nWindows is still using a library. Cleanup will retry for two minutes. If files remain after restarting, check:\n" + job.pending.folder.wstring();
+        if (job.pending.restart) details += L"\n\nRestart Windows to finish removing files that were still in use.";
+        if (!job.pending.remaining.empty())
+            details += L"\n\nA temporary file is still in use. Remove it after restarting Windows:\n" + job.pending.remaining;
         SendMessageW(window, TDM_SET_ELEMENT_TEXT, TDE_MAIN_INSTRUCTION, reinterpret_cast<LPARAM>(heading));
-        SendMessageW(window, TDM_SET_ELEMENT_TEXT, TDE_CONTENT, reinterpret_cast<LPARAM>(text));
+        SendMessageW(window, TDM_SET_ELEMENT_TEXT, TDE_CONTENT, reinterpret_cast<LPARAM>(details.c_str()));
         if (job.result != Result::Complete) SendMessageW(window, TDM_SET_PROGRESS_BAR_STATE, PBST_ERROR, 0);
         SendMessageW(window, TDM_ENABLE_BUTTON, IDOK, TRUE);
     } else if (msg == TDN_BUTTON_CLICKED && job.task.valid()) return S_FALSE;
@@ -137,7 +156,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
         MessageBoxW(nullptr, L"Open Uninstall.exe from a complete RocketSwap installation.", title, MB_ICONERROR);
         return 1;
     }
-    if (!Confirm(job.plan, job.full, arguments)) return 0;
+    std::wstring mode = arguments ? arguments : L"";
+    constexpr wchar_t waitFlag[] = L" --wait-for-pid ";
+    const auto waitAt = mode.find(waitFlag);
+    if (waitAt != std::wstring::npos) {
+        wchar_t* end = nullptr;
+        job.parent = wcstoul(mode.c_str() + waitAt + std::size(waitFlag) - 1, &end, 10);
+        if (!job.parent || *end) return 1;
+        mode.resize(waitAt);
+    }
+    if (!Confirm(job.plan, job.full, mode.c_str())) return 0;
     Lock app(L"Local\\RocketSwapRS.Application.SingleInstance");
     Lock setup(L"Local\\RocketSwapInstaller20-install");
     if (!app.acquired || !setup.acquired || !GameClosed()) {
@@ -152,7 +180,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
     dialog.dwFlags = TDF_SHOW_MARQUEE_PROGRESS_BAR | TDF_CALLBACK_TIMER;
     dialog.dwCommonButtons = TDCBF_OK_BUTTON;
     dialog.pszMainInstruction = L"Uninstalling RocketSwap";
-    dialog.pszContent = L"Checking files and removing RocketSwap. Please wait.";
+    dialog.pszContent = L"Waiting for RocketSwap to close and checking files. Please wait.";
     dialog.pfCallback = Progress;
     dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(&job);
     if (FAILED(TaskDialogIndirect(&dialog, nullptr, nullptr, nullptr)) || job.result == Result::Failed) return 1;

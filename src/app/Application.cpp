@@ -818,13 +818,12 @@ int Application::Run() {
     bool savedPresencePreference=state_.preferences.discordRichPresence;
     bool savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
     auto nextBackgroundFrame = std::chrono::steady_clock::time_point{};
-    auto uninstallConfirmed = uninstall::Choice::None;
+    bool launchUninstaller = false;
     while (window_.PumpMessages()) {
-        if (state_.settings.uninstallRequested != uninstall::Choice::None) {
-            const auto choice = state_.settings.uninstallRequested;
-            state_.settings.uninstallRequested = uninstall::Choice::None;
+        if (state_.settings.uninstallRequested) {
+            state_.settings.uninstallRequested = false;
             if (!backend::launchPreparing.load() && window_.onCloseRequested()) {
-                uninstallConfirmed = choice;
+                launchUninstaller = true;
                 break;
             }
         }
@@ -886,7 +885,7 @@ int Application::Run() {
         RenderFrame();
     }
     Shutdown();
-    return static_cast<int>(uninstallConfirmed);
+    return launchUninstaller ? uninstall::Requested : 0;
 }
 
 void Application::Shutdown() {

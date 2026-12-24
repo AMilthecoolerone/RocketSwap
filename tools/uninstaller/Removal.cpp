@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <cstring>
 
 namespace rs::app::uninstall {
 namespace fs = std::filesystem;
@@ -36,10 +37,47 @@ bool RemoveShortcut(const fs::path& exe) {
     return _wcsicmp(target, exe.c_str()) != 0 || DeleteFileW(shortcut.c_str()) != FALSE;
 }
 
+// A loaded DLL can be renamed while Windows still refuses to delete it.
+// Rename the exact open file, never overwrite a destination, and never
+// schedule the original path (it could belong to a newer installation).
+bool RenameOpenFile(HANDLE handle, const fs::path& target) {
+    auto name = target.wstring();
+    if (name.starts_with(L"\\\\?\\")) name.erase(0, 4);
+    const auto bytes = static_cast<DWORD>(name.size() * sizeof(wchar_t));
+    std::vector<BYTE> buffer(sizeof(FILE_RENAME_INFO) + bytes);
+    auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+    info->FileNameLength = bytes;
+    std::memcpy(info->FileName, name.data(), bytes);
+    return SetFileInformationByHandle(handle, FileRenameInfo, info, static_cast<DWORD>(buffer.size())) != FALSE;
+}
+
+fs::path ParkingFolder(const fs::path& app) {
+    GUID id{};
+    wchar_t guid[40]{}, temp[MAX_PATH]{};
+    if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, guid, 40)) return {};
+    const auto count = GetTempPathW(MAX_PATH, temp);
+    auto dir = app.parent_path();
+    if (count && count < MAX_PATH && !_wcsicmp(fs::path(temp).root_name().c_str(), app.root_name().c_str()))
+        dir = temp;
+    const auto folder = dir / (std::wstring(L"RocketSwap-removal-") + guid);
+    if (!CreateDirectoryW(folder.c_str(), nullptr)) return {};
+    return folder;
+}
+
 } // namespace
 
-bool RemoveFiles(const fs::path& executable, bool backup) {
-    if (!Installation(executable)) return false;
+bool RemoveFiles(const fs::path& executable, bool backup, std::wstring* failure, PendingRemoval* deferred) {
+    auto fail = [&](const fs::path& path, DWORD code, const wchar_t* reason) {
+        if (failure) {
+            auto display = path.wstring();
+            if (display.starts_with(L"\\\\?\\")) display.erase(0, 4);
+            *failure = std::wstring(reason) + L"\n\n" + display +
+                L"\nWindows error " + std::to_wstring(code);
+        }
+        return false;
+    };
+    if (!Installation(executable))
+        return fail(executable, ERROR_INVALID_DATA, L"Could not verify the installation. Repair this copy before retrying.");
     auto root = executable.parent_path();
     // Deep helper paths can exceed MAX_PATH in a custom install folder.
     if (root.native().size() >= 3 && root.native()[1] == L':')
@@ -57,16 +95,21 @@ bool RemoveFiles(const fs::path& executable, bool backup) {
             if (!directories.insert(current).second) continue;
             const auto attr = GetFileAttributesW(current.c_str());
             if (attr != INVALID_FILE_ATTRIBUTES &&
-                ((attr & FILE_ATTRIBUTE_REPARSE_POINT) || !(attr & FILE_ATTRIBUTE_DIRECTORY))) return false;
-            if (attr == INVALID_FILE_ATTRIBUTES && GetLastError() != ERROR_FILE_NOT_FOUND &&
-                GetLastError() != ERROR_PATH_NOT_FOUND) return false;
+                ((attr & FILE_ATTRIBUTE_REPARSE_POINT) || !(attr & FILE_ATTRIBUTE_DIRECTORY)))
+                return fail(current, ERROR_DIRECTORY, L"Expected an ordinary folder. Check for links or junctions.");
+            if (attr == INVALID_FILE_ATTRIBUTES) {
+                const DWORD error = GetLastError();
+                if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+                    return fail(current, error, L"Cannot inspect this folder. Check access permissions.");
+            }
         }
     }
     // Hold each file by handle. A locked file must stop the uninstall before
     // the first deletion, and a renamed path must never redirect a deletion.
+    struct Entry { HANDLE handle; fs::path file, moved; };
     struct Handles {
-        std::vector<HANDLE> items;
-        ~Handles() { for (HANDLE h : items) CloseHandle(h); }
+        std::vector<Entry> items;
+        ~Handles() { for (const auto& entry : items) CloseHandle(entry.handle); }
     };
     {
         Handles pending;
@@ -77,26 +120,75 @@ bool RemoveFiles(const fs::path& executable, bool backup) {
                                    FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (h == INVALID_HANDLE_VALUE) {
                 const auto error = GetLastError();
-                return !required && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND);
+                if (!required && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)) return true;
+                return fail(file, error, L"Cannot open this file for removal. Close apps using it and check permissions.");
             }
-            pending.items.push_back(h);
+            pending.items.push_back({h, file, {}});
             BY_HANDLE_FILE_INFORMATION info{};
-            return GetFileInformationByHandle(h, &info) &&
-                !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_READONLY));
+            if (!GetFileInformationByHandle(h, &info))
+                return fail(file, GetLastError(), L"Cannot inspect this file.");
+            if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_READONLY))
+                return fail(file, ERROR_ACCESS_DENIED, L"Check this entry for a link, folder or read-only attribute.");
+            return true;
         };
         for (const auto* name : files)
             if (!prepare((root / name).make_preferred(), false)) return false;
         if (backup && !prepare(root / "Uninstall.exe", false)) return false;
         if (!prepare(executable, true)) return false;
-        FILE_DISPOSITION_INFO disposition{TRUE};
-        for (HANDLE h : pending.items)
-            if (!SetFileInformationByHandle(h, FileDispositionInfo, &disposition, sizeof(disposition))) return false;
+        // Windows can grant DELETE access to a mapped image and reject the
+        // disposition later. Undo earlier marks before any handles close.
+        FILE_DISPOSITION_INFO disposition{TRUE}, keep{FALSE};
+        unsigned retries = 0;
+        size_t parked = 0;
+        if (deferred) deferred->files.reserve(deferred->files.size() + pending.items.size());
+        for (size_t i = 0; i < pending.items.size(); ++i) {
+            auto& item = pending.items[i];
+            if (SetFileInformationByHandle(item.handle, FileDispositionInfo, &disposition, sizeof(disposition))) continue;
+            const DWORD error = GetLastError();
+            if (deferred && (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION) &&
+                _wcsicmp(item.file.extension().c_str(), L".dll") == 0) {
+                bool released = false;
+                while (retries < 8 && !released) {
+                    ++retries;
+                    Sleep(250);
+                    released = SetFileInformationByHandle(item.handle, FileDispositionInfo, &disposition, sizeof(disposition)) != FALSE;
+                }
+                if (released) continue;
+                if (deferred->folder.empty()) deferred->folder = ParkingFolder(executable.parent_path());
+                if (!deferred->folder.empty()) {
+                    auto target = deferred->folder / (L"runtime-" + std::to_wstring(deferred->files.size() + parked) + L".tmp");
+                    if (RenameOpenFile(item.handle, target)) {
+                        item.moved = std::move(target);
+                        ++parked;
+                        continue;
+                    }
+                }
+            }
+            bool restored = true;
+            for (size_t n = 0; n < i; ++n) {
+                const auto& old = pending.items[n];
+                if (!old.moved.empty()) {
+                    if (!RenameOpenFile(old.handle, old.file)) restored = false;
+                } else if (!SetFileInformationByHandle(old.handle, FileDispositionInfo, &keep, sizeof(keep)))
+                    restored = false;
+            }
+            if (deferred && deferred->files.empty() && !deferred->folder.empty() &&
+                RemoveDirectoryW(deferred->folder.c_str())) deferred->folder.clear();
+            return fail(item.file, error, restored
+                ? L"Windows could not remove this file. Close apps using it and try again."
+                : L"Removal stopped and some files may be missing. Repair this installation before retrying.");
+        }
+        if (deferred)
+            for (auto& item : pending.items)
+                if (!item.moved.empty()) deferred->files.push_back(std::move(item.moved));
     }
     for (auto i = directories.rbegin(); i != directories.rend(); ++i)
         RemoveDirectoryW(i->c_str()); // Only succeeds for empty directories.
     if (backup || !_wcsicmp(root.filename().c_str(), L"RocketSwapApp")) RemoveDirectoryW(root.c_str());
     return true;
 }
+
+static bool Recycle(const fs::path& path);
 
 static bool RecycleData(const fs::path& path, const fs::path& root) {
     if (path.filename() != L"RocketSwapRS" || !Plain(path, true)) return false;
@@ -108,6 +200,10 @@ static bool RecycleData(const fs::path& path, const fs::path& root) {
         const auto attr = GetFileAttributesW(item.path().c_str());
         if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
     }
+    return Recycle(path);
+}
+
+static bool Recycle(const fs::path& path) {
     Microsoft::WRL::ComPtr<IFileOperation> operation;
     Microsoft::WRL::ComPtr<IShellItem> item;
     BOOL aborted = TRUE;
@@ -119,12 +215,43 @@ static bool RecycleData(const fs::path& path, const fs::path& root) {
         SUCCEEDED(operation->GetAnyOperationsAborted(&aborted)) && !aborted && !fs::exists(path);
 }
 
-bool Cleanup(const Plan& plan, bool full) {
+static bool LaunchBatch(const fs::path& root, WORD resourceId);
+
+bool FinishPending(PendingRemoval& pending) {
+    if (pending.files.empty()) return true;
+    const auto& folder = pending.folder;
+    if (!folder.filename().wstring().starts_with(L"RocketSwap-removal-{") || !Plain(folder, true))
+        return false;
+    bool busy = false;
+    for (const auto& file : pending.files) {
+        if (file.parent_path() != folder || !Plain(file, false)) return false;
+        if (!DeleteFileW(file.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) busy = true;
+    }
+    if (!busy) {
+        RemoveDirectoryW(folder.c_str());
+        return true;
+    }
+    // A separate batch in this unique temporary directory never touches
+    // the installation, even if a new copy is installed immediately.
+    if (LaunchBatch(folder, 102)) {
+        pending.retrying = true;
+        return true;
+    }
+    for (const auto& file : pending.files) {
+        if (!Plain(file, false)) continue;
+        if (MoveFileExW(file.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT))
+            pending.restart = true;
+        else pending.remaining = file.wstring();
+    }
+    if (pending.restart) MoveFileExW(folder.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    return pending.remaining.empty();
+}
+bool Cleanup(const Plan& plan, bool full, PendingRemoval* pending) {
     const auto exe = plan.root / L"RocketSwap.exe";
     bool ok = RemoveShortcut(exe);
     if (full) {
         for (const auto& backup : plan.backups)
-            if (!RemoveFiles(backup / L"RocketSwap.exe", true)) ok = false;
+            if (!RemoveFiles(backup / L"RocketSwap.exe", true, nullptr, pending)) ok = false;
         for (const auto& data : plan.data) {
             try { if (!RecycleData(data, plan.root)) ok = false; }
             catch (...) { ok = false; }
@@ -139,8 +266,10 @@ bool Cleanup(const Plan& plan, bool full) {
     return ok;
 }
 
-bool StartBatch(const fs::path& root) {
-    const auto resource = FindResourceW(nullptr, MAKEINTRESOURCEW(101), RT_RCDATA);
+bool StartBatch(const fs::path& root) { return LaunchBatch(root, 101); }
+
+static bool LaunchBatch(const fs::path& root, WORD resourceId) {
+    const auto resource = FindResourceW(nullptr, MAKEINTRESOURCEW(resourceId), RT_RCDATA);
     if (!resource) return false;
     const auto bytes = SizeofResource(nullptr, resource);
     const auto contents = LockResource(LoadResource(nullptr, resource));
