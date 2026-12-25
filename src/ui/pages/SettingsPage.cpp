@@ -198,6 +198,15 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
         repairing_ = true;
         repairTask_ = std::async(std::launch::async, backend::RepairLaunchFiles);
     }
+    if (context.state->settings.autoStartRepair) {
+        context.state->settings.autoStartRepair = false;
+        if (game.running) {
+            PushToast(ToastTone::Warning, "Repair", "Close Rocket League first, then click Repair.");
+        } else if (!repairing_) {
+            repairing_ = true;
+            repairTask_ = std::async(std::launch::async, backend::RepairLaunchFiles);
+        }
+    }
     if (Button("##fixItemsAndTitles", row(repairRows, fixHeight, "Fix items and titles", fixHelp,
                                          fixWidth, ButtonHeight(action.size), true), fixLabel, action)) {
         repairing_ = true;

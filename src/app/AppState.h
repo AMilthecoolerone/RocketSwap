@@ -157,6 +157,7 @@ struct LaunchState {
 struct SettingsState {
     int sectionIndex = 0;
     bool folderSetupOpen = false;
+    bool autoStartRepair = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -184,5 +185,8 @@ struct AppState {
 
 const char* PageTitle(PageId page);
 const char* PageDescription(PageId page);
+
+void RequestOpenRepair();
+bool ConsumeOpenRepair();
 
 }  // namespace rs::app

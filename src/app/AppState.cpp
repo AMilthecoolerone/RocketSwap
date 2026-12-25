@@ -1,4 +1,6 @@
 #include "app/AppState.h"
+
+#include <atomic>
 #include "app/Localization.h"
 
 namespace rs::app {
@@ -96,6 +98,18 @@ const char* PageDescription(PageId page) {
         default:
             return "";
     }
+}
+
+namespace {
+std::atomic<bool> g_openRepair{false};
+}
+
+void RequestOpenRepair() {
+    g_openRepair.store(true, std::memory_order_release);
+}
+
+bool ConsumeOpenRepair() {
+    return g_openRepair.exchange(false, std::memory_order_acq_rel);
 }
 
 }  // namespace rs::app
