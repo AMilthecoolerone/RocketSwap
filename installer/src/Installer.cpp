@@ -176,14 +176,19 @@ void WaitForHelpers(const fs::path& target,std::atomic_bool& cancel,const Report
         if(i==119)throw std::runtime_error("Close RocketSwap ("+Narrow(Join(names))+" is still running), then retry. The existing installation was not changed.");
         report({95,L"Waiting for RocketSwap to close",Join(names)+L" is still finishing up.",L""});Sleep(500);}
 }
-// Keeps only the backup from this installation; older ones are full app copies.
-bool HasLauncher(const fs::path& folder){
+// A damaged installation may still have the updater or bundled tools.
+bool HasInstallMarker(const fs::path& folder){
     std::error_code ec;
-    return fs::is_regular_file(folder/L"RocketSwap.exe",ec)||fs::is_regular_file(folder/L"Rocket Swap.exe",ec);
+    for(const auto name:{L"RocketSwap.exe",L"Rocket Swap.exe",L"RocketSwap.UpdateBootstrap.exe"}){
+        const auto file=folder/name;
+        if(!Reparse(file)&&fs::is_regular_file(file,ec))return true;
+    }
+    const auto assets=folder/L"assets",tools=assets/L"tools";
+    return !Reparse(assets)&&!Reparse(tools)&&fs::is_directory(tools,ec);
 }
 void ValidateTarget(const fs::path& target){
     PlainParents(target);
-    if(fs::exists(target)&&(!fs::is_directory(target)||(!fs::is_empty(target)&&!HasLauncher(target))))
+    if(fs::exists(target)&&(!fs::is_directory(target)||(!fs::is_empty(target)&&!HasInstallMarker(target))))
         throw std::runtime_error("RocketSwapApp contains unrelated files. Browse to another folder.");
 }
 void PruneBackups(const fs::path& parent,const fs::path& keep){
@@ -192,7 +197,7 @@ void PruneBackups(const fs::path& parent,const fs::path& keep){
         GUID id{};
         if(name.starts_with(L"RocketSwapApp-backup-{")&&name.ends_with(L"}")&&
            SUCCEEDED(IIDFromString(name.c_str()+name.find(L'{'),&id))&&entry.path()!=keep&&
-           entry.is_directory(ec)&&!Reparse(entry.path())&&HasLauncher(entry.path()))old.push_back(entry.path());}
+           entry.is_directory(ec)&&!Reparse(entry.path())&&HasInstallMarker(entry.path()))old.push_back(entry.path());}
     for(const auto& path:old)fs::remove_all(path,ec);
 }
 }
@@ -278,6 +283,15 @@ int SelfTest(const fs::path& base){
         bool blocked=false;try{Install(occupied,false,cancel,report,good);}catch(...){blocked=true;}
         if(!blocked||!fs::exists(occupied/L"keep.txt"))throw std::runtime_error("occupied folder test");
         auto result=Install(target,false,cancel,report,good);if(!fs::exists(result.executable))throw std::runtime_error("fresh install test");
+        // Repair with each marker alone. The following update must prune the damaged backup.
+        fs::remove(target/L"RocketSwap.exe");
+        std::ofstream(target/L"RocketSwap.UpdateBootstrap.exe")<<"updater";
+        Install(target,false,cancel,report,good);
+        if(!fs::is_regular_file(target/L"RocketSwap.exe"))throw std::runtime_error("repair from updater test");
+        fs::remove(target/L"RocketSwap.exe");
+        fs::create_directories(target/L"assets"/L"tools");
+        Install(target,false,cancel,report,good);
+        if(!fs::is_regular_file(target/L"RocketSwap.exe"))throw std::runtime_error("repair from tools test");
         std::ofstream(target/L"old-marker")<<"old";Install(target,false,cancel,report,good);if(fs::exists(target/L"old-marker"))throw std::runtime_error("update isolation test");
         auto dual=root/L"dual.zip";make(dual,"RocketSwap-Latest/Rocket Swap.exe","RocketSwap-Latest/RocketSwap.exe");
         result=Install(target,false,cancel,report,dual);
