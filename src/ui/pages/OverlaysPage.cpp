@@ -728,6 +728,7 @@ void OverlaysPage::Draw(const ImRect& content, PageContext& context) {
 
     const std::vector<TabItem> tabs = {{"Match HUD", -1}, {"Input overlay", -1},
                                        {"Interface", -1}, {"Workshop menu", -1}};
+    if (context.requestedSection >= 0) selectedTab_ = context.requestedSection;
     Tabs("##overlayCategories", TakeTop(area, TabsHeight()), tabs, selectedTab_);
     SkipTop(area, m.xl);
 

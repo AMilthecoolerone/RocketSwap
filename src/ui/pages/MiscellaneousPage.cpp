@@ -173,6 +173,17 @@ void MiscellaneousPage::StartArenaColors(PageContext& context, bool restore) {
 }
 
 void MiscellaneousPage::Draw(const ImRect& content, PageContext& context) {
+    if (context.requestedSection >= 0) {
+        selectedTab_ = context.requestedSection;
+        // A global jump must also reveal the tool on builds with local plugin filters.
+        [](auto& page) {
+            if constexpr (requires { page.pluginSearch_; page.pluginCategory_; }) {
+                page.pluginSearch_.clear();
+                page.pluginCategory_ = 0;
+            }
+        }(*this);
+    }
+
     const theme::Metrics& m = theme::M();
     ImRect area = PageContentRect(content, m.pageWideMaxWidth);
     const float width = area.GetWidth();
@@ -230,6 +241,8 @@ void MiscellaneousPage::Draw(const ImRect& content, PageContext& context) {
                 const ImRect row = TakeTop(list, m.navItemHeight);
                 const auto hit = Interactive("##miscTool", row);
                 ImGui::PopID();
+                if (context.requestedSection == index)
+                    ImGui::SetScrollFromPosY(row.GetCenter().y - ImGui::GetWindowPos().y);
                 if (hit.pressed) selectedTab_ = index;
                 if (!hit.visible) continue;
                 const auto& c = theme::C();

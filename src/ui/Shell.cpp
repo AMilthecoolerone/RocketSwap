@@ -1,4 +1,6 @@
 #include "ui/Shell.h"
+#include "ui/components/SearchField.h"
+#include "ui/navigation/FeatureSearch.h"
 
 #include <algorithm>
 #include <cmath>
@@ -129,6 +131,7 @@ void Shell::Draw() {
     ImRect layout = root;
     const ImRect topBar = TakeTop(layout, m.topBarHeight);
     DrawWindowChrome(topBar);
+    DrawFeatureSearch(topBar);
 
     const ImRect sidebarRect = TakeLeft(layout, SidebarWidth(state));
     Sidebar(sidebarRect, context_);
@@ -299,6 +302,108 @@ void Shell::DrawWindowChrome(const ImRect& bounds) {
     window_->SetMaximizeButtonRect(maximizeRect);
 }
 
+void Shell::DrawFeatureSearch(const ImRect& bar) {
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    const float scale = theme::Active().scale();
+    const float width = std::min(400.f * scale, bar.GetWidth() - 320.f * scale);
+    if (width <= 0.f) return;
+    const float x = std::round(bar.GetCenter().x - width / 2);
+    const ImRect box(x, bar.Min.y + m.xs, x + width, bar.Max.y - m.xs);
+    const auto hit = Interactive("##featureSearch", box);
+    auto* dl = ImGui::GetWindowDrawList();
+    draw::Rect(dl, box, hit.hovered ? c.surfaceHover : c.surfaceInset, m.radiusSm);
+    draw::RectOutline(dl, box, hit.hovered ? c.borderStrong : c.border, m.radiusSm);
+    ImRect text = Inset(box, m.md, 0.f);
+    icons::DrawCentered(dl, icons::Icon::Search, TakeLeft(text, m.iconMd).GetCenter(),
+                        m.iconMd, c.textSecondary);
+    text.Min.x += m.sm;
+    draw::TextIn(dl, type::Role::Caption, TakeRight(text, 46.f * scale),
+                 c.textTertiary, "Ctrl K", draw::Align::Right);
+    draw::TextIn(dl, type::Role::Body, text, c.textSecondary, "Search features");
+
+    constexpr auto popup = "##globalSearch";
+    if (hit.pressed || (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K, false) &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))) {
+        featureQuery_.clear();
+        featureSelection_ = 0;
+        ImGui::OpenPopup(popup);
+    }
+    if (!ImGui::IsPopupOpen(popup)) return;
+
+    const float panelW = std::min(480.f * scale, bar.GetWidth() - 2 * m.md);
+    const float panelH = std::min(ImGui::GetMainViewport()->Size.y - bar.GetHeight() - m.md,
+                                  SearchFieldHeight() + 8 * m.navItemHeight + 3 * m.md);
+    ImGui::SetNextWindowPos(ImVec2(bar.GetCenter().x - panelW / 2, bar.Max.y));
+    ImGui::SetNextWindowSize(ImVec2(panelW, panelH));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, c.surfaceRaised);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, m.radiusSm);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(m.md, m.md));
+    if (ImGui::BeginPopup(popup, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar)) {
+        const auto origin = ImGui::GetCursorScreenPos();
+        ImRect area(origin.x, origin.y, origin.x + panelW - 2 * m.md, origin.y + panelH - 2 * m.md);
+        const bool opening = ImGui::IsWindowAppearing();
+        if (opening) ImGui::SetKeyboardFocusHere();
+        SearchFieldOptions options;
+        options.placeholder = "Search features";
+        const bool edited = SearchField("##query", TakeTop(area, SearchFieldHeight()), featureQuery_, options);
+        const auto results = FindFeatures(featureQuery_);
+        const int count = static_cast<int>(results.size());
+        const int move = int(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) -
+                         int(ImGui::IsKeyPressed(ImGuiKey_UpArrow));
+        if (edited) featureSelection_ = 0;
+        featureSelection_ = std::clamp(featureSelection_ + move, 0, std::max(0, count - 1));
+        int chosen = !opening && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                                  ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) ? featureSelection_ : -1;
+
+        SkipTop(area, m.md);
+        ImGui::SetCursorScreenPos(area.Min);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        if (ImGui::BeginChild("##matches", area.GetSize())) {
+            auto* list = ImGui::GetWindowDrawList();
+            if (!count) draw::TextIn(list, type::Role::Body, area, c.textSecondary,
+                                     "No matching features", draw::Align::Center);
+            for (int i = 0; i < count; ++i) {
+                const auto& item = results[i];
+                const auto pos = ImGui::GetCursorScreenPos();
+                ImRect row(pos.x, pos.y, pos.x + ImGui::GetContentRegionAvail().x, pos.y + m.navItemHeight);
+                ImGui::PushID(i);
+                const auto action = Interactive("##result", row);
+                ImGui::PopID();
+                if (action.pressed) chosen = i;
+                if ((opening || edited || move) && i == featureSelection_)
+                    ImGui::SetScrollFromPosY(row.GetCenter().y - ImGui::GetWindowPos().y);
+                if (action.visible) {
+                    const bool selected = i == featureSelection_;
+                    if (selected || action.hovered)
+                        draw::Rect(list, row, selected ? c.navSelected : c.navHover, m.radiusSm);
+                    ImRect inner = Inset(row, m.md, 0.f);
+                    icons::DrawCentered(list, NavEntryFor(item.page).icon, TakeLeft(inner, m.iconMd).GetCenter(),
+                                        m.iconMd, selected ? c.accent : c.textSecondary);
+                    inner.Min.x += m.md;
+                    if (item.section >= 0 || std::string_view(item.label) != app::PageTitle(item.page))
+                        draw::TextIn(list, type::Role::Caption, TakeRight(inner, 123.f * scale),
+                                     c.textSecondary, app::PageTitle(item.page), draw::Align::Right);
+                    draw::TextIn(list, type::Role::Body, inner, c.textPrimary, item.label);
+                }
+                ImGui::ItemSize(row);
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            ImGui::CloseCurrentPopup();
+        } else if (chosen >= 0 && chosen < count) {
+            context_.state->Navigate(results[chosen].page);
+            context_.requestedSection = results[chosen].section;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+}
+
 void Shell::DrawPage(const ImRect& bounds) {
     app::AppState& state = *context_.state;
 
@@ -306,6 +411,7 @@ void Shell::DrawPage(const ImRect& bounds) {
     IPage* page = index < pages_.size() ? pages_[index].get() : nullptr;
     if (page != nullptr) {
         page->Draw(bounds, context_);
+        context_.requestedSection = -1;
     }
 }
 

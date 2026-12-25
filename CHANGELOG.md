@@ -1,3 +1,7 @@
+# Unreleased
+
+- Press Ctrl+K or click Search features in the title bar to jump to a page, plugin or settings tab.
+
 # RocketSwap v2.8.4
 
 Painted Default Items, Multi-Playlist Rank Spoofing, Season 25 Menu/Logo & Recovery Fixes - December 20, 2026.
