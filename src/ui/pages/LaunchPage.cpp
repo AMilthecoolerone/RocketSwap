@@ -61,7 +61,9 @@ std::shared_ptr<std::atomic<int>> WatchGameStart() {
             if (GameProcessRunning()) { state->store(1); return; }
             std::this_thread::sleep_for(std::chrono::seconds(1));
         }
-        state->store(GameProcessRunning() ? 1 : 2);
+        const bool running = GameProcessRunning();
+        state->store(running ? 1 : 2);
+        if (!running) app::RequestWindowAttention();
     }).detach();
     return state;
 }
@@ -177,6 +179,7 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
         catch (...) { result={false,"Launch preparation stopped unexpectedly. Restart RocketSwap and retry. [RS-L01]"}; }
         launching_ = false;
         if (result.first) {
+            lastLaunchError_.clear();
             launchLockedUntil_ = std::chrono::steady_clock::now() + std::chrono::seconds(30);
             watchedLauncher_ = backend::PlatformLabel(context.state->launch.platform);
             gameStartWatch_ = WatchGameStart();
@@ -190,6 +193,8 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
             }
         } else {
             if(!failureReported_ || !failureReported_->load())LogError("Launch", result.second);
+            lastLaunchError_ = result.second;
+            app::RequestWindowAttention();
             PushToast(ToastTone::Error, "Launch failed", result.second.c_str());
         }
         app::EndDiagnosticAttempt(diagnosticAttempt_);
@@ -200,6 +205,8 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
         if (gameStartWatch_->load() == 2) {
             LogWarningDetailed("Launch", kGameNotStarted,
                 GameNotStartedTechnical(watchedLauncher_, kGameStartWaitSeconds));
+            lastLaunchError_ = kGameNotStarted;
+            app::RequestWindowAttention();
             PushToast(ToastTone::Warning, "Rocket League did not start", kGameNotStarted);
         }
         gameStartWatch_.reset();
@@ -220,6 +227,34 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
             area, PageHeaderHeight("Choose where Rocket League is installed, then launch.", width));
         PageHeader(header, app::Tr("Launch Rocket League"),
                    "Choose where Rocket League is installed, then launch.");
+
+        if (!lastLaunchError_.empty()) {
+            const float padX = m.xl;
+            const float padY = m.md;
+            ButtonOptions dismissOpt;
+            dismissOpt.size = ButtonSize::Small;
+            dismissOpt.variant = ButtonVariant::Ghost;
+            const float dismissW = ButtonWidth("Dismiss", dismissOpt);
+            const float textW = std::max(120.0f * scale, width - padX * 2.0f - dismissW - m.md);
+            const float titleH = type::LineHeight(type::Role::BodyStrong);
+            const float bodyH = draw::TextWrappedHeight(type::Role::Secondary, textW, lastLaunchError_.c_str());
+            const float bannerH = padY * 2.0f + titleH + m.xxs + bodyH;
+            const ImRect banner = TakeTop(area, bannerH);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(banner.Min, banner.Max, c.errorSubtle, m.radiusMd);
+            dl->AddRect(banner.Min, banner.Max, c.errorBorder, m.radiusMd);
+            const ImRect inner = Inset(banner, padX, padY);
+            draw::Text(dl, type::Role::BodyStrong, inner.Min, c.error, "Last launch error");
+            draw::TextWrapped(dl, type::Role::Secondary,
+                              ImVec2(inner.Min.x, inner.Min.y + titleH + m.xxs),
+                              textW, c.textPrimary, lastLaunchError_.c_str());
+            const ImRect btnBox(inner.Max.x - dismissW, inner.Min.y,
+                                inner.Max.x, inner.Min.y + ButtonHeight(dismissOpt.size));
+            if (Button("##dismissLaunchError", btnBox, "Dismiss", dismissOpt)) {
+                lastLaunchError_.clear();
+            }
+            SkipTop(area, m.lg);
+        }
 
         const std::vector<backend::PlatformStatus>& platforms =
             context.services.launch->Platforms();
@@ -269,6 +304,7 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                 app::Tr("Launch game");
             action.Max.x -= m.sm;
             if (Button("##launchGame", action, launchLabel, launch)) {
+                lastLaunchError_.clear();
                 ClearConsole();
                 LogInfo("Launch", std::string("Preparing Rocket League through ") +
                                   backend::PlatformLabel(s.platform) + ".");
@@ -290,7 +326,7 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                 const auto gameRoot = std::make_shared<std::string>();
                 launchTask_ = std::async(std::launch::async,
                     [titles, launcher, swaps, gameService, assets, platform, launchWithJoyToKey,failureReported,gameRoot] {
-                    return backend::PrepareLaunch(
+                    auto res = backend::PrepareLaunch(
                         [titles] { return titles->StartPreparedProxy() ? std::string{} : titles->LastError(); },
                         [swaps, gameService, assets, platform, gameRoot] {
                             // The launcher selection is locked from here on; make sure
@@ -412,6 +448,8 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
                                     "Primary launch failure before rollback:\n" + evidence);
                             }
                         });
+                    if (!res.first) app::RequestWindowAttention();
+                    return res;
                 });
             }
 

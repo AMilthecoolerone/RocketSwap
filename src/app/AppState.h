@@ -185,4 +185,9 @@ struct AppState {
 const char* PageTitle(PageId page);
 const char* PageDescription(PageId page);
 
+// Signals the main application loop to restore and bring RocketSwap to the
+// foreground (for example, when a launch fails while the user is tabbed out).
+void RequestWindowAttention();
+bool ConsumeWindowAttention();
+
 }  // namespace rs::app

@@ -847,6 +847,34 @@ int Application::Run() {
             }
         }
         WorkshopOverlay::Instance().Tick(workshopCookedDir, workshopGameRunning);
+        if (app::ConsumeWindowAttention()) {
+            const HWND hwnd = window_.handle();
+            if (hwnd != nullptr) {
+                if (IsIconic(hwnd)) {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
+                BringWindowToTop(hwnd);
+                if (!SetForegroundWindow(hwnd)) {
+                    const HWND fg = GetForegroundWindow();
+                    const DWORD fgThread = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+                    const DWORD curThread = GetCurrentThreadId();
+                    if (fgThread != 0 && fgThread != curThread &&
+                        AttachThreadInput(curThread, fgThread, TRUE)) {
+                        BringWindowToTop(hwnd);
+                        SetForegroundWindow(hwnd);
+                        AttachThreadInput(curThread, fgThread, FALSE);
+                    }
+                    if (GetForegroundWindow() != hwnd) {
+                        FLASHWINFO fi{};
+                        fi.cbSize = sizeof(fi);
+                        fi.hwnd = hwnd;
+                        fi.dwFlags = FLASHW_ALL | FLASHW_TIMERNOFG;
+                        fi.uCount = 5;
+                        FlashWindowEx(&fi);
+                    }
+                }
+            }
+        }
         if (window_.minimized()) {
             // Keep the game-only overlays alive while RocketSwap is minimized.
             const DWORD idleWait =
