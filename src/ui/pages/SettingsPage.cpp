@@ -122,7 +122,8 @@ void SettingsPage::StartGuidedRepair(PageContext& context) {
         {"Helper files", "Verifying bundled helpers...", RepairStepStatus::Pending, false, 0.0f},
         {"Game keys", "Checking encryption keys...", RepairStepStatus::Pending, false, 0.0f},
         {"Rocket League folder", "Checking launcher install path...", RepairStepStatus::Pending, false, 0.0f},
-        {"Saved state files", "Checking local JSON files...", RepairStepStatus::Pending, false, 0.0f},
+        {"Saved state files", "Checking local JSON and cache files...", RepairStepStatus::Pending, false, 0.0f},
+        {"Local ports", "Checking ports 443 and 8025...", RepairStepStatus::Pending, false, 0.0f},
         {"Item & title connection", "Verifying local connection...", RepairStepStatus::Pending, false, 0.0f},
     };
     guidedRepair_ = shared;
@@ -166,7 +167,8 @@ void SettingsPage::StartGuidedRepair(PageContext& context) {
         runStep(2, [&]() { return backend::RepairCheckGameKeys(assetsDir); });
         runStep(3, []() { return backend::RepairCheckGameFolder(); });
         runStep(4, []() { return backend::RepairCheckSavedState(); });
-        runStep(5, [&]() -> backend::RepairCheckOutcome {
+        runStep(5, []() { return backend::RepairCheckLocalPorts(); });
+        runStep(6, [&]() -> backend::RepairCheckOutcome {
             if (!titles) return {true, false, "Connection service idle."};
             const auto res = titles->FixItemsAndTitles();
             return {res.first, res.first, res.second};
@@ -184,7 +186,7 @@ void SettingsPage::StartGuidedRepair(PageContext& context) {
             shared->summary = "Repair complete. Fixed " + std::to_string(shared->fixedCount) +
                 (shared->fixedCount == 1 ? " issue." : " issues.");
         } else {
-            shared->summary = "All 6 checks passed. No issues found.";
+            shared->summary = "All " + std::to_string(shared->steps.size()) + " checks passed. No issues found.";
         }
         shared->finished = true;
     }).detach();
@@ -305,24 +307,24 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
         for (int i = 0; i < repairVisibleSteps_; ++i) {
             const auto& step = repairStepsSnapshot[static_cast<size_t>(i)];
             auto& anim = repairAnims_[static_cast<size_t>(i)];
-            anim.reveal += (1.0f - anim.reveal) * (1.0f - std::exp(-11.0f * dt));
+            anim.reveal += (1.0f - anim.reveal) * (1.0f - std::exp(-14.0f * dt));
             if (anim.reveal > 0.995f) anim.reveal = 1.0f;
 
             const bool done = (step.status == RepairStepStatus::Passed || step.status == RepairStepStatus::Failed);
-            if (anim.reveal >= 0.45f) {
+            if (anim.reveal >= 0.40f) {
                 if (done) {
-                    anim.progress = std::min(1.0f, anim.progress + dt * 2.4f);
+                    anim.progress = std::min(1.0f, anim.progress + dt * 3.4f);
                 } else if (step.status == RepairStepStatus::Running) {
-                    const float targetP = std::max(step.progress, std::min(0.86f, anim.progress + dt * 0.95f));
-                    anim.progress += (targetP - anim.progress) * (1.0f - std::exp(-8.0f * dt));
+                    const float targetP = std::max(step.progress, std::min(0.86f, anim.progress + dt * 1.15f));
+                    anim.progress += (targetP - anim.progress) * (1.0f - std::exp(-9.0f * dt));
                 } else {
-                    const float targetP = std::min(0.25f, anim.progress + dt * 0.6f);
+                    const float targetP = std::min(0.25f, anim.progress + dt * 0.7f);
                     anim.progress = targetP;
                 }
             }
             if (done && anim.progress >= 0.985f) {
                 anim.progress = 1.0f;
-                anim.check = std::min(1.0f, anim.check + dt * 5.0f);
+                anim.check = std::min(1.0f, anim.check + dt * 6.5f);
             }
         }
 

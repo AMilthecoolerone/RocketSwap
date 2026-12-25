@@ -23,6 +23,7 @@ RepairCheckOutcome RepairCheckHelperFiles(const std::function<void(float)>& onPr
 RepairCheckOutcome RepairCheckGameKeys(const std::filesystem::path& assetsDir);
 RepairCheckOutcome RepairCheckGameFolder();
 RepairCheckOutcome RepairCheckSavedState();
+RepairCheckOutcome RepairCheckLocalPorts();
 std::pair<bool, std::string> RepairTrackingConfig();
 std::pair<bool, std::string> RevertTrackingConfig();
 }

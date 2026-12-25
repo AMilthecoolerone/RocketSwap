@@ -590,10 +590,100 @@ RepairCheckOutcome RepairCheckSavedState() {
         MoveFileExW(file.c_str(), corrupt.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
         ++recovered;
     }
+    // Safely clear stale WatchdogRuntime cache & leftover .tmp/.repairing files when RL is closed.
+    if (!GameRunning()) {
+        const fs::path watchdogDir = root / L"WatchdogRuntime";
+        if (fs::is_directory(watchdogDir, ec)) {
+            std::error_code rmEc;
+            if (fs::remove_all(watchdogDir, rmEc) > 0 && !rmEc) ++recovered;
+        }
+        for (const auto& entry : fs::directory_iterator(root, ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            const std::wstring name = entry.path().filename().wstring();
+            if (name.ends_with(L".tmp") || name.find(L".repairing-") != std::wstring::npos) {
+                std::error_code rmEc;
+                if (fs::remove(entry.path(), rmEc) && !rmEc) ++recovered;
+            }
+        }
+    }
     if (recovered > 0) {
-        return {true, true, "Recovered " + std::to_string(recovered) +
-            (recovered == 1 ? " corrupted state file." : " corrupted state files.")};
+        return {true, true, "Cleaned/recovered " + std::to_string(recovered) +
+            (recovered == 1 ? " stale or corrupted state item." : " stale or corrupted state items.")};
     }
     return {true, false, "All " + std::to_string(checked) + " saved state files are healthy."};
+}
+
+namespace {
+std::string ProcessNameForPid(DWORD pid) {
+    if (pid == 0) return "System";
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return "PID " + std::to_string(pid);
+    PROCESSENTRY32W pe{sizeof(pe)};
+    std::string result;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (pe.th32ProcessID == pid) {
+                const int len = WideCharToMultiByte(CP_UTF8, 0, pe.szExeFile, -1, nullptr, 0, nullptr, nullptr);
+                if (len > 1) {
+                    result.resize(static_cast<size_t>(len - 1));
+                    WideCharToMultiByte(CP_UTF8, 0, pe.szExeFile, -1, result.data(), len, nullptr, nullptr);
+                }
+                break;
+            }
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return result.empty() ? ("PID " + std::to_string(pid)) : result;
+}
+}  // namespace
+
+RepairCheckOutcome RepairCheckLocalPorts() {
+    struct TcpRowOwnerPid {
+        DWORD dwState;
+        DWORD dwLocalAddr;
+        DWORD dwLocalPort;
+        DWORD dwRemoteAddr;
+        DWORD dwRemotePort;
+        DWORD dwOwningPid;
+    };
+    struct TcpTableOwnerPid {
+        DWORD dwNumEntries;
+        TcpRowOwnerPid table[1];
+    };
+    using GetExtendedTcpTableFn = DWORD(WINAPI*)(PVOID, PDWORD, BOOL, ULONG, int, ULONG);
+    const HMODULE iphlp = LoadLibraryW(L"iphlpapi.dll");
+    if (!iphlp) return {true, false, "Local port check skipped."};
+    struct FreeLib { HMODULE m; ~FreeLib() { FreeLibrary(m); } } guard{iphlp};
+    const auto fn = reinterpret_cast<GetExtendedTcpTableFn>(GetProcAddress(iphlp, "GetExtendedTcpTable"));
+    if (!fn) return {true, false, "Local port check skipped."};
+
+    constexpr ULONG kAfInet = 2;
+    constexpr int kTcpTableOwnerPidListener = 3;
+    DWORD size = 0;
+    fn(nullptr, &size, FALSE, kAfInet, kTcpTableOwnerPidListener, 0);
+    if (size == 0) return {true, false, "Required local ports (443, 8025) are free."};
+
+    std::vector<unsigned char> buf(size);
+    if (fn(buf.data(), &size, FALSE, kAfInet, kTcpTableOwnerPidListener, 0) != NO_ERROR) {
+        return {true, false, "Required local ports (443, 8025) are free."};
+    }
+
+    const DWORD selfPid = GetCurrentProcessId();
+    const auto* tbl = reinterpret_cast<const TcpTableOwnerPid*>(buf.data());
+    for (DWORD i = 0; i < tbl->dwNumEntries; ++i) {
+        const auto& row = tbl->table[i];
+        const unsigned short port = static_cast<unsigned short>(((row.dwLocalPort & 0xFFu) << 8) | ((row.dwLocalPort >> 8) & 0xFFu));
+        if ((port == 443 || port == 8025) && row.dwOwningPid != selfPid && row.dwOwningPid != 0) {
+            const std::string proc = ProcessNameForPid(row.dwOwningPid);
+            if (_stricmp(proc.c_str(), "RocketSwap.exe") == 0 ||
+                _stricmp(proc.c_str(), "RocketSwap.TitleProxyHost.exe") == 0) {
+                continue;
+            }
+            return {false, false,
+                "Port " + std::to_string(port) + " is in use by " + proc +
+                " (PID " + std::to_string(row.dwOwningPid) + "). Close that app and retry. [RS-H01]"};
+        }
+    }
+    return {true, false, "Required local ports (443, 8025) are free."};
 }
 }
