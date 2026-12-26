@@ -848,6 +848,7 @@ int Application::Run() {
         }
         WorkshopOverlay::Instance().Tick(workshopCookedDir, workshopGameRunning);
         if (app::ConsumeWindowAttention()) {
+            state_.Navigate(app::PageId::Launch);
             const HWND hwnd = window_.handle();
             if (hwnd != nullptr) {
                 if (IsIconic(hwnd)) {

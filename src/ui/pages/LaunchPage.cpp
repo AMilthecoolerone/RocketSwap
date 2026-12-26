@@ -193,7 +193,7 @@ void LaunchPage::Draw(const ImRect& content, PageContext& context) {
             }
         } else {
             if(!failureReported_ || !failureReported_->load())LogError("Launch", result.second);
-            lastLaunchError_ = result.second;
+            lastLaunchError_ = PublicError(result.second);
             app::RequestWindowAttention();
             PushToast(ToastTone::Error, "Launch failed", result.second.c_str());
         }
