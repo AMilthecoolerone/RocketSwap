@@ -8,6 +8,7 @@
 #include "ui/components/Toast.h"
 #include "ui/components/DonationReminderModal.h"
 #include "ui/components/HolidayEventModal.h"
+#include "ui/components/NewYear.h"
 #include "backend/ArenaColors.h"
 #include "backend/CarColors.h"
 #include "ui/components/Button.h"
@@ -156,7 +157,24 @@ void Shell::Draw() {
         window_->SetIconPath(iconPath);
     }
 
-    if (app::HolidayEvent::IsActive() || app::HolidayEvent::IsChristmasSeason()) {
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    const auto newYear = NewYear::At(now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+    constexpr double showDuration = 7.6;
+    if (countingDown_ && now.wMonth == 1 && now.wDay == 1 && now.wHour == 0 &&
+        now.wMinute == 0 && now.wSecond < 5 && !theme::Active().motion().reduced)
+        fireworksStart_ = ImGui::GetTime();
+    countingDown_ = newYear.secondsLeft > 0;
+    const bool playing = ImGui::GetTime() - fireworksStart_ < showDuration;
+    if (newYear.year) {
+        const ImRect banner = TakeTop(layout, std::round(80.f * theme::Active().scale()));
+        switch (DrawNewYearBanner(banner, newYear, app::HolidayEvent::IsActive(), playing)) {
+            case NewYearAction::Event: holidayEvent_.OpenManually(); break;
+            case NewYearAction::Christmas: christmasBrandingPrompt_.OpenManually(); break;
+            case NewYearAction::Fireworks: fireworksStart_ = playing ? -10.0 : ImGui::GetTime(); break;
+            case NewYearAction::None: break;
+        }
+    } else if (app::HolidayEvent::IsActive() || app::HolidayEvent::IsChristmasSeason()) {
         const ImRect eventBanner = TakeTop(layout, std::round(48.0f * theme::Active().scale()));
         DrawHolidayEventBanner(eventBanner, holidayEvent_, christmasBrandingPrompt_, context_);
     }
@@ -187,6 +205,9 @@ void Shell::Draw() {
     }
 
     DrawPage(layout);
+    if (newYear.year && ImGui::GetTime() - fireworksStart_ < showDuration && !theme::Active().motion().reduced &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+        DrawFireworks(ImGui::GetForegroundDrawList(), layout, ImGui::GetTime() - fireworksStart_, true);
 
     // Game launches and other feature dialogs take priority over event/donation popups.
     const bool canPresentOverlayModal = !context_.services.game->Status().running &&

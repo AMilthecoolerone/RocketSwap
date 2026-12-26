@@ -46,6 +46,8 @@ private:
     app::DonationReminder donationReminder_;
     app::HolidayEvent holidayEvent_;
     app::ChristmasBrandingPrompt christmasBrandingPrompt_;
+    double fireworksStart_ = -10.0;
+    bool countingDown_ = false;
     bool lastWindowChristmasIcon_ = false;
     void DrawFeatureSearch(const ImRect& bar);
     std::string featureQuery_;

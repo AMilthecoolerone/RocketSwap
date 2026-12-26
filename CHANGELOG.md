@@ -1,5 +1,6 @@
 # Unreleased
 
+- Count down to local midnight from December 26 and launch fireworks through January 5. New Year Fireworks is also available year-round in Settings → Appearance.
 - Added graphics presets, individual controls, backup and restore, and a timed FPS comparison under Settings → Performance.
 - RocketSwap Setup now lets you choose an install folder and remembers it for future installations.
 - Press Ctrl+K or click Search features in the title bar to jump to a page, plugin or settings tab.

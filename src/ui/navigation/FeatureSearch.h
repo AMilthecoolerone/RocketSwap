@@ -60,7 +60,7 @@ inline std::vector<Feature> FindFeatures(const std::string& query) {
         {Settings, "Error reports", "diagnostics", 0},
         {Settings, "Display language", "translation", 1},
         {Settings, "Feature checks", "health", 2},
-        {Settings, "Appearance", "theme background animated christmas branding", 3},
+        {Settings, "Appearance", "theme background animated christmas branding new year fireworks", 3},
     };
     const auto key = SearchKey(query);
     std::vector<std::pair<int, Feature>> matches;

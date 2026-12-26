@@ -66,9 +66,63 @@ void DrawSnow(ImDrawList* dl, const ImRect& bounds, double time, float scale) {
 
 }  // namespace
 
+// Normalized age runs from ignition to the last falling embers.
+void DrawBurst(ImDrawList* dl, ImVec2 center, float radius, ImU32 color, float age, float opacity) {
+    const float brightness = opacity * (1.f - age * age * age);
+    // Warm core at ignition, then the individual trails take over.
+    for (int ring = 1; ring <= 12; ++ring)
+        dl->AddCircleFilled(center, radius * 0.022f * ring,
+                            theme::WithAlpha(color, brightness * 0.05f * (1.f - age) * (1.f - age)), 20);
+    const float scale = theme::Active().scale();
+    for (int i = 0; i < 44; ++i) {
+        const float angle = i * 2.399963f;
+        const float speed = radius * (0.44f + 0.56f * Hash(i + 26));
+        const ImVec2 velocity(std::cos(angle) * speed, std::sin(angle) * speed);
+        auto position = [&](float t) {
+            return center + velocity * (t * (2.f - t)) + ImVec2(0, radius * 0.46f * t * t);
+        };
+        const ImVec2 tip = position(age);
+        const ImVec2 tail = position(std::max(0.f, age - 0.24f));
+        const float alpha = brightness * (0.5f + 0.5f * Hash(i + 137));
+        dl->AddLine(tail, tip, theme::WithAlpha(color, alpha * 0.46f), 2.f * scale);
+        dl->AddLine(position(std::max(0.f, age - 0.12f)), tip, theme::WithAlpha(color, alpha), scale);
+        if (i % 3 == 0)
+            dl->AddCircleFilled(tip, 1.15f * scale, theme::WithAlpha(IM_COL32_WHITE, alpha), 6);
+    }
+}
+
+void DrawFireworks(ImDrawList* dl, const ImRect& bounds, double seconds, bool finale) {
+    constexpr unsigned colors[] = {0xFFCE72, 0xC89AFF, 0x6CE7FF, 0xFF94B1};
+    const float scale = theme::Active().scale();
+    const float interval = finale ? 0.38f : 1.55f;
+    const float time = theme::Active().motion().reduced ? 2.4f : static_cast<float>(seconds);
+    const int latest = static_cast<int>(time / interval);
+    dl->PushClipRect(bounds.Min, bounds.Max, true);
+    for (int i = latest; i >= latest - 6; --i) {
+        if (finale && (i < 0 || i > 14)) continue;
+        const float t = time - i * interval;
+        if (t >= 2.25f) continue;
+        const auto color = theme::Hex(colors[static_cast<unsigned>(i) % 4]);
+        const float x = 0.06f + Hash(i * 19 + 3) * 0.36f;
+        const ImVec2 center(bounds.Min.x + (i % 2 ? x : 1.f - x) * bounds.GetWidth(),
+                            bounds.Min.y + (0.12f + Hash(i + 81) * 0.60f) * bounds.GetHeight());
+        const float radius = (85.f + 85.f * Hash(i + 47)) * scale;
+        const float opacity = finale ? 0.94f : 0.4f;
+        if (t < 0.55f) {
+            const float u = 1.f - t / 0.55f;
+            const ImVec2 head = center + ImVec2(0, radius * u * u);
+            dl->AddLine(head, head + ImVec2(0, 30.f * scale * u),
+                        theme::WithAlpha(color, opacity * (1.f - u)), 1.5f * scale);
+        } else {
+            DrawBurst(dl, center, radius, color, (t - 0.55f) / 1.7f, opacity);
+        }
+    }
+    dl->PopClipRect();
+}
+
 const std::vector<std::string>& AnimatedBackgroundNames() {
     static const std::vector<std::string> names{
-        "Off", "Constellation", "Starfield", "Christmas Snow"};
+        "Off", "Constellation", "Starfield", "Christmas Snow", "New Year Fireworks"};
     return names;
 }
 
@@ -100,6 +154,14 @@ void DrawAnimatedBackground(ImDrawList* dl, const ImRect& bounds, double elapsed
         return;
     }
     DrawBase(dl, bounds, c);
+    if (style == kFireworksBackground) {
+        dl->AddRectFilledMultiColor(bounds.Min, bounds.Max, theme::Hex(0x101128), theme::Hex(0x15122B),
+                                    theme::Hex(0x211638), theme::Hex(0x101827));
+        DrawStarfield(dl, bounds, time, c, scale);
+        DrawFireworks(dl, bounds, time, false);
+        dl->PopClipRect();
+        return;
+    }
     if (style == kSnowBackground) {
         DrawSnow(dl, bounds, elapsedSeconds, scale);
         dl->PopClipRect();
