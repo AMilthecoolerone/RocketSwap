@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -115,6 +116,96 @@ bool ExportPresetArchive(const std::filesystem::path& path, PageContext& context
 bool ImportPresetArchive(const std::filesystem::path& path, PageContext& context,
                          std::string& error) { return ImportPreset(path, context, error); }
 
+SettingsPage::~SettingsPage() {
+    if (guidedRepairTask_.valid()) guidedRepairTask_.wait();
+    if (repairTask_.valid()) repairTask_.wait();
+}
+
+void SettingsPage::StartGuidedRepair(PageContext& context) {
+    if (guidedRepairTask_.valid()) guidedRepairTask_.wait();
+    auto shared = std::make_shared<GuidedRepairShared>();
+    shared->steps = {
+        {"Install location", "Checking RocketSwap folder...", RepairStepStatus::Pending, false, 0.0f},
+        {"Helper files", "Verifying bundled helpers...", RepairStepStatus::Pending, false, 0.0f},
+        {"Game keys", "Checking encryption keys...", RepairStepStatus::Pending, false, 0.0f},
+        {"Rocket League folder", "Checking launcher install path...", RepairStepStatus::Pending, false, 0.0f},
+        {"Saved state files", "Checking local JSON and cache files...", RepairStepStatus::Pending, false, 0.0f},
+        {"Local ports", "Checking ports 443 and 8025...", RepairStepStatus::Pending, false, 0.0f},
+        {"Item & title connection", "Verifying local connection...", RepairStepStatus::Pending, false, 0.0f},
+    };
+    guidedRepair_ = shared;
+    repairAnims_.assign(shared->steps.size(), RepairStepAnim{});
+    repairDropdownOpen_ = true;
+    guidedRepairToastSent_ = false;
+    repairVisibleSteps_ = 1;
+    repairing_ = true;
+    fixingItems_ = false;
+
+    const std::filesystem::path assetsDir = std::filesystem::u8path(context.assetsDir);
+    auto* titles = context.services.titles;
+
+    guidedRepairTask_ = std::async(std::launch::async, [shared, assetsDir, titles]() {
+        auto runStep = [&](size_t idx, auto&& fn) {
+            {
+                std::scoped_lock lk(shared->mutex);
+                shared->steps[idx].status = RepairStepStatus::Running;
+                shared->steps[idx].progress = 0.05f;
+            }
+            backend::RepairCheckOutcome outcome;
+            try {
+                outcome = fn();
+            } catch (const std::exception& e) {
+                outcome = {false, false, std::string("Check failed: ") + e.what()};
+            } catch (...) {
+                outcome = {false, false, "Check failed unexpectedly."};
+            }
+            {
+                std::scoped_lock lk(shared->mutex);
+                auto& s = shared->steps[idx];
+                s.status = outcome.ok ? RepairStepStatus::Passed : RepairStepStatus::Failed;
+                s.fixed = outcome.fixed;
+                s.detail = outcome.detail;
+                s.progress = 1.0f;
+                if (!outcome.ok) shared->allOk = false;
+                if (outcome.fixed) shared->fixedCount++;
+            }
+        };
+
+        runStep(0, []() { return backend::RepairCheckInstallLocation(); });
+        runStep(1, [&]() {
+            return backend::RepairCheckHelperFiles([&](float p) {
+                std::scoped_lock lk(shared->mutex);
+                shared->steps[1].progress = std::clamp(p, 0.05f, 0.99f);
+            });
+        });
+        runStep(2, [&]() { return backend::RepairCheckGameKeys(assetsDir); });
+        runStep(3, []() { return backend::RepairCheckGameFolder(); });
+        runStep(4, []() { return backend::RepairCheckSavedState(); });
+        runStep(5, []() { return backend::RepairCheckLocalPorts(); });
+        runStep(6, [&]() -> backend::RepairCheckOutcome {
+            if (!titles) return {true, false, "Connection service idle."};
+            const auto res = titles->FixItemsAndTitles();
+            return {res.first, false, res.second};
+        });
+
+        std::scoped_lock lk(shared->mutex);
+        int failedCount = 0;
+        for (const auto& s : shared->steps) {
+            if (s.status == RepairStepStatus::Failed) ++failedCount;
+        }
+        if (failedCount > 0) {
+            shared->summary = std::to_string(failedCount) +
+                (failedCount == 1 ? " check needs attention. See details below." : " checks need attention. See details below.");
+        } else if (shared->fixedCount > 0) {
+            shared->summary = "Repair complete. Fixed " + std::to_string(shared->fixedCount) +
+                (shared->fixedCount == 1 ? " issue." : " issues.");
+        } else {
+            shared->summary = "All " + std::to_string(shared->steps.size()) + " checks passed. No issues found.";
+        }
+        shared->finished = true;
+    });
+}
+
 void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     if(repairing_ && repairTask_.valid() && repairTask_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
         const auto result=repairTask_.get(); repairing_=false; repairStatus_=result.second;
@@ -192,12 +283,197 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     const float repairWidth = ButtonWidth(repairLabel, action);
     const float fixWidth = ButtonWidth(fixLabel, action);
     const float fixHeight = height(fixHelp, fixWidth);
-    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight);
+
+    // Snapshot & animate guided repair dropdown before laying out Maintenance panel
+    std::vector<RepairStepData> repairStepsSnapshot;
+    bool repairBackendFinished = false;
+    bool repairAllOk = true;
+    std::string repairSummary;
+    if (guidedRepair_) {
+        std::scoped_lock lk(guidedRepair_->mutex);
+        repairStepsSnapshot = guidedRepair_->steps;
+        repairBackendFinished = guidedRepair_->finished;
+        repairAllOk = guidedRepair_->allOk;
+        repairSummary = guidedRepair_->summary;
+    }
+
+    const float scale = theme::Active().scale();
+    auto withAlpha = [](ImU32 col, float a) -> ImU32 {
+        const unsigned int baseA = (col >> IM_COL32_A_SHIFT) & 0xFFu;
+        const unsigned int nextA = static_cast<unsigned int>(std::clamp(a, 0.0f, 1.0f) * static_cast<float>(baseA));
+        return (col & ~(0xFFu << IM_COL32_A_SHIFT)) | (nextA << IM_COL32_A_SHIFT);
+    };
+    const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.001f, 0.05f);
+    const float stepRowH = std::round(44.0f * scale);
+    const float dropPadTop = std::round(8.0f * scale);
+    const float dropPadBottom = std::round(10.0f * scale);
+    float targetDropH = 0.0f;
+
+    if (repairDropdownOpen_ && !repairStepsSnapshot.empty()) {
+        if (repairAnims_.size() != repairStepsSnapshot.size()) {
+            repairAnims_.assign(repairStepsSnapshot.size(), RepairStepAnim{});
+        }
+        const int totalSteps = static_cast<int>(repairStepsSnapshot.size());
+        repairVisibleSteps_ = std::clamp(repairVisibleSteps_, 1, totalSteps);
+
+        // Animate each revealed check row sequentially so every step shows:
+        // empty circle -> filling progress ring -> green checkmark -> next row drops down.
+        for (int i = 0; i < repairVisibleSteps_; ++i) {
+            const auto& step = repairStepsSnapshot[static_cast<size_t>(i)];
+            auto& anim = repairAnims_[static_cast<size_t>(i)];
+            anim.reveal += (1.0f - anim.reveal) * (1.0f - std::exp(-14.0f * dt));
+            if (anim.reveal > 0.995f) anim.reveal = 1.0f;
+
+            const bool done = (step.status == RepairStepStatus::Passed || step.status == RepairStepStatus::Failed);
+            if (anim.reveal >= 0.40f) {
+                if (done) {
+                    anim.progress = std::min(1.0f, anim.progress + dt * 3.4f);
+                } else if (step.status == RepairStepStatus::Running) {
+                    const float targetP = std::max(step.progress, std::min(0.86f, anim.progress + dt * 1.15f));
+                    anim.progress += (targetP - anim.progress) * (1.0f - std::exp(-9.0f * dt));
+                } else {
+                    const float targetP = std::min(0.25f, anim.progress + dt * 0.7f);
+                    anim.progress = targetP;
+                }
+            }
+            if (done && anim.progress >= 0.985f) {
+                anim.progress = 1.0f;
+                anim.check = std::min(1.0f, anim.check + dt * 6.5f);
+            }
+        }
+
+        // Advance to reveal the next check row only once the current row's checkmark finishes
+        if (repairVisibleSteps_ < totalSteps) {
+            const auto& curAnim = repairAnims_[static_cast<size_t>(repairVisibleSteps_ - 1)];
+            if (curAnim.check >= 0.85f) {
+                ++repairVisibleSteps_;
+            }
+        } else if (repairBackendFinished && !guidedRepairToastSent_) {
+            const auto& lastAnim = repairAnims_.back();
+            if (lastAnim.check >= 0.95f) {
+                guidedRepairToastSent_ = true;
+                repairing_ = false;
+                repairStatus_ = repairSummary;
+                context.services.game->Refresh();
+                context.services.launch->Refresh();
+                PushToast(repairAllOk ? ToastTone::Success : ToastTone::Warning,
+                          repairAllOk ? "Repair complete" : "Repair needs attention",
+                          repairSummary.c_str());
+                if (repairAllOk) LogInfo("Repair", repairSummary);
+                else LogError("Repair", repairSummary);
+            }
+        }
+
+        float rowsHeight = 0.0f;
+        for (int i = 0; i < repairVisibleSteps_; ++i) {
+            rowsHeight += stepRowH * repairAnims_[static_cast<size_t>(i)].reveal;
+        }
+        targetDropH = dropPadTop + rowsHeight + dropPadBottom;
+    }
+
+    repairDropdownHeight_ += (targetDropH - repairDropdownHeight_) * (1.0f - std::exp(-12.0f * dt));
+    if (std::fabs(targetDropH - repairDropdownHeight_) < 0.5f) repairDropdownHeight_ = targetDropH;
+
+    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight + repairDropdownHeight_);
     action.disabled = game.running || repairing_;
     if (Button("##repairLaunch", row(repairRows, m.rowHeight, "Repair RocketSwap", nullptr,
                                     repairWidth, ButtonHeight(action.size), false), repairLabel, action)) {
-        repairing_ = true;
-        repairTask_ = std::async(std::launch::async, backend::RepairLaunchFiles);
+        StartGuidedRepair(context);
+    }
+
+    if (repairDropdownHeight_ > 1.0f && !repairStepsSnapshot.empty()) {
+        const ImRect dropArea = TakeTop(repairRows, repairDropdownHeight_);
+        dl->PushClipRect(dropArea.Min, dropArea.Max, true);
+        dl->AddRectFilled(
+            ImVec2(dropArea.Min.x + m.xl, dropArea.Min.y),
+            ImVec2(dropArea.Max.x - m.xl, dropArea.Max.y - std::round(4.0f * scale)),
+            withAlpha(c.surfaceRaised, 0.55f),
+            m.radiusMd);
+        dl->AddRect(
+            ImVec2(dropArea.Min.x + m.xl, dropArea.Min.y),
+            ImVec2(dropArea.Max.x - m.xl, dropArea.Max.y - std::round(4.0f * scale)),
+            withAlpha(c.borderSubtle, 0.7f),
+            m.radiusMd);
+
+        float cursorY = dropArea.Min.y + dropPadTop;
+        const float innerLeft = dropArea.Min.x + m.xl + m.lg;
+        const float innerRight = dropArea.Max.x - m.xl - m.lg;
+        const float radius = std::round(8.5f * scale);
+        const float strokeW = std::max(1.8f, 2.0f * scale);
+        constexpr float kPi = 3.14159265f;
+
+        for (int i = 0; i < repairVisibleSteps_ && i < static_cast<int>(repairStepsSnapshot.size()); ++i) {
+            const auto& step = repairStepsSnapshot[static_cast<size_t>(i)];
+            const auto& anim = repairAnims_[static_cast<size_t>(i)];
+            const float h = stepRowH * anim.reveal;
+            const float alpha = std::clamp(anim.reveal, 0.0f, 1.0f);
+            const ImVec2 center(innerLeft + radius + std::round(2.0f * scale), cursorY + h * 0.5f);
+
+            // Base empty circle outline
+            dl->AddCircle(center, radius, withAlpha(c.border, 0.85f * alpha), 28, strokeW);
+
+            const bool passed = step.status == RepairStepStatus::Passed;
+            const bool failed = step.status == RepairStepStatus::Failed;
+
+            // Progress arc filling around the circle
+            if (anim.progress > 0.005f && anim.check < 0.99f) {
+                const ImU32 arcCol = failed
+                    ? withAlpha(c.error, alpha)
+                    : (passed ? withAlpha(c.success, alpha) : withAlpha(c.accent, alpha));
+                const float startAng = -kPi * 0.5f;
+                const float sweep = 2.0f * kPi * std::clamp(anim.progress, 0.0f, 1.0f);
+                const int segs = std::max(4, static_cast<int>(std::ceil(32.0f * anim.progress)));
+                ImVec2 prev(center.x + std::cos(startAng) * radius, center.y + std::sin(startAng) * radius);
+                for (int s = 1; s <= segs; ++s) {
+                    const float a = startAng + sweep * (static_cast<float>(s) / static_cast<float>(segs));
+                    const ImVec2 next(center.x + std::cos(a) * radius, center.y + std::sin(a) * radius);
+                    dl->AddLine(prev, next, arcCol, strokeW);
+                    prev = next;
+                }
+            }
+
+            // Transition to filled green checkmark (or red X on failure)
+            if (anim.check > 0.01f) {
+                const float chk = std::clamp(anim.check, 0.0f, 1.0f);
+                const ImU32 fillCol = failed
+                    ? withAlpha(c.error, chk * alpha)
+                    : withAlpha(c.success, chk * alpha);
+                dl->AddCircleFilled(center, radius, fillCol, 28);
+
+                const ImU32 glyphCol = withAlpha(IM_COL32(255, 255, 255, 255), chk * alpha);
+                const float glyphW = std::max(1.8f, 2.0f * scale);
+                if (passed) {
+                    const ImVec2 p0(center.x - radius * 0.44f, center.y + radius * 0.02f);
+                    const ImVec2 p1(center.x - radius * 0.10f, center.y + radius * 0.36f);
+                    const ImVec2 p2(center.x + radius * 0.46f, center.y - radius * 0.32f);
+                    const float seg1 = std::clamp(chk * 2.0f, 0.0f, 1.0f);
+                    const float seg2 = std::clamp((chk - 0.45f) * 1.85f, 0.0f, 1.0f);
+                    if (seg1 > 0.0f) {
+                        dl->AddLine(p0, ImVec2(p0.x + (p1.x - p0.x) * seg1, p0.y + (p1.y - p0.y) * seg1), glyphCol, glyphW);
+                    }
+                    if (seg2 > 0.0f) {
+                        dl->AddLine(p1, ImVec2(p1.x + (p2.x - p1.x) * seg2, p1.y + (p2.y - p1.y) * seg2), glyphCol, glyphW);
+                    }
+                } else if (failed) {
+                    const float d = radius * 0.36f * chk;
+                    dl->AddLine(ImVec2(center.x - d, center.y - d), ImVec2(center.x + d, center.y + d), glyphCol, glyphW);
+                    dl->AddLine(ImVec2(center.x + d, center.y - d), ImVec2(center.x - d, center.y + d), glyphCol, glyphW);
+                }
+            }
+
+            // Check name + live status detail next to the circle
+            const float textLeft = center.x + radius + m.md;
+            const ImRect titleBox(textLeft, cursorY + std::round(4.0f * scale), innerRight, cursorY + h * 0.52f);
+            const ImRect detailBox(textLeft, cursorY + h * 0.48f, innerRight, cursorY + h - std::round(3.0f * scale));
+            draw::TextIn(dl, type::Role::BodyStrong, titleBox, withAlpha(c.textPrimary, alpha), step.name.c_str());
+            const ImU32 detailCol = failed
+                ? withAlpha(c.error, 0.95f * alpha)
+                : (step.fixed && anim.check > 0.5f ? withAlpha(c.success, 0.95f * alpha) : withAlpha(c.textSecondary, alpha));
+            draw::TextIn(dl, type::Role::Caption, detailBox, detailCol, step.detail.c_str());
+
+            cursorY += h;
+        }
+        dl->PopClipRect();
     }
     if (Button("##fixItemsAndTitles", row(repairRows, fixHeight, "Fix items and titles", fixHelp,
                                          fixWidth, ButtonHeight(action.size), true), fixLabel, action)) {

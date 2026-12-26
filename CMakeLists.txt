@@ -368,12 +368,12 @@ target_link_libraries(RocketSwapSaveHelperVersionContracts PRIVATE miniz bcrypt)
 # repair-version-fixture. Same fixture fingerprint as above.
 add_executable(RocketSwapRepairArchiveVersionContracts EXCLUDE_FROM_ALL tools/repair-archive-version-test.cpp
     src/backend/LaunchSupport.cpp src/backend/RepairArchive.cpp src/backend/SaveHelperVersion.cpp src/backend/SaveProfiles.cpp
-    src/app/PrivateBuildArchive.cpp)
+    src/app/PrivateBuildArchive.cpp src/update/GameKeys.cpp src/update/UpdateSignature.cpp)
 target_include_directories(RocketSwapRepairArchiveVersionContracts PRIVATE src third_party/json/single_include)
 target_compile_definitions(RocketSwapRepairArchiveVersionContracts PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE
     ROCKETSWAP_VERSION="2.6.3"
     ROCKETSWAP_EXPECTED_SAVE_BRIDGE_SHA256="00465d1116a358608b5177b26d3e1d2af2bffaf10496dec13bd583f9595719a1")
-target_link_libraries(RocketSwapRepairArchiveVersionContracts PRIVATE miniz bcrypt shell32 ole32 advapi32 user32)
+target_link_libraries(RocketSwapRepairArchiveVersionContracts PRIVATE miniz bcrypt shell32 ole32 advapi32 user32 winhttp)
 # The real reporter, run in child processes against a scratch LOCALAPPDATA.
 add_executable(RocketSwapDiagnosticReportingContracts EXCLUDE_FROM_ALL tools/diagnostic-reporting-test.cpp
     src/app/DiagnosticReporting.cpp src/backend/InstallCheck.cpp)
