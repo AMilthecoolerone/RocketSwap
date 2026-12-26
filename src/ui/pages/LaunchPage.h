@@ -24,6 +24,7 @@ private:
     bool launching_ = false;
     std::shared_ptr<std::atomic_bool> failureReported_;
     std::string diagnosticAttempt_;
+    std::string lastLaunchError_;
     std::chrono::steady_clock::time_point launchLockedUntil_{};
 };
 
