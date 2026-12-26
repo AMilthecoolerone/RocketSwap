@@ -79,7 +79,7 @@ void Shell::Initialize(const backend::ServiceHub& services, app::AppState* state
     donationReminder_.Initialize();
     holidayEvent_.Initialize();
     christmasBrandingPrompt_.Initialize();
-    lastWindowChristmasIcon_ = app::HolidayEvent::IsChristmasBrandingActive();
+    lastWindowIcon_ = app::HolidayEvent::AppBranding().icon;
 
     using app::PageId;
     pages_[static_cast<size_t>(PageId::Dashboard)] = std::make_unique<DashboardPage>();
@@ -137,19 +137,19 @@ void Shell::Draw() {
     const ImRect sidebarRect = TakeLeft(layout, SidebarWidth(state));
     Sidebar(sidebarRect, context_);
 
-    const int background = state.preferences.animatedBackground;
+    const auto newYear = app::NewYear::Now();
+    const int background = newYear.year ? state.preferences.newYearBackground : state.preferences.animatedBackground;
     if (background > 0)
         DrawAnimatedBackground(ImGui::GetWindowDrawList(), layout, ImGui::GetTime(),
-                               background);
+                               background, newYear.celebrating());
 
-    // Keep window/taskbar/tray icon in sync immediately when Christmas Branding is toggled.
-    const bool wantChristmasIcon = app::HolidayEvent::IsChristmasBrandingActive();
-    if (window_ != nullptr && wantChristmasIcon != lastWindowChristmasIcon_) {
-        lastWindowChristmasIcon_ = wantChristmasIcon;
+    const auto icon = app::HolidayEvent::AppBranding().icon;
+    if (window_ != nullptr && icon != lastWindowIcon_) {
+        lastWindowIcon_ = icon;
         std::wstring iconPath;
-        if (wantChristmasIcon) {
+        if (icon) {
             std::error_code icoEc;
-            const auto candidate = std::filesystem::u8path(context_.assetsDir) / L"images" / L"app-christmas.ico";
+            const auto candidate = std::filesystem::u8path(context_.assetsDir) / L"images" / icon;
             if (std::filesystem::is_regular_file(candidate, icoEc)) {
                 iconPath = candidate.wstring();
             }
@@ -157,23 +157,16 @@ void Shell::Draw() {
         window_->SetIconPath(iconPath);
     }
 
-    SYSTEMTIME now{};
-    GetLocalTime(&now);
-    const auto newYear = NewYear::At(now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
     constexpr double showDuration = 7.6;
-    if (countingDown_ && now.wMonth == 1 && now.wDay == 1 && now.wHour == 0 &&
-        now.wMinute == 0 && now.wSecond < 5 && !theme::Active().motion().reduced)
+    if (!newYear.celebrating()) fireworksStart_ = -10.0;
+    if (countingDown_ && newYear.celebrating() && !theme::Active().motion().reduced)
         fireworksStart_ = ImGui::GetTime();
     countingDown_ = newYear.secondsLeft > 0;
     const bool playing = ImGui::GetTime() - fireworksStart_ < showDuration;
     if (newYear.year) {
         const ImRect banner = TakeTop(layout, std::round(80.f * theme::Active().scale()));
-        switch (DrawNewYearBanner(banner, newYear, app::HolidayEvent::IsActive(), playing)) {
-            case NewYearAction::Event: holidayEvent_.OpenManually(); break;
-            case NewYearAction::Christmas: christmasBrandingPrompt_.OpenManually(); break;
-            case NewYearAction::Fireworks: fireworksStart_ = playing ? -10.0 : ImGui::GetTime(); break;
-            case NewYearAction::None: break;
-        }
+        if (DrawNewYearBanner(banner, newYear, playing, background == kFireworksBackground))
+            fireworksStart_ = playing ? -10.0 : ImGui::GetTime();
     } else if (app::HolidayEvent::IsActive() || app::HolidayEvent::IsChristmasSeason()) {
         const ImRect eventBanner = TakeTop(layout, std::round(48.0f * theme::Active().scale()));
         DrawHolidayEventBanner(eventBanner, holidayEvent_, christmasBrandingPrompt_, context_);
@@ -205,7 +198,7 @@ void Shell::Draw() {
     }
 
     DrawPage(layout);
-    if (newYear.year && ImGui::GetTime() - fireworksStart_ < showDuration && !theme::Active().motion().reduced &&
+    if (newYear.celebrating() && ImGui::GetTime() - fireworksStart_ < showDuration &&
         !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
         DrawFireworks(ImGui::GetForegroundDrawList(), layout, ImGui::GetTime() - fireworksStart_, true);
 
@@ -250,8 +243,8 @@ void Shell::DrawWindowChrome(const ImRect& bounds) {
 
     {
         float textX = bounds.Min.x + m.lg;
-        if (app::HolidayEvent::IsChristmasBrandingActive()) {
-            const platform::Texture seasonalLogo = context_.Image("images/logo-christmas.png");
+        if (const auto logo = app::HolidayEvent::AppBranding().logo) {
+            const platform::Texture seasonalLogo = context_.Image(logo);
             if (seasonalLogo.valid()) {
                 const float iconSize = std::round(18.0f * scale);
                 const float iconY = std::round((bounds.Min.y + bounds.Max.y - iconSize) * 0.5f);

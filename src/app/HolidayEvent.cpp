@@ -1,4 +1,5 @@
 #include "app/HolidayEvent.h"
+#include "app/NewYear.h"
 
 #include <windows.h>
 
@@ -101,6 +102,20 @@ bool MarkHolidayEventSeen(const std::filesystem::path& file) {
 }
 
 }  // namespace
+
+NewYear NewYear::Now() {
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    return At(now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+}
+
+HolidayEvent::Branding HolidayEvent::AppBranding() {
+    if (NewYear::Now().year)
+        return {"images/logo-new-year.png", L"app-new-year.ico"};
+    if (IsChristmasBrandingActive())
+        return {"images/logo-christmas.png", L"app-christmas.ico"};
+    return {};
+}
 
 bool HolidayEvent::IsActive() {
     SYSTEMTIME st{};
@@ -243,7 +258,7 @@ void ChristmasBrandingPrompt::Initialize() {
 }
 
 bool ChristmasBrandingPrompt::PollAutoShow(bool canPresent) {
-    if (!canPresent || !HolidayEvent::IsChristmasSeason()) return false;
+    if (!canPresent || !HolidayEvent::IsChristmasSeason() || NewYear::Now().year) return false;
     if (!autoChecked_) {
         autoChecked_ = true;
         if (!HolidayEvent::HasSeenChristmasBrandingPrompt()) {

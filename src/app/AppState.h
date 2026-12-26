@@ -55,6 +55,7 @@ struct Preferences {
     int uiScaleIndex = 1;  // 0: 90%, 1: 100%, 2: 110%, 3: 125%
     int languageIndex = 0;
     int animatedBackground = 3;  // persisted index in AnimatedBackgroundNames()
+    int newYearBackground = 4;  // seasonal choice, independent of the usual page background
     bool reduceMotion = false;
     bool showTooltips = true;
     bool confirmDestructive = true;

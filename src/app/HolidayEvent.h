@@ -17,6 +17,11 @@ enum class ChristmasBrandingMode : int {
 // explicitly enabled off-season in Settings -> Theme).
 class HolidayEvent {
 public:
+    struct Branding {
+        const char* logo = nullptr;
+        const wchar_t* icon = nullptr;
+    };
+    static Branding AppBranding();
     // True during the Holiday '26 Roles & Reindeer Wheel event (Dec 18, 2026 - Jan 5, 2027).
     static bool IsActive();
 

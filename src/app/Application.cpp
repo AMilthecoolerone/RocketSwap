@@ -86,6 +86,9 @@ void LoadPreferences(Preferences& p) {
             p.animatedBackground = (storedBackground >= 0 && storedBackground < ui::kAnimatedBackgroundCount)
                 ? storedBackground : defaultBackground;
         }
+        const int seasonal = j.value("newYearBackground", ui::kFireworksBackground);
+        if (seasonal >= 0 && seasonal < ui::kAnimatedBackgroundCount)
+            p.newYearBackground = seasonal;
         p.uiScaleIndex = 1;
         p.reduceMotion = false;
         p.showTooltips = true;
@@ -106,6 +109,7 @@ void SavePreferences(const Preferences& p) {
             {"uiScale",1},{"reduceMotion",false},{"showTooltips",true},
             {"language",p.languageIndex},
             {"animatedBackground",p.animatedBackground},
+            {"newYearBackground",p.newYearBackground},
             {"backgroundOptionsVersion",6},
             {"ownedInventorySynced",p.ownedInventorySynced},
             {"customFontPath",p.customFontPath},
@@ -448,11 +452,11 @@ bool Application::Initialize() {
 
     platform::WindowConfig config;
     config.title = L"RocketSwap";
-    if (HolidayEvent::IsChristmasBrandingActive()) {
+    if (const auto icon = HolidayEvent::AppBranding().icon) {
         std::error_code icoEc;
-        const auto christmasIco = std::filesystem::u8path(assetsDir_) / L"images" / L"app-christmas.ico";
-        if (std::filesystem::is_regular_file(christmasIco, icoEc)) {
-            config.iconPath = christmasIco.wstring();
+        const auto seasonalIcon = std::filesystem::u8path(assetsDir_) / L"images" / icon;
+        if (std::filesystem::is_regular_file(seasonalIcon, icoEc)) {
+            config.iconPath = seasonalIcon.wstring();
         }
     }
     if (!window_.Create(config)) {
@@ -831,6 +835,7 @@ int Application::Run() {
     std::string savedAccent = state_.preferences.accentId;
     std::string savedCustomFont = state_.preferences.customFontPath;
     int savedBackground = state_.preferences.animatedBackground;
+    int savedNewYearBackground = state_.preferences.newYearBackground;
     bool savedPresencePreference=state_.preferences.discordRichPresence;
     bool savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
     auto nextBackgroundFrame = std::chrono::steady_clock::time_point{};
@@ -863,10 +868,12 @@ int Application::Run() {
         if(savedPresencePreference!=state_.preferences.discordRichPresence
             || savedCertificatePreference!=state_.preferences.automaticCertificateRemoval
             || savedAccent != state_.preferences.accentId
+            || savedNewYearBackground != state_.preferences.newYearBackground
             || savedBackground != state_.preferences.animatedBackground) {
             SavePreferences(state_.preferences);
             savedAccent = state_.preferences.accentId;
             savedBackground = state_.preferences.animatedBackground;
+            savedNewYearBackground = state_.preferences.newYearBackground;
             savedPresencePreference=state_.preferences.discordRichPresence;
             savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
         }

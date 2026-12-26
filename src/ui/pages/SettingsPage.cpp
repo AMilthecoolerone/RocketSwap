@@ -9,6 +9,7 @@
 #include "backend/EpicGameInstall.h"
 #include "backend/SaveHelperVersion.h"
 #include "app/HolidayEvent.h"
+#include "app/NewYear.h"
 #include "ui/ConsoleLog.h"
 #include <array>
 #include <cmath>
@@ -964,8 +965,9 @@ void SettingsPage::DrawAbout(ImRect& area, PageContext& context) {
 
         const float mark = std::round(48.0f * scale);
         const ImRect markBox = LeftCenter(inner, ImVec2(mark, mark));
-        platform::Texture logo = app::HolidayEvent::IsChristmasBrandingActive()
-            ? context.Image("images/logo-christmas.png")
+        const auto seasonalLogo = app::HolidayEvent::AppBranding().logo;
+        platform::Texture logo = seasonalLogo
+            ? context.Image(seasonalLogo)
             : platform::Texture{};
         if (!logo.valid()) logo = context.Image("images/logo.png");
         if (logo.valid()) {
@@ -1134,7 +1136,10 @@ void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
     }
 
     SkipTop(area, m.x3l);
-    const char* bgDesc = "Choose the animated background shown behind RocketSwap pages.";
+    const bool newYear = app::NewYear::Now().year != 0;
+    const char* bgDesc = newYear
+        ? "New Year Sky adds fireworks at midnight on January 1. Your usual background returns on January 6."
+        : "Choose the animated background shown behind RocketSwap pages.";
     SectionHeading(TakeTop(area, SectionHeadingHeight("Background", bgDesc, width) + m.md),
                    "Background", bgDesc);
     ImRect panel = BeginSettingsPanel(area, m.rowHeight);
@@ -1143,7 +1148,7 @@ void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
     options.maxMenuHeight = std::round(300.0f * scale);
     Dropdown("##animatedBackground",
              ListRow(TakeTop(panel, m.rowHeight), "Page background", nullptr, std::round(250.0f * scale)),
-             choices, context.state->preferences.animatedBackground, options);
+             choices, newYear ? context.state->preferences.newYearBackground : context.state->preferences.animatedBackground, options);
 
     SkipTop(area, m.x3l);
     const char* fontDesc = "Use a custom .ttf or .otf font across the RocketSwap interface.";

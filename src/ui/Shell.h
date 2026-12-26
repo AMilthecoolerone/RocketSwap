@@ -48,7 +48,7 @@ private:
     app::ChristmasBrandingPrompt christmasBrandingPrompt_;
     double fireworksStart_ = -10.0;
     bool countingDown_ = false;
-    bool lastWindowChristmasIcon_ = false;
+    const wchar_t* lastWindowIcon_ = nullptr;
     void DrawFeatureSearch(const ImRect& bar);
     std::string featureQuery_;
     int featureSelection_ = 0;

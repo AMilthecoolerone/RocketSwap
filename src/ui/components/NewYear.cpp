@@ -43,13 +43,13 @@ void DrawSkyline(ImDrawList* dl, const ImRect& b, float s, float time) {
 
 }  // namespace
 
-NewYearAction DrawNewYearBanner(const ImRect& b, NewYear date, bool eventActive, bool playing) {
+bool DrawNewYearBanner(const ImRect& b, app::NewYear date, bool playing, bool fireworksBackground) {
     using theme::Hex;
     using type::Role;
     const auto& m = theme::M();
     const float s = theme::Active().scale();
-    const bool reduced = theme::Active().motion().reduced;
-    const float time = reduced ? 0.f : static_cast<float>(ImGui::GetTime());
+    const bool animate = playing || fireworksBackground || !theme::Active().motion().reduced;
+    const float time = animate ? static_cast<float>(ImGui::GetTime()) : 0.f;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(b.Min, b.Max, true);
     DrawSkyline(dl, b, s, time);
@@ -57,37 +57,38 @@ NewYearAction DrawNewYearBanner(const ImRect& b, NewYear date, bool eventActive,
     const auto white = Hex(0xFFF8ED);
     const float cy = b.GetCenter().y - 4*s;
     ImRect content(b.Min.x + m.lg, cy - 16*s, b.Max.x - m.lg, cy + 16*s);
-    NewYearAction result = NewYearAction::None;
-    auto button = [&](const char* label, NewYearAction action, bool primary = false) {
-        const float w = type::Measure(Role::ButtonSmall, label).x + m.xl;
-        const ImRect box = TakeRight(content, w);
+    bool clicked = false;
+    if (date.celebrating()) {
+        const char* label = playing ? "Stop show" : "Light the sky";
+        const ImRect box = TakeRight(content, type::Measure(Role::ButtonSmall, label).x + m.xl);
         ImGui::SetCursorScreenPos(box.Min);
-        ImGui::PushID(static_cast<int>(action));
-        if (ImGui::InvisibleButton("##newYear", box.GetSize())) result = action;
+        clicked = ImGui::InvisibleButton("##newYearFireworks", box.GetSize());
         const bool hover = ImGui::IsItemHovered();
         if (hover) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ImGui::PopID();
-        draw::Panel(dl, box, primary ? (hover ? white : gold) : Hex(hover ? 0x463767 : 0x211D42),
-                    primary ? gold : Hex(0x726394), m.radiusMd);
-        draw::TextIn(dl, Role::ButtonSmall, box, primary ? Hex(0x211433) : white, label, draw::Align::Center);
+        draw::Panel(dl, box, hover ? white : gold, gold, m.radiusMd);
+        draw::TextIn(dl, Role::ButtonSmall, box, Hex(0x211433), label, draw::Align::Center);
         content.Max.x -= m.sm;
-    };
-    if (!reduced) button(playing ? "Stop show" : "Light the sky", NewYearAction::Fireworks, true);
-    if (eventActive) button("Holiday '26", NewYearAction::Event);
-    button("Christmas", NewYearAction::Christmas);
+    }
 
+    auto firework = [&](ImVec2 center, float radius, ImU32 color, float offset, float rate) {
+        const float phase = std::fmod(offset + time * rate, 1.f);
+        DrawFirework(dl, center, b.Max.y, radius, color, phase, 1.f);
+    };
     const float room = content.GetWidth() / s;
-    if (room >= 380.f) {
+    if (date.celebrating() && room >= 380.f) {
         const auto slot = TakeLeft(content, 68*s);
-        DrawBurst(dl, slot.GetCenter(), 39*s, gold, 0.44f, 1.f);
-        DrawBurst(dl, slot.GetCenter() + ImVec2(20*s, -11*s), 18*s, Hex(0xC2A3FF), 0.55f, 1.f);
+        firework(slot.GetCenter(), 39*s, gold, 0.57f, 0.47f);
+        firework(slot.GetCenter() + ImVec2(20*s, -11*s), 18*s, Hex(0xC2A3FF), 0.68f, 0.62f);
         content.Min.x += m.sm;
     }
     char year[48];
     const int t = date.secondsLeft;
     std::snprintf(year, sizeof(year), t ? "%d" : "Happy New Year %d!", date.year);
     auto headline = content;
-    if (t) headline = TakeLeft(content, 104*s);
+    if (t) {
+        content.Min.x += std::max(0.f, (content.GetWidth() - 332*s) * 0.5f);
+        headline = TakeLeft(content, 104*s);
+    }
     draw::TextIn(dl, Role::Overline, {headline.Min.x, cy-24*s, headline.Max.x, cy-10*s},
                  gold, t ? "COUNTDOWN TO" : "ROCKETSWAP");
     draw::TextIn(dl, room < 380.f ? Role::Numeric : Role::NumericLarge,
@@ -108,14 +109,14 @@ NewYearAction DrawNewYearBanner(const ImRect& b, NewYear date, bool eventActive,
         }
     }
     if (!t) content.Min.x += type::Measure(Role::NumericLarge, year).x + m.md;
-    if (content.GetWidth() > 130*s) {
+    if (date.celebrating() && content.GetWidth() > 130*s) {
         const float x = content.GetCenter().x;
-        DrawBurst(dl, {x, cy-4*s}, 56*s, Hex(0xB49AFF), std::fmod(0.45f + time * 0.38f, 1.f), 0.85f);
-        DrawBurst(dl, {x+35*s, cy+6*s}, 30*s, gold, std::fmod(0.32f + time * 0.46f, 1.f), 0.9f);
+        firework({x, cy-4*s}, 56*s, Hex(0xB49AFF), 0.58f, 0.38f);
+        firework({x+35*s, cy+6*s}, 30*s, gold, 0.49f, 0.46f);
     }
     draw::HDivider(dl, b.Min.x, b.Max.x, b.Max.y-s, Hex(0xFBD588, 0.65f));
     dl->PopClipRect();
-    return result;
+    return clicked;
 }
 
 }  // namespace rs::ui
