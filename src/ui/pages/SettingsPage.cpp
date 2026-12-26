@@ -74,6 +74,7 @@ void CheckRow(ImRect row, const Check& check) {
 
 std::wstring SaveZipDialog() { wchar_t file[32768]{};const unsigned int suffix=static_cast<unsigned int>((GetTickCount64()^(static_cast<ULONGLONG>(GetCurrentProcessId())<<11)^reinterpret_cast<ULONG_PTR>(file))%1000);swprintf_s(file,L"RocketSwap-%03u.zip",suffix);OPENFILENAMEW o{sizeof(o)};o.hwndOwner=GetActiveWindow();o.lpstrFile=file;o.nMaxFile=32768;o.lpstrFilter=L"RocketSwap preset (*.zip)\0*.zip\0\0";o.lpstrDefExt=L"zip";o.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;return GetSaveFileNameW(&o)?file:L""; }
 std::wstring OpenZipDialog() { wchar_t file[32768]{}; OPENFILENAMEW o{sizeof(o)};o.hwndOwner=GetActiveWindow();o.lpstrFile=file;o.nMaxFile=32768;o.lpstrFilter=L"RocketSwap preset (*.zip)\0*.zip\0\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;return GetOpenFileNameW(&o)?file:L""; }
+std::wstring OpenFontDialog() { wchar_t file[32768]{}; OPENFILENAMEW o{sizeof(o)};o.hwndOwner=GetActiveWindow();o.lpstrFile=file;o.nMaxFile=32768;o.lpstrFilter=L"Font files (*.ttf;*.otf)\0*.ttf;*.otf\0\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;return GetOpenFileNameW(&o)?file:L""; }
 bool ExportPreset(const std::filesystem::path& zipPath,PageContext& context,std::string& error){
     mz_zip_archive zip{};if(!mz_zip_writer_init_file(&zip,zipPath.string().c_str(),0)){error="Could not create the ZIP file.";return false;}
     nlohmann::json doc={{"format",2},{"app","RocketSwap"}};
@@ -726,6 +727,40 @@ void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
     Dropdown("##animatedBackground",
              ListRow(TakeTop(panel, m.rowHeight), "Page background", nullptr, std::round(250.0f * scale)),
              choices, context.state->preferences.animatedBackground, options);
+
+    SkipTop(area, m.x3l);
+    const char* fontDesc = "Use a custom .ttf or .otf font across the RocketSwap interface.";
+    SectionHeading(TakeTop(area, SectionHeadingHeight("Font", fontDesc, width) + m.md),
+                   "Font", fontDesc);
+    auto& customFont = context.state->preferences.customFontPath;
+    std::string fontLabel = "Default (Inter)";
+    if (!customFont.empty()) {
+        const auto name = std::filesystem::u8path(customFont).filename().u8string();
+        if (!name.empty()) fontLabel.assign(reinterpret_cast<const char*>(name.c_str()));
+    }
+    ButtonOptions fontBtn;
+    fontBtn.size = ButtonSize::Small;
+    fontBtn.variant = ButtonVariant::Secondary;
+    const float chooseW = ButtonWidth("Choose font", fontBtn);
+    const float resetW = ButtonWidth("Reset", fontBtn);
+    const float controlsW = chooseW + (customFont.empty() ? 0.0f : (m.sm + resetW));
+    const float fontRowH = ListRowHeight(fontLabel.c_str(), width - m.xl * 2.0f - m.x3l - controlsW);
+    ImRect fontPanel = BeginSettingsPanel(area, fontRowH);
+    ImRect fontCtrl = ListRow(TakeTop(fontPanel, fontRowH), "Interface font", fontLabel.c_str(),
+                              controlsW, false, ButtonHeight(fontBtn.size));
+    if (Button("##chooseCustomFont", TakeLeft(fontCtrl, chooseW), "Choose font", fontBtn)) {
+        const std::wstring picked = OpenFontDialog();
+        if (!picked.empty()) {
+            const auto u8 = std::filesystem::path(picked).u8string();
+            customFont.assign(reinterpret_cast<const char*>(u8.c_str()));
+        }
+    }
+    if (!customFont.empty()) {
+        fontCtrl.Min.x += m.sm;
+        if (Button("##resetCustomFont", TakeLeft(fontCtrl, resetW), "Reset", fontBtn)) {
+            customFont.clear();
+        }
+    }
 
     SkipTop(area, m.x3l);
     const char* xmasDesc =
