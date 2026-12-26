@@ -1007,6 +1007,7 @@ void SettingsPage::Draw(const ImRect& content, PageContext& context) {
     area.Max.y = content.Max.y - m.pagePadY;
     PageHeader(TakeTop(area, PageHeaderHeight(nullptr, area.GetWidth())), "Settings", nullptr);
 
+    if (context.requestedSection >= 0) s.sectionIndex = context.requestedSection;
     const int sectionCount = static_cast<int>(kSections.size());
     if (s.sectionIndex < 0 || s.sectionIndex >= sectionCount) s.sectionIndex = 0;
     std::vector<TabItem> sections;

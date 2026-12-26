@@ -2246,9 +2246,9 @@ void CustomTexturesPage::Draw(const ImRect& content, PageContext& context) {
         row, ImVec2(std::min(row.GetWidth(), SegmentedWidth(categories, tabs)),
                     SegmentedHeight(tabs)));
     const int previous = category_;
-    if (SegmentedControl("##textureCategories", segment, categories, category_,
-                         tabs) &&
-        category_ != previous) {
+    if (context.requestedSection >= 0) category_ = context.requestedSection;
+    SegmentedControl("##textureCategories", segment, categories, category_, tabs);
+    if (category_ != previous) {
       loaded_ = false;
       Refresh();
       catalogPage_ = 0;

@@ -759,7 +759,9 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
     std::vector<TabItem> pageTabs = {{"Title catalogue", static_cast<int>(titles.size()) - 1},
                                      {"Custom titles", -1},
                                      {"Special titles", -1}};
-    if (Tabs("##titleModes", TakeTop(area, TabsHeight()), pageTabs, s.activeTab)) {
+    if (context.requestedSection >= 0) s.activeTab = context.requestedSection;
+    if (Tabs("##titleModes", TakeTop(area, TabsHeight()), pageTabs, s.activeTab) ||
+        context.requestedSection >= 0) {
         s.search.clear(); s.sourceFilter = 0;
     }
     SkipTop(area, m.xl);
