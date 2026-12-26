@@ -162,6 +162,7 @@ To compare performance, enter Free Play, switch to RocketSwap, select **Start ba
 
 1. Go to **[rocketswap.dev](https://rocketswap.dev/)** or the [latest release](https://github.com/RocketSwapDev/RocketSwap/releases/latest).
 2. Run the installer. RocketSwap needs **Windows 10 or 11 (64-bit)** and Rocket League from **Epic Games** or **Steam**.
+   To install on another drive, choose **Browse** and select a folder. Setup uses a dedicated `RocketSwapApp` subfolder and remembers the location after a successful install. Choose **Reset** to return to `%APPDATA%\RocketSwapApp`.
 3. Open RocketSwap. If your Rocket League folder isn't found automatically, pick it in **Settings**. Then launch the game from the **Launch** page.
 
 RocketSwap keeps itself up to date. Every update is checked against the RocketSwap signing key before it's installed.

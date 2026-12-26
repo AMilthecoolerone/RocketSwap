@@ -1,6 +1,7 @@
 # Unreleased
 
 - Added graphics presets, individual controls, backup and restore, and a timed FPS comparison under Settings → Performance.
+- RocketSwap Setup now lets you choose an install folder and remembers it for future installations.
 
 # RocketSwap v2.8.4
 
