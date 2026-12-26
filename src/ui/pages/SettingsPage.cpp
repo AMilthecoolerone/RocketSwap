@@ -1111,7 +1111,7 @@ void DrawBrandingTiles(ImRect& area, float width, float innerW, app::BrandingSea
     Surface(panel);
     const ImRect tiles = Inset(panel, m.xl, m.xl);
     if (pickTemple && DrawTempleLobbyPicker(ImRect(tiles.Min.x, tiles.Min.y + gridH + m.md, tiles.Max.x, tiles.Max.y), context)) {
-        PushToast(ToastTone::Success, BrandingArena(season), "Shows the next time you start Rocket League.");
+        PushToast(ToastTone::Success, BrandingArena(season), "Your main menu changes in a few seconds, or the next time you start Rocket League.");
     }
 
     for (int i = 0; i < 3; ++i) {

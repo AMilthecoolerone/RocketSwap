@@ -66,22 +66,43 @@ def is_new_year_season(now):
 TEMPLE_DAY, TEMPLE_NIGHT, TEMPLE_REAL_TIME = range(3)
 
 
-def new_year_day_lobby(root, now=None):
-    """True when this launch should load the daytime Forbidden Temple.
+# The game has one Forbidden Temple slot, which shows the night map. During New Year's
+# Intro + Lobby the day map borrows the first of these that is not the player's own lobby,
+# so both maps are ready and the choice can change while the game is open.
+DAY_TEMPLE_SLOTS = ('MMBG_Halloween', 'MMBG_HauntedStation')
 
-    Both versions share one menu slot, so the choice is made while the menu is
-    prepared for launch. Real time means day from 7:00 to 16:59, night otherwise.
+
+def day_temple_session(root, now=None):
+    """What the menu preparation records for this game session, or {} without the New Year lobby.
+
+    Real time follows the clock at launch: day from 7:00 to 16:59, night otherwise.
     """
-    import json
     from datetime import datetime
     now = datetime.now() if now is None else now
-    if _seasonal_lobby(root, now)[0] != SEASONAL_NEW_YEAR_ARENA: return False
+    arena, had_lobby = _seasonal_lobby(root, now)
+    if arena != SEASONAL_NEW_YEAR_ARENA: return {}
+    saved = _saved_lobby(root, had_lobby)
+    return dict(dayTempleSlot=next(slot for slot in DAY_TEMPLE_SLOTS if slot != saved), dayTime=7 <= now.hour < 17)
+
+
+def _prepared_day_temple(root):
+    """(slot, launched in daytime) for the running game; ('', False) when its menu has no day map."""
+    import json
+    try:
+        session = json.loads((root / 'NativeUnderglow/session.json').read_text('utf-8'))
+        slot = session.get('dayTempleSlot')
+        return (slot, session.get('dayTime') is True) if slot in DAY_TEMPLE_SLOTS else ('', False)
+    except (OSError, ValueError, AttributeError):
+        return '', False
+
+
+def _wants_day_temple(root, day_time):
+    import json
     try:
         choice = json.loads((root / 'christmas-branding.json').read_text('utf-8')).get('newYearLobby', TEMPLE_REAL_TIME)
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         return False
-    if choice == TEMPLE_REAL_TIME: return 7 <= now.hour < 17
-    return choice == TEMPLE_DAY
+    return day_time if choice == TEMPLE_REAL_TIME else choice == TEMPLE_DAY
 
 
 def _seasonal_lobby(root, now=None):
@@ -113,10 +134,19 @@ def wire(root, now=None):
     that season's arena takes priority over saved lobby settings until switched to
     Intro only / Off (or auto-reverted when the season ends).
     """
-    import json
     seasonal_arena, had_seasonal_lobby = _seasonal_lobby(root, now)
+    day_slot, day_time = _prepared_day_temple(root)
+    if seasonal_arena == SEASONAL_NEW_YEAR_ARENA and day_slot and _wants_day_temple(root, day_time):
+        return day_slot
     if seasonal_arena:
         return seasonal_arena
+    arena = _saved_lobby(root, had_seasonal_lobby)
+    # A borrowed slot shows its own arena again after the next launch.
+    return '' if day_slot and arena == day_slot else arena
+
+
+def _saved_lobby(root, had_seasonal_lobby):
+    import json
     try:
         path = root / 'Profiles/lobby.json'
         separate = path.exists()

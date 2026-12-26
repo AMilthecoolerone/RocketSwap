@@ -15,8 +15,8 @@ enum class BrandingMode : int {
 
 enum class BrandingSeason : int { Christmas, NewYear };
 
-// Which Forbidden Temple the New Year lobby uses. live_lobby.py reads the saved value when
-// Rocket League starts; RealTime means day from 7 AM to 5 PM and night otherwise.
+// Which Forbidden Temple the New Year lobby uses. live_lobby.py reads the saved value, also
+// while the game is open; RealTime is Day when Rocket League starts between 7 AM and 5 PM.
 enum class TempleLobby : int { Day, Night, RealTime };
 
 // Limited-time Holiday '26 Roles & Reindeer Wheel event (Dec 18, 2026 - Jan 5, 2027),

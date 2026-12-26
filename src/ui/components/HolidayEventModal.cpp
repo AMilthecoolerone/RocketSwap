@@ -9,6 +9,7 @@
 #include <iterator>
 #include <string>
 
+#include "backend/LobbyAppearanceChanged.h"
 #include "ui/components/Button.h"
 #include "ui/components/Modal.h"
 #include "ui/components/Panel.h"
@@ -119,7 +120,7 @@ const BrandingText& TextFor(app::BrandingSeason season) {
 namespace {
 constexpr const char* kTempleLobbyNames[] = {"Day", "Night", "Real time"};
 constexpr char kTempleLobbyNote[] =
-    "Real time shows Day from 7 AM to 5 PM, then Night. Applied when you start Rocket League.";
+    "Real time picks Day (7 AM to 5 PM) or Night from your clock when you start Rocket League.";
 }  // namespace
 
 std::string BrandingArena(app::BrandingSeason season) {
@@ -152,7 +153,10 @@ bool DrawTempleLobbyPicker(const ImRect& bounds, PageContext& context) {
         const std::string id = std::string("##templeLobby") + std::to_string(i);
         const Interaction hit = Interactive(id.c_str(), tile);
         if (hit.hovered) SetCursor(Cursor::Hand);
-        if (hit.pressed && current != lobby) changed = app::HolidayEvent::SaveNewYearLobby(lobby) || changed;
+        if (hit.pressed && current != lobby && app::HolidayEvent::SaveNewYearLobby(lobby)) {
+            backend::NotifyLobbyAppearanceChanged();  // An open game switches right away.
+            changed = true;
+        }
         if (!hit.visible) continue;
 
         const bool selected = current == lobby;
@@ -193,6 +197,7 @@ bool DrawTempleLobbyPicker(const ImRect& bounds, PageContext& context) {
 void ApplyBrandingChoice(app::BrandingSeason season, app::BrandingMode mode, PageContext& context,
                          bool markPromptSeen) {
     app::HolidayEvent::SaveBranding(season, mode, markPromptSeen);
+    backend::NotifyLobbyAppearanceChanged();
     // Snow comes with Christmas. New Year keeps the background the player picked.
     if (context.state != nullptr && season == app::BrandingSeason::Christmas) {
         auto& bg = context.state->preferences.animatedBackground;

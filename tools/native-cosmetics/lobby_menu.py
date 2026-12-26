@@ -33,7 +33,7 @@ EXTRA = {
     'MMBG_TokyoHax': (20, ('bg_neotokyo_hax', 'neotokyo_hax_signs_off_p', 'neotokyo_hax_signs_p')),
     'MMBG_ParisSnowy': (32, ('eurostadium_snownight_p', 'eurostadium_snownight_sfx')),
 }
-# Takes the Forbidden Temple slot when New Year Branding asks for the daytime version.
+# The daytime Forbidden Temple. New Year Branding puts it in a borrowed slot (live_lobby.py).
 DAY_TEMPLE = ('chn_stadium_day_p', 'chn_stadium_day_field', 'chn_stadium_day_oob', 'chn_stadium_day_vfx', 'chn_stadium_day_mountains', 'chn_stadium_day_sfx')
 ISOLATED_LOBBY_MAPS = (
     'beach_p',
@@ -102,8 +102,8 @@ def day_temple_installed(cooked):
     return all((cooked / (lvl + '.upk')).is_file() for lvl in DAY_TEMPLE)
 
 
-def lobby_maps(day_temple=False):
-    return {**EXTRA, 'MMBG_China': (EXTRA['MMBG_China'][0], DAY_TEMPLE)} if day_temple else EXTRA
+def lobby_maps(day_slot=''):
+    return {**EXTRA, day_slot: (EXTRA[day_slot][0], DAY_TEMPLE)} if day_slot else EXTRA
 
 
 def _resolved_levels(lvls, isolated_aliases):
@@ -127,7 +127,7 @@ def _ensure_names(p, level_names):
     return editor.parse_decrypted_package_bytes(p.file_path, rebuilt), True
 
 
-def changes(p, cooked, isolated_aliases=None, day_temple=False):
+def changes(p, cooked, isolated_aliases=None, day_slot=''):
     names = {n.name: i for i, n in enumerate(p.names)}
     edits = {}
     def raw(i): return edits.get(i, p.object_data(p.exports[i - 1]))
@@ -161,7 +161,7 @@ def changes(p, cooked, isolated_aliases=None, day_temple=False):
 
     installed_extra = {}
     missing_streams = []
-    for mmbg, (slot, raw_lvls) in lobby_maps(day_temple).items():
+    for mmbg, (slot, raw_lvls) in lobby_maps(day_slot).items():
         lvls = _resolved_levels(raw_lvls, isolated_aliases)
         if all((cooked / (lvl + '.upk')).is_file() for lvl in lvls):
             installed_extra[mmbg] = (slot, lvls)
@@ -275,16 +275,16 @@ def changes(p, cooked, isolated_aliases=None, day_temple=False):
     return edits
 
 
-def build(source, target, keys, work, isolated_aliases=None, day_temple=False):
+def build(source, target, keys, work, isolated_aliases=None, day_slot=''):
     original = hashlib.sha256(source.read_bytes()).hexdigest()
     import native_avatar as avatar
     provider = editor.DecryptionProvider(str(keys)); plain = work / 'lobby-menu.plain'
     editor.unpack_package(str(source), str(plain), provider); p = editor.parse_decrypted_package(plain)
     if original not in SUPPORTED and not is_supported_package(p):
         raise ValueError('Unsupported lobby menu revision')
-    all_needed_names = [lvl for _, raw_lvls in lobby_maps(day_temple).values() for lvl in _resolved_levels(raw_lvls, isolated_aliases) if (source.parent / (lvl + '.upk')).is_file()]
+    all_needed_names = [lvl for _, raw_lvls in lobby_maps(day_slot).values() for lvl in _resolved_levels(raw_lvls, isolated_aliases) if (source.parent / (lvl + '.upk')).is_file()]
     p, grew = _ensure_names(p, all_needed_names)
-    edits = changes(p, source.parent, isolated_aliases=isolated_aliases, day_temple=day_temple); data = bytearray(p.file_bytes)
+    edits = changes(p, source.parent, isolated_aliases=isolated_aliases, day_slot=day_slot); data = bytearray(p.file_bytes)
     for i, body in edits.items():
         x = p.exports[i - 1]; x.serial_offset = len(data); x.serial_size = len(body); data += body
     table = b''.join(editor.serialize_export_entry(x, p.summary) for x in p.exports)
