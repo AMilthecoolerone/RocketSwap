@@ -277,7 +277,7 @@ def prepare(args):
                         ephemeral_links.append(dst_upk.name)
                 menu_cache = PreparedCache(state / 'lobby-menu-cache', dict(
                     source=menu_revision, keys=keys_hash,
-                    isolatedAliases=isolated_aliases, daySlot=day_slot, lobbyMenuRevision=4))
+                    isolatedAliases=isolated_aliases, daySlot=day_slot, lobbyMenuRevision=5))
                 menu_hashes = menu_cache.load_hashes(work, ['MENU_Main_p.upk'])
                 if menu_hashes:
                     report['files']['MENU_Main_p.upk'] = {'applied': menu_hashes['MENU_Main_p.upk']}

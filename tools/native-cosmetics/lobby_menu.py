@@ -98,6 +98,24 @@ def is_supported_file(source, keys):
         return False
 
 
+# In a match the standard Forbidden Temple is darkened by its own color filter (CHN_v2_PP).
+# The menu shows added arenas with a plain bright one, so the sunset looked like daytime.
+# These are that filter's settings; the map itself is not changed.
+SUNSET_FILTER_DONORS = {3708: 'SeqAct_SetPostProcess_TA', 3712: 'SeqAct_SetPostProcess_TA',
+                        4232: 'AmbientOcclusionEffect', 4243: 'PostProcessChain', 4261: 'UberPostProcessEffect'}
+SUNSET_GRADE = dict(SceneShadows=(.05, .1, -.1), SceneHighLights=(1., 1.1, 1.), SceneMidTones=(1.2, 1.2, 1.2),
+                    SceneDesaturation=.15, bScaleEffectsWithViewSize=True, BloomWeightSmall=1., BloomWeightLarge=1.,
+                    MotionBlurAmount=.05, FalloffExponent=1., BlurKernelSize=0., MaxNearBlurAmount=0.,
+                    MaxFarBlurAmount=.99, FocusInnerRadius=6000., FocusDistance=60000.)
+SUNSET_SHADING = dict(OcclusionPower=16., OcclusionScale=8., OcclusionBias=.5, bAngleBasedSSAO=True, OcclusionQuality='AO_Low')
+SUNSET_NAMES = (*SUNSET_GRADE, *SUNSET_SHADING, 'AO_Low', 'EAmbientOcclusionQuality', 'Vector',
+                'FloatProperty', 'BoolProperty', 'ByteProperty', 'StructProperty', 'None')
+
+
+def has_sunset_filter(p):
+    return all(i <= len(p.exports) and p.export_class_name(p.exports[i - 1]) == name for i, name in SUNSET_FILTER_DONORS.items())
+
+
 def day_temple_installed(cooked):
     return all((cooked / (lvl + '.upk')).is_file() for lvl in DAY_TEMPLE)
 
@@ -169,7 +187,8 @@ def changes(p, cooked, isolated_aliases=None, day_slot=''):
                 if lvl not in streams and lvl not in missing_streams:
                     missing_streams.append(lvl)
 
-    needed_slots = len(installed_extra) * 3 + len(missing_streams)
+    sunset_filter = bool(day_slot) and 'MMBG_China' in installed_extra and has_sunset_filter(p)
+    needed_slots = len(installed_extra) * 3 + len(missing_streams) + (5 if sunset_filter else 0)
     free = []
     live = [p.object_data(x) for x in p.exports if x.serial_size]
     for i, x in enumerate(p.exports, 1):
@@ -236,9 +255,36 @@ def changes(p, cooked, isolated_aliases=None, day_slot=''):
         existing = [p.resolve_name(editor.FNameRef(*struct.unpack_from('<ii', d, v['LevelName'].value_offset))) for _, _, v in items]
         levels(3289, existing + missing_streams)
 
-    for _, (slot, selected) in installed_extra.items():
+    def settings(values):
+        out = b'\xff\xff\xff\xff'
+        for key, value in values.items():
+            if isinstance(value, bool): out += fname(key) + fname('BoolProperty') + struct.pack('<iiB', 0, 0, value)
+            elif isinstance(value, float): out += fname(key) + fname('FloatProperty') + struct.pack('<iif', 4, 0, value)
+            elif isinstance(value, str): out += fname(key) + fname('ByteProperty') + struct.pack('<ii', 8, 0) + fname('EAmbientOcclusionQuality') + fname(value)
+            else: out += fname(key) + fname('StructProperty') + struct.pack('<ii', 12, 0) + fname('Vector') + struct.pack('<3f', *value)
+        return out + fname('None')
+
+    def own_filter():
+        """The Forbidden Temple's filter as a separate object next to a filter the menu already owns."""
+        def part(source, outer=None):
+            i = clone(source, False); donor = p.exports[source - 1]
+            p.exports[i - 1] = replace(p.exports[i - 1], export_flags=donor.export_flags,
+                                       outer_index=donor.outer_index if outer is None else outer)
+            return i
+        chain = part(4243); shading = part(4232, chain); grade = part(4261, chain)
+        edits[shading] = settings(SUNSET_SHADING); edits[grade] = settings(SUNSET_GRADE)
+        edits[chain] = setprop(raw(chain), 'Effects', struct.pack('<iii', 2, shading, grade))
+        return chain
+
+    for mmbg, (slot, selected) in installed_extra.items():
         scene = clone(3290); visible = clone(3286); initial = clone(3204)
         levels(visible, selected); levels(initial, selected)
+        if sunset_filter and mmbg == 'MMBG_China':
+            chain = own_filter()
+            for loader, plain_filter in ((visible, 3712), (initial, 3708)):
+                action = clone(plain_filter)
+                edits[action] = setprop(raw(action), 'Chains', struct.pack('<ii', 1, chain))
+                output(loader, 0, action)
         output(scene, 0, visible); output(3699, slot, scene); output(4029, slot, initial)
 
     output(4029, 25, 4246)
@@ -283,6 +329,7 @@ def build(source, target, keys, work, isolated_aliases=None, day_slot=''):
     if original not in SUPPORTED and not is_supported_package(p):
         raise ValueError('Unsupported lobby menu revision')
     all_needed_names = [lvl for _, raw_lvls in lobby_maps(day_slot).values() for lvl in _resolved_levels(raw_lvls, isolated_aliases) if (source.parent / (lvl + '.upk')).is_file()]
+    if day_slot and has_sunset_filter(p): all_needed_names += SUNSET_NAMES
     p, grew = _ensure_names(p, all_needed_names)
     edits = changes(p, source.parent, isolated_aliases=isolated_aliases, day_slot=day_slot); data = bytearray(p.file_bytes)
     for i, body in edits.items():
