@@ -47,7 +47,11 @@ struct Style {
 // Loads Inter from <assets>/fonts, falling back to the system UI font when the
 // bundled files are unavailable. Returns false and fills `error` if no usable
 // font could be loaded at all.
-bool LoadFonts(const std::string& assetsDir, std::string* error);
+bool LoadFonts(const std::string& assetsDir, std::string* error,
+               const std::string& customFontPath = {});
+
+bool ReloadFonts(const std::string& assetsDir, const std::string& customFontPath,
+                 std::string* error = nullptr);
 
 const Style& Get(Role role);
 

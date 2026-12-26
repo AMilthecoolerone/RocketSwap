@@ -153,7 +153,7 @@ def running():
 
 
 def closed():
-    if running(): raise ValueError('Close Rocket League before changing the profile picture.')
+    if running(): raise ValueError('Close Rocket League before changing or restoring game files.')
 
 
 def write_package(source, target, modified, provider):

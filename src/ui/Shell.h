@@ -47,6 +47,9 @@ private:
     app::HolidayEvent holidayEvent_;
     app::ChristmasBrandingPrompt christmasBrandingPrompt_;
     bool lastWindowChristmasIcon_ = false;
+    void DrawFeatureSearch(const ImRect& bar);
+    std::string featureQuery_;
+    int featureSelection_ = 0;
     PageContext context_;
     platform::Win32Window* window_ = nullptr;
     std::array<std::unique_ptr<IPage>, static_cast<size_t>(app::PageId::COUNT_)> pages_;
