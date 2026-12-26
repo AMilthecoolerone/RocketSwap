@@ -50,6 +50,7 @@ struct Preferences {
     // Four authored dark presets share the same component system; arbitrary
     // accent/surface editing stays disabled so contrast remains intentional.
     std::string accentId = "lavender";
+    std::string customFontPath;
     theme::Surface surface = theme::Surface::Midnight;
     int uiScaleIndex = 1;  // 0: 90%, 1: 100%, 2: 110%, 3: 125%
     int languageIndex = 0;
@@ -184,5 +185,10 @@ struct AppState {
 
 const char* PageTitle(PageId page);
 const char* PageDescription(PageId page);
+
+// Signals the main application loop to restore and bring RocketSwap to the
+// foreground (for example, when a launch fails while the user is tabbed out).
+void RequestWindowAttention();
+bool ConsumeWindowAttention();
 
 }  // namespace rs::app

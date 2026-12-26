@@ -1,5 +1,6 @@
 # Unreleased
 
+- Added graphics presets, individual controls, backup and restore, and a timed FPS comparison under Settings → Performance.
 - RocketSwap Setup now lets you choose an install folder and remembers it for future installations.
 
 # RocketSwap v2.8.4
@@ -13,6 +14,7 @@ Painted Default Items, Multi-Playlist Rank Spoofing, Season 25 Menu/Logo & Recov
 - Fixed stale recovery blocks after Rocket League updates across `NativeAvatar` / `RankSpoofing` reward-layer (`GFxShell_SF.upk`), `NativeMatchMap` (116 verified stock arenas including `ARC_Darc_P.upk`), `BodySwapStore` (`Body_*.upk`), Custom Decals `No Decal` (`Startup.upk` & `Body_*.upk`), and `MENU_Main_p.upk`.
 - Expanded **Heroic Games Launcher** detection on Windows to check `Program Files`, `Program Files (x86)`, and the `heroic://` registry protocol handler in addition to `%LOCALAPPDATA%\Programs\heroic\Heroic.exe`.
 - Clarified the error message when two Item Swapping entries share the same painted donor package (`RS-I05` instead of generic `RS-E01`), and added underlying restore-error details to `RS-L04` diagnostic reports.
+- Clarified the shared native recovery guard to ask players to close Rocket League before changing or restoring game files, rather than incorrectly referring to profile pictures.
 
 # RocketSwap v2.8.3
 
