@@ -80,6 +80,10 @@ private:
 
     struct LoadedCarBundle {
         bool success = false;
+        bool invalidTargetSkin = false;
+        bool hasValidSkins = false;
+        int filteredBodyId = 0;
+        std::vector<int> validSkinIds;
         std::string error;
         backend::PreparedCarAssets assets;
         backend::GltfModel bodyModel;
@@ -178,6 +182,7 @@ private:
     int selectedCarOrderIdx_ = 0;
     std::vector<std::string> skinDropdownLabels_;
     int selectedSkinIdx_ = 0;
+    std::vector<int> filteredCarBodyIds_;
     std::string catalogError_;
 
     // Loaded car textures (resized to texSize_ x texSize_)

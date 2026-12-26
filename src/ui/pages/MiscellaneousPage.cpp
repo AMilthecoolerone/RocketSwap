@@ -190,36 +190,38 @@ void MiscellaneousPage::Draw(const ImRect& content, PageContext& context) {
     PageHeader(TakeTop(area, PageHeaderHeight(app::PageDescription(app::PageId::Miscellaneous), width)),
                "Miscellaneous", app::PageDescription(app::PageId::Miscellaneous));
 
+    enum class ToolCategory { Visuals = 1, Gameplay = 2, Utility = 3 };
     struct Tool {
         const char* label;
         const char* description;
+        ToolCategory category;
     };
     // Keep these indices paired with the feature handlers below.
     static constexpr std::array tools{
-        Tool{"Arena Colors", "Set the colors for the blue and orange teams."},
-        Tool{"Car Colors", "Customize your garage color palette."},
-        Tool{"Ping Spoof", "Configure ping display and view diagnostics."},
-        Tool{"Profile Pictures", "Set your local profile picture."},
-        Tool{"Performance", "Configure the FPS and frame-time display."},
-        Tool{"Underglow", "Configure underglow and brightness."},
-        Tool{"Lobby", "Choose an arena for the main menu."},
-        Tool{"Camera", "Adjust extended camera ranges."},
-        Tool{"Custom Sounds", "Manage replacement sound effects."},
-        Tool{"Quick Chat", "Set up custom quick chat messages."},
-        Tool{"Wheel Camber", "Adjust how your wheels are angled."},
-        Tool{"Instant Suite", "Choose what happens after a match."},
-        Tool{"Custom Cars", "Manage custom car models."},
-        Tool{"Wheel Trim", "Customize wheel trim colors."},
-        Tool{"Headlights", "Customize your local headlight color."},
-        Tool{"Match Map", "Always play matches on your chosen arena."},
-        Tool{"Reset Indicator", "Customize the color of your flip reset indicator."},
-        Tool{"Demo Smoke", "Hide demolition smoke clouds for clearer visibility."},
-        Tool{"Invite by ID", "Send a live in-game party invite to anyone by their Epic ID."},
-        Tool{"Auto GG", "Automatically send 'gg' in chat when a match ends."},
-        Tool{"Car Trim", "Customize your car trim/outline color or enable rainbow mode."},
-        Tool{"Boost Colors", "Customize your boost color or enable rainbow mode."},
-        Tool{"Map Merge", "Play one arena's field inside another arena's surroundings."},
-        Tool{"Aerial Trainer", "Match approaching ghost cars mid-air in Freeplay."},
+        Tool{"Arena Colors", "Set the colors for the blue and orange teams.", ToolCategory::Visuals},
+        Tool{"Car Colors", "Customize your garage color palette.", ToolCategory::Visuals},
+        Tool{"Ping Spoof", "Configure ping display and view diagnostics.", ToolCategory::Utility},
+        Tool{"Profile Pictures", "Set your local profile picture.", ToolCategory::Visuals},
+        Tool{"Performance", "Configure the FPS and frame-time display.", ToolCategory::Utility},
+        Tool{"Underglow", "Configure underglow and brightness.", ToolCategory::Visuals},
+        Tool{"Lobby", "Choose an arena for the main menu.", ToolCategory::Visuals},
+        Tool{"Camera", "Adjust extended camera ranges.", ToolCategory::Gameplay},
+        Tool{"Custom Sounds", "Manage replacement sound effects.", ToolCategory::Utility},
+        Tool{"Quick Chat", "Set up custom quick chat messages.", ToolCategory::Utility},
+        Tool{"Wheel Camber", "Adjust how your wheels are angled.", ToolCategory::Visuals},
+        Tool{"Instant Suite", "Choose what happens after a match.", ToolCategory::Gameplay},
+        Tool{"Custom Cars", "Manage custom car models.", ToolCategory::Visuals},
+        Tool{"Wheel Trim", "Customize wheel trim colors.", ToolCategory::Visuals},
+        Tool{"Headlights", "Customize your local headlight color.", ToolCategory::Visuals},
+        Tool{"Match Map", "Always play matches on your chosen arena.", ToolCategory::Gameplay},
+        Tool{"Reset Indicator", "Customize the color of your flip reset indicator.", ToolCategory::Gameplay},
+        Tool{"Demo Smoke", "Hide demolition smoke clouds for clearer visibility.", ToolCategory::Gameplay},
+        Tool{"Invite by ID", "Send a live in-game party invite to anyone by their Epic ID.", ToolCategory::Utility},
+        Tool{"Auto GG", "Automatically send 'gg' in chat when a match ends.", ToolCategory::Gameplay},
+        Tool{"Car Trim", "Customize your car trim/outline color or enable rainbow mode.", ToolCategory::Visuals},
+        Tool{"Boost Colors", "Customize your boost color or enable rainbow mode.", ToolCategory::Visuals},
+        Tool{"Map Merge", "Play one arena's field inside another arena's surroundings.", ToolCategory::Gameplay},
+        Tool{"Aerial Trainer", "Match approaching ghost cars mid-air in Freeplay.", ToolCategory::Gameplay},
     };
     // Flat display order without section headers (index 5 / Underglow removed).
     static constexpr std::array order{
@@ -227,16 +229,53 @@ void MiscellaneousPage::Draw(const ImRect& content, PageContext& context) {
         2, 4, 6, 15, 22, 23, 17, 18, 19, 7, 8, 9, 11
     };
     if (selectedTab_ == 5) selectedTab_ = 0;
+
+    auto containsIgnoreCase = [](const char* haystack, const std::string& needle) {
+        if (needle.empty()) return true;
+        if (!haystack) return false;
+        std::string h(haystack);
+        std::string n = needle;
+        for (char& ch : h) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        for (char& ch : n) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return h.find(n) != std::string::npos;
+    };
+
+    std::vector<int> filteredOrder;
+    filteredOrder.reserve(order.size());
+    for (const int index : order) {
+        if (pluginCategory_ != 0 && static_cast<int>(tools[index].category) != pluginCategory_) continue;
+        if (!containsIgnoreCase(tools[index].label, pluginSearch_) &&
+            !containsIgnoreCase(tools[index].description, pluginSearch_)) {
+            continue;
+        }
+        filteredOrder.push_back(index);
+    }
+
+    static const std::vector<std::string> kPluginCategories{
+        "All plugins", "Visuals", "Gameplay", "Utility"
+    };
+
     area.Max.y = content.Max.y - m.pagePadY;
     if (area.GetWidth() >= 880.0f * theme::Active().scale()) {
-        const ImRect navigation = TakeLeft(area, 172.0f * theme::Active().scale());
+        ImRect navigation = TakeLeft(area, 196.0f * theme::Active().scale());
         area.Min.x += m.xl;
+        SearchFieldOptions searchOpts;
+        searchOpts.placeholder = "Search plugins";
+        SearchField("##miscPluginSearch", TakeTop(navigation, SearchFieldHeight()), pluginSearch_, searchOpts);
+        SkipTop(navigation, m.xs);
+        Dropdown("##miscPluginCategory", TakeTop(navigation, DropdownHeight()), kPluginCategories, pluginCategory_);
+        SkipTop(navigation, m.sm);
         ImGui::SetCursorScreenPos(navigation.Min);
         if (BeginScrollArea("##miscNavigation", navigation.GetSize())) {
             auto* dl = ImGui::GetWindowDrawList();
             const ImVec2 origin = ImGui::GetCursorScreenPos();
             ImRect list(origin.x, origin.y, origin.x + navigation.GetWidth() - m.sm, origin.y + 1.e5f);
-            for (const int index : order) {
+            if (filteredOrder.empty()) {
+                const ImRect emptyRow = TakeTop(list, m.navItemHeight);
+                draw::TextIn(dl, type::Role::Caption, Inset(emptyRow, m.md, 0.0f),
+                             theme::C().textTertiary, "No matching plugins");
+            }
+            for (const int index : filteredOrder) {
                 ImGui::PushID(index);
                 const ImRect row = TakeTop(list, m.navItemHeight);
                 const auto hit = Interactive("##miscTool", row);
@@ -256,17 +295,23 @@ void MiscellaneousPage::Draw(const ImRect& content, PageContext& context) {
         }
         EndScrollArea();
     } else {
-        static const auto labels = [] {
-            std::vector<std::string> result;
-            for (const int idx : order) result.emplace_back(tools[idx].label);
-            return result;
-        }();
+        SearchFieldOptions searchOpts;
+        searchOpts.placeholder = "Search plugins";
+        SearchField("##miscPluginSearchNarrow", TakeTop(area, SearchFieldHeight()), pluginSearch_, searchOpts);
+        SkipTop(area, m.xs);
+        Dropdown("##miscPluginCategoryNarrow", TakeTop(area, DropdownHeight()), kPluginCategories, pluginCategory_);
+        SkipTop(area, m.xs);
+        std::vector<std::string> labels;
+        labels.reserve(filteredOrder.size());
         int pickIdx = 0;
-        for (int i = 0; i < static_cast<int>(order.size()); ++i) {
-            if (order[i] == selectedTab_) { pickIdx = i; break; }
+        for (int i = 0; i < static_cast<int>(filteredOrder.size()); ++i) {
+            labels.emplace_back(tools[filteredOrder[i]].label);
+            if (filteredOrder[i] == selectedTab_) pickIdx = i;
         }
-        if (Dropdown("##miscToolPicker", TakeTop(area, DropdownHeight()), labels, pickIdx)) {
-            selectedTab_ = order[pickIdx];
+        if (labels.empty()) labels.emplace_back("No matching plugins");
+        if (Dropdown("##miscToolPicker", TakeTop(area, DropdownHeight()), labels, pickIdx) &&
+            pickIdx >= 0 && pickIdx < static_cast<int>(filteredOrder.size())) {
+            selectedTab_ = filteredOrder[pickIdx];
         }
         SkipTop(area, m.lg);
     }

@@ -835,13 +835,80 @@ RgbaImage ResizeRgbaImage(const RgbaImage& source, int targetWidth, int targetHe
     return dst;
 }
 
+bool InspectDecalTarget(const std::filesystem::path& assetsDir,
+                        const std::filesystem::path& installRoot,
+                        int skinId,
+                        std::string& outError) {
+    outError.clear();
+    if (skinId <= 0) return true;
+    std::error_code ec;
+    const auto absAssets = std::filesystem::weakly_canonical(assetsDir, ec);
+    const auto absInstall = std::filesystem::weakly_canonical(installRoot, ec);
+    const auto bridge = absAssets / L"tools" / L"rocketswap-textures" / L"RocketSwap.Textures.exe";
+    if (!std::filesystem::is_regular_file(bridge, ec)) {
+        outError = "RocketSwap.Textures.exe helper is missing.";
+        return false;
+    }
+    const auto cookedDir = absInstall / L"TAGame" / L"CookedPCConsole";
+    Json job{
+        {"action", "inspect_decal_target"},
+        {"skinId", skinId},
+        {"cookedDir", Utf8(cookedDir.wstring())},
+    };
+    Json result;
+    std::string bridgeErr;
+    RunTextureBridgeJob(bridge, job, result, bridgeErr);
+    if (result.is_object() && result.value("ok", false)) return true;
+    if (result.is_object() && result.contains("error") && result["error"].is_string() &&
+        !result["error"].get<std::string>().empty()) {
+        outError = result["error"].get<std::string>();
+    } else if (!bridgeErr.empty()) {
+        outError = bridgeErr;
+    } else {
+        outError = "The selected decal cannot be used as a full-color target. Choose another decal or No Decal.";
+    }
+    return false;
+}
+
+bool FilterUsableCarDecals(const std::filesystem::path& assetsDir,
+                           const std::filesystem::path& installRoot,
+                           const std::vector<int>& skinIds,
+                           std::vector<int>& outValidIds) {
+    outValidIds.clear();
+    if (skinIds.empty()) return true;
+    std::error_code ec;
+    const auto absAssets = std::filesystem::weakly_canonical(assetsDir, ec);
+    const auto absInstall = std::filesystem::weakly_canonical(installRoot, ec);
+    const auto bridge = absAssets / L"tools" / L"rocketswap-textures" / L"RocketSwap.Textures.exe";
+    if (!std::filesystem::is_regular_file(bridge, ec)) return false;
+    const auto cookedDir = absInstall / L"TAGame" / L"CookedPCConsole";
+    Json job{
+        {"action", "inspect_car_decals"},
+        {"skinIds", skinIds},
+        {"cookedDir", Utf8(cookedDir.wstring())},
+    };
+    Json result;
+    std::string bridgeErr;
+    if (!RunTextureBridgeJob(bridge, job, result, bridgeErr)) return false;
+    if (!result.is_object() || !result.value("ok", false) ||
+        !result.contains("validSkinIds") || !result["validSkinIds"].is_array()) {
+        return false;
+    }
+    for (const auto& v : result["validSkinIds"]) {
+        if (v.is_number_integer()) outValidIds.push_back(v.get<int>());
+    }
+    return true;
+}
+
 bool ExportDecalZip(const std::filesystem::path& outZipPath,
                     int bodyId,
                     const std::string& decalName,
                     const RgbaImage& diffuse,
-                    std::string& outError) {
+                    std::string& outError,
+                    int targetSkinId) {
     outError.clear();
     const std::string cleanName = SanitizeName(decalName);
+    const int safeSkinId = targetSkinId > 0 ? targetSkinId : 0;
     const auto stamp = static_cast<unsigned long long>(
         std::chrono::steady_clock::now().time_since_epoch().count());
     const auto stageDir = std::filesystem::temp_directory_path() /
@@ -852,7 +919,7 @@ bool ExportDecalZip(const std::filesystem::path& outZipPath,
     const Json manifest{
         {cleanName, {
             {"BodyID", bodyId},
-            {"SkinID", 0},
+            {"SkinID", safeSkinId},
             {"Body", {{"Diffuse", "diffuse.png"}}},
         }},
     };
@@ -882,9 +949,17 @@ bool SaveDecalToLibrary(int bodyId,
                         const std::string& decalName,
                         const RgbaImage& diffuse,
                         std::filesystem::path& outFolder,
-                        std::string& outError) {
+                        std::string& outError,
+                        int targetSkinId,
+                        const std::string& targetSkinName) {
     outFolder.clear();
     outError.clear();
+    const int safeSkinId = targetSkinId > 0 ? targetSkinId : 0;
+    const std::string equipLabel =
+        safeSkinId > 0 && !targetSkinName.empty()
+            ? (carName + " -> " + targetSkinName)
+            : (safeSkinId > 0 ? (carName + " -> Decal " + std::to_string(safeSkinId))
+                              : (carName + " -> No Decal"));
     const auto root = LocalDataRoot();
     if (root.empty()) {
         outError = "Could not locate %LOCALAPPDATA% for Custom Decals.";
@@ -903,7 +978,7 @@ bool SaveDecalToLibrary(int bodyId,
     std::filesystem::create_directories(folder / L"textures", ec);
 
     const auto zipPath = folder / L"uploaded-pack.zip";
-    if (!ExportDecalZip(zipPath, bodyId, cleanName, diffuse, outError)) {
+    if (!ExportDecalZip(zipPath, bodyId, cleanName, diffuse, outError, safeSkinId)) {
         std::filesystem::remove_all(folder, ec);
         return false;
     }
@@ -920,12 +995,12 @@ bool SaveDecalToLibrary(int bodyId,
         {"category", "Custom Decals"},
         {"name", cleanName},
         {"bodyId", bodyId},
-        {"skinId", 0},
-        {"sourceSkinId", 0},
-        {"bodyTextureMode", true},
+        {"skinId", safeSkinId},
+        {"sourceSkinId", safeSkinId},
+        {"bodyTextureMode", safeSkinId == 0},
         {"carBody", carName},
-        {"targetSkinId", 0},
-        {"equipTarget", carName + " -> No Decal"},
+        {"targetSkinId", safeSkinId},
+        {"equipTarget", equipLabel},
         {"archivePath", "uploaded-pack.zip"},
         {"manifestKey", "decal.json::" + cleanName},
         {"diffusePath", Utf8(primaryPng.wstring())},

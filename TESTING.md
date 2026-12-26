@@ -81,6 +81,7 @@ The in-game helper's tests live next to it in `tools/native-cosmetics`. They imp
 cd tools\native-cosmetics
 $env:PYTHONPATH = "..\custom-texture-runtime\Backend;..\CarColorsRuntime"
 python -m unittest test_instant_suite test_developer_bridge test_match_map
+python -m unittest test_native_avatar.GameStateGuardTests
 ```
 
 - Some tests are **skipped** when the game isn't installed at the default Epic path. That's expected; report them as skipped, not passed.
