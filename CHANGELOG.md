@@ -1,6 +1,6 @@
 # Unreleased
 
-- From December 26 to January 2, RocketSwap shows a Forbidden Temple New Year banner with lanterns, fireworks and a countdown to your local midnight, plus a party hat on the logo. The Holiday '26 event stays one click away.
+- From December 26 to January 2, RocketSwap shows a Forbidden Temple New Year banner with lanterns, fireworks and a countdown to your local midnight, plus a New Year logo in the app and on the Rocket League start screen. The Holiday '26 event stays one click away.
 - Added graphics presets, individual controls, backup and restore, and a timed FPS comparison under Settings → Performance.
 - RocketSwap Setup now lets you choose an install folder and remembers it for future installations.
 - Press Ctrl+K or click Search features in the title bar to jump to a page, plugin or settings tab.

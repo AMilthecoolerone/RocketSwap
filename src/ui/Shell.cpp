@@ -237,7 +237,7 @@ void Shell::DrawWindowChrome(const ImRect& bounds) {
 
     {
         float textX = bounds.Min.x + m.lg;
-        if (const auto logo = app::HolidayEvent::AppBranding().logo) {
+        if (const auto logo = app::HolidayEvent::AppBranding().titleLogo) {
             const platform::Texture seasonalLogo = context_.Image(logo);
             if (seasonalLogo.valid()) {
                 const float iconSize = std::round(18.0f * scale);

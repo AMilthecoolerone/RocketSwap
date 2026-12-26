@@ -19,7 +19,9 @@ class HolidayEvent {
 public:
     struct Branding {
         const char* logo = nullptr;
+        const char* titleLogo = nullptr;  // Drawn at 18 px in the title bar.
         const wchar_t* icon = nullptr;
+        const wchar_t* intro = nullptr;  // Rocket League start-screen logo.
     };
     static Branding AppBranding();
     // True during the Holiday '26 Roles & Reindeer Wheel event (Dec 18, 2026 - Jan 5, 2027).

@@ -3461,12 +3461,11 @@ bool InstallIntroLogoFiles(LaunchPlatform platform, const std::filesystem::path&
     const auto root = IntroLogoRoot(), webCache = RocketLeagueWebCache();
     const auto cooked = gameRoot / L"TAGame" / L"CookedPCConsole";
     const auto imagesDir = ExecutableFolder() / L"assets" / L"images";
-    const auto seasonalImage = imagesDir / L"rocket-league-intro-logo-christmas.png";
+    const auto seasonalIntro = rs::app::HolidayEvent::AppBranding().intro;
     std::error_code imgEc;
-    const auto image = (rs::app::HolidayEvent::IsChristmasBrandingActive() &&
-                        std::filesystem::is_regular_file(seasonalImage, imgEc))
-        ? seasonalImage
-        : (imagesDir / L"rocket-league-intro-logo.png");
+    const auto image = seasonalIntro && std::filesystem::is_regular_file(imagesDir / seasonalIntro, imgEc)
+        ? imagesDir / seasonalIntro
+        : imagesDir / L"rocket-league-intro-logo.png";
     if (root.empty() || !std::filesystem::is_directory(webCache) || !std::filesystem::is_directory(cooked)) {
         error = "Rocket League's start-screen cache is not initialized. Launch the game once normally, then close it.";
         return false;

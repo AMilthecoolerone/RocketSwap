@@ -111,9 +111,11 @@ NewYear NewYear::Now() {
 
 HolidayEvent::Branding HolidayEvent::AppBranding() {
     if (NewYear::Now().year)
-        return {"images/logo-new-year.png", L"app-new-year.ico"};
+        return {"images/logo-new-year.png", "images/logo-new-year-small.png",
+                L"app-new-year.ico", L"rocket-league-intro-logo-new-year.png"};
     if (IsChristmasBrandingActive())
-        return {"images/logo-christmas.png", L"app-christmas.ico"};
+        return {"images/logo-christmas.png", "images/logo-christmas.png",
+                L"app-christmas.ico", L"rocket-league-intro-logo-christmas.png"};
     return {};
 }
 
