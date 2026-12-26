@@ -158,6 +158,7 @@ struct LaunchState {
 struct SettingsState {
     int sectionIndex = 0;
     bool folderSetupOpen = false;
+    bool autoStartRepair = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -190,5 +191,7 @@ const char* PageDescription(PageId page);
 // foreground (for example, when a launch fails while the user is tabbed out).
 void RequestWindowAttention();
 bool ConsumeWindowAttention();
+void RequestOpenRepair();
+bool ConsumeOpenRepair();
 
 }  // namespace rs::app

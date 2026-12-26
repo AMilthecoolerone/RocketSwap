@@ -180,6 +180,12 @@ void Shell::Draw() {
             state.Navigate(app::PageId::Updates);
     }
 
+    if (app::ConsumeOpenRepair()) {
+        state.settings.sectionIndex = 0;
+        state.settings.autoStartRepair = true;
+        state.Navigate(app::PageId::Settings);
+    }
+
     DrawPage(layout);
 
     // Game launches and other feature dialogs take priority over event/donation popups.

@@ -112,4 +112,16 @@ bool ConsumeWindowAttention() {
     return g_windowAttention.exchange(false, std::memory_order_acq_rel);
 }
 
+namespace {
+std::atomic<bool> g_openRepair{false};
+}
+
+void RequestOpenRepair() {
+    g_openRepair.store(true, std::memory_order_release);
+}
+
+bool ConsumeOpenRepair() {
+    return g_openRepair.exchange(false, std::memory_order_acq_rel);
+}
+
 }  // namespace rs::app
