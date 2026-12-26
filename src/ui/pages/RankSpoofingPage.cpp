@@ -222,6 +222,7 @@ void RankSpoofingPage::Draw(const ImRect& bounds, PageContext& context) {
     PageHeader(TakeTop(content, PageHeaderHeight(app::PageDescription(app::PageId::RankSpoofing), content.GetWidth())),
                "Rank Spoofing", app::PageDescription(app::PageId::RankSpoofing));
     const std::vector<TabItem> tabs{{"Ranks", -1}, {"Season Rewards", -1}};
+    if (context.requestedSection >= 0) tab_ = context.requestedSection;
     Tabs("##rankSubtabs", TakeTop(content, TabsHeight()), tabs, tab_);
     rewardsOnly_ = tab_ == 1;
     SkipTop(content, theme::M().xl);

@@ -8,6 +8,7 @@
 #include <thread>
 
 #include <windows.h>
+#include "app/FpsComparison.h"
 
 namespace rs::app {
 
@@ -29,6 +30,14 @@ public:
     void SetShowFrameTime(bool value);
     void SetCorner(int value);
     void SetSize(float value);
+    FpsComparison Comparison() {
+        std::lock_guard lock(sampleMutex_);
+        return comparison_;
+    }
+    void Measure(int slot) {
+        std::lock_guard lock(sampleMutex_);
+        comparison_.Start(slot);
+    }
 
 private:
     GameFpsOverlay() = default;
@@ -48,6 +57,8 @@ private:
     std::atomic<bool> stopping_{false};
     DWORD capturedProcessId_ = 0;
     std::mutex sampleMutex_;
+    FpsComparison comparison_;
+    std::atomic<bool> inGame_{false};
     double frameTimeMs_ = 0.0;
     std::chrono::steady_clock::time_point lastSample_{};
     std::chrono::steady_clock::time_point nextTick_{};

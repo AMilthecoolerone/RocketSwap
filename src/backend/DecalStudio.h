@@ -95,12 +95,25 @@ bool SaveRgbaPng(const std::filesystem::path& path, const RgbaImage& image,
                  bool forceOpaqueAlpha, std::string& outError);
 RgbaImage ResizeRgbaImage(const RgbaImage& source, int targetWidth, int targetHeight);
 
+// Validates that a named target decal has editable full-color artwork.
+bool InspectDecalTarget(const std::filesystem::path& assetsDir,
+                        const std::filesystem::path& installRoot,
+                        int skinId,
+                        std::string& outError);
+
+// Filters a car's skin IDs down to those with editable full-color artwork.
+bool FilterUsableCarDecals(const std::filesystem::path& assetsDir,
+                           const std::filesystem::path& installRoot,
+                           const std::vector<int>& skinIds,
+                           std::vector<int>& outValidIds);
+
 // Creates a RocketSwap-importable decal pack ZIP containing decal.json + diffuse.png.
 bool ExportDecalZip(const std::filesystem::path& outZipPath,
                     int bodyId,
                     const std::string& decalName,
                     const RgbaImage& diffuse,
-                    std::string& outError);
+                    std::string& outError,
+                    int targetSkinId = 0);
 
 // Saves a decal directly into %LOCALAPPDATA%\RocketSwapRS\CustomTextures\Mods\Custom Decals.
 bool SaveDecalToLibrary(int bodyId,
@@ -108,6 +121,8 @@ bool SaveDecalToLibrary(int bodyId,
                         const std::string& decalName,
                         const RgbaImage& diffuse,
                         std::filesystem::path& outFolder,
-                        std::string& outError);
+                        std::string& outError,
+                        int targetSkinId = 0,
+                        const std::string& targetSkinName = {});
 
 }  // namespace rs::backend

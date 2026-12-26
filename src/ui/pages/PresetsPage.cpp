@@ -333,6 +333,7 @@ void PresetsPage::Draw(const ImRect& content, PageContext& context) {
     }
 
     const float bh = ButtonHeight(ButtonSize::Medium);
+    if (context.requestedSection >= 0) selectedKind_ = context.requestedSection;
     Tabs("##presetKind", TakeTop(area, TabsHeight()), {{"Spawned items", -1}, {"Item swaps", -1}, {"Preset codes", -1}}, selectedKind_);
     SkipTop(area,m.lg);
     if(selectedKind_==2) { DrawCarCodes(area,context);EndScrollArea();return; }

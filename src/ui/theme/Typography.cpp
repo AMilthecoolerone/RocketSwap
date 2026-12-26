@@ -21,7 +21,8 @@ struct FaceSet {
 
 FaceSet g_faces;
 
-ImFont* LoadFace(const std::filesystem::path& file, float rasterizerMultiply) {
+ImFont* LoadFace(const std::filesystem::path& file, float rasterizerMultiply,
+                 bool mergeMode = false) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file, ec)) {
         return nullptr;
@@ -30,6 +31,7 @@ ImFont* LoadFace(const std::filesystem::path& file, float rasterizerMultiply) {
     cfg.SizePixels = 0.0f;  // dynamic: rasterised on demand at the pushed size
     cfg.OversampleH = 3;
     cfg.OversampleV = 1;
+    cfg.MergeMode = mergeMode;
     // Inter's stems are thin at UI sizes; a touch of gain keeps small text
     // legible on dark surfaces without looking bolded.
     cfg.RasterizerMultiply = rasterizerMultiply;
@@ -83,9 +85,28 @@ void Define(Role role, ImFont* font, float size, float tracking, float lineHeigh
 
 }  // namespace
 
-bool LoadFonts(const std::string& assetsDir, std::string* error) {
+bool LoadFonts(const std::string& assetsDir, std::string* error,
+               const std::string& customFontPath) {
     const std::filesystem::path fonts = std::filesystem::u8path(assetsDir) / "fonts";
-    g_faces = LoadFaces(fonts, WindowsFontsFolder());
+    const std::filesystem::path system = WindowsFontsFolder();
+    if (!customFontPath.empty()) {
+        const std::filesystem::path custom = std::filesystem::u8path(customFontPath);
+        ImFont* customFace = LoadFace(custom, 1.0f);
+        if (customFace == nullptr) {
+            if (error != nullptr) {
+                *error = "Could not load the selected font file.";
+            }
+            return false;
+        }
+        // Merge bundled Inter (or Segoe UI) as a fallback so glyphs missing from
+        // the custom font (such as accented European characters) still render.
+        if (!LoadFace(fonts / "Inter-Regular.ttf", 1.0f, /*mergeMode=*/true) && !system.empty()) {
+            LoadFace(system / "segoeui.ttf", 1.0f, /*mergeMode=*/true);
+        }
+        g_faces = FaceSet{customFace, customFace, customFace, customFace};
+    } else {
+        g_faces = LoadFaces(fonts, system);
+    }
 
     if (g_faces.regular == nullptr) {
         if (error != nullptr) {
@@ -115,6 +136,14 @@ bool LoadFonts(const std::string& assetsDir, std::string* error) {
     Define(Role::Badge,         g_faces.medium,     11.0f,  0.10f, 1.20f);
 
     return true;
+}
+
+bool ReloadFonts(const std::string& assetsDir, const std::string& customFontPath,
+                 std::string* error) {
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    if (atlas == nullptr) return false;
+    atlas->Clear();
+    return LoadFonts(assetsDir, error, customFontPath);
 }
 
 const Style& Get(Role role) {

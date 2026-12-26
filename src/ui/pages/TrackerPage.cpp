@@ -298,6 +298,7 @@ void TrackerPage::Draw(const ImRect& content, PageContext& context) {
     const auto& live = t.Live();
 
     static const std::vector<std::string> views = {"Overview", "History"};
+    if (context.requestedSection >= 0) state.viewIndex = context.requestedSection;
     state.viewIndex = std::clamp(state.viewIndex, 0, 1);
     SegmentedOptions o;
     o.compact = true;
