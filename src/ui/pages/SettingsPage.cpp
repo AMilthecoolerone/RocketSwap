@@ -115,7 +115,13 @@ bool ExportPresetArchive(const std::filesystem::path& path, PageContext& context
 bool ImportPresetArchive(const std::filesystem::path& path, PageContext& context,
                          std::string& error) { return ImportPreset(path, context, error); }
 
+SettingsPage::~SettingsPage() {
+    if (guidedRepairTask_.valid()) guidedRepairTask_.wait();
+    if (repairTask_.valid()) repairTask_.wait();
+}
+
 void SettingsPage::StartGuidedRepair(PageContext& context) {
+    if (guidedRepairTask_.valid()) guidedRepairTask_.wait();
     auto shared = std::make_shared<GuidedRepairShared>();
     shared->steps = {
         {"Install location", "Checking RocketSwap folder...", RepairStepStatus::Pending, false, 0.0f},
@@ -137,14 +143,21 @@ void SettingsPage::StartGuidedRepair(PageContext& context) {
     const std::filesystem::path assetsDir = std::filesystem::u8path(context.assetsDir);
     auto* titles = context.services.titles;
 
-    std::thread([shared, assetsDir, titles]() {
+    guidedRepairTask_ = std::async(std::launch::async, [shared, assetsDir, titles]() {
         auto runStep = [&](size_t idx, auto&& fn) {
             {
                 std::scoped_lock lk(shared->mutex);
                 shared->steps[idx].status = RepairStepStatus::Running;
                 shared->steps[idx].progress = 0.05f;
             }
-            const backend::RepairCheckOutcome outcome = fn();
+            backend::RepairCheckOutcome outcome;
+            try {
+                outcome = fn();
+            } catch (const std::exception& e) {
+                outcome = {false, false, std::string("Check failed: ") + e.what()};
+            } catch (...) {
+                outcome = {false, false, "Check failed unexpectedly."};
+            }
             {
                 std::scoped_lock lk(shared->mutex);
                 auto& s = shared->steps[idx];
@@ -171,7 +184,7 @@ void SettingsPage::StartGuidedRepair(PageContext& context) {
         runStep(6, [&]() -> backend::RepairCheckOutcome {
             if (!titles) return {true, false, "Connection service idle."};
             const auto res = titles->FixItemsAndTitles();
-            return {res.first, res.first, res.second};
+            return {res.first, false, res.second};
         });
 
         std::scoped_lock lk(shared->mutex);
@@ -189,7 +202,7 @@ void SettingsPage::StartGuidedRepair(PageContext& context) {
             shared->summary = "All " + std::to_string(shared->steps.size()) + " checks passed. No issues found.";
         }
         shared->finished = true;
-    }).detach();
+    });
 }
 
 void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {

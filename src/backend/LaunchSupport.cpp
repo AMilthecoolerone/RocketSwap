@@ -7,6 +7,8 @@
 #include "backend/SaveProfiles.h"
 #include "backend/OverlayConfigEdit.h"
 #include "backend/RepairArchive.h"
+#include "backend/EpicGameInstall.h"
+#include "backend/GameInstallPath.h"
 #include "update/GameKeys.h"
 #include <windows.h>
 #include <tlhelp32.h>
@@ -358,7 +360,7 @@ static std::pair<bool,std::string> RepairHelperFiles(bool titlesOnly, bool resum
             if (error != ERROR_SUCCESS) {
                 const bool fullRepair = !titlesOnly || (pendingTitlesOnly && !*pendingTitlesOnly);
                 const bool queued = IsHelperReplaceBlocked(error) && WritePreparedConfig(pending, fullRepair ? "all" : "titles");
-                const bool avBlocked = (error == ERROR_VIRUS_INFECTED || error == ERROR_VIRUS_DELETED || error == ERROR_ACCESS_DENIED);
+                const bool avBlocked = (error == ERROR_VIRUS_INFECTED || error == ERROR_VIRUS_DELETED);
                 const std::string fileLabel = fs::path(st.m_filename).filename().string();
                 const std::string message = avBlocked
                     ? "Windows Security blocked " + fileLabel + ". Open Windows Security -> Protection history, allow it, then retry Repair. [RS-F04]"
@@ -409,63 +411,91 @@ std::pair<bool,std::string> RepairTitleRuntimeFiles() { return RepairHelperFiles
 std::pair<bool,std::string> ResumePendingHelperRepair() { return RepairHelperFiles(false, true); }
 
 namespace {
-std::string LowerAsciiCopy(std::string s) {
-    for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return s;
+fs::path EnvFolder(const wchar_t* name) {
+    wchar_t value[32768]{};
+    const DWORD length = GetEnvironmentVariableW(name, value, static_cast<DWORD>(std::size(value)));
+    return (length > 0 && length < std::size(value)) ? fs::path(value) : fs::path{};
 }
 
-bool ValidRocketLeagueRoot(const fs::path& root) {
-    std::error_code ec;
-    return !root.empty() &&
-           fs::is_directory(root / L"TAGame", ec) &&
-           fs::is_directory(root / L"Binaries", ec);
+std::wstring ReadRegString(HKEY root, const wchar_t* subkey, const wchar_t* valueName) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, subkey, 0, KEY_READ, &key) != ERROR_SUCCESS) return {};
+    wchar_t buf[32768]{};
+    DWORD type = 0;
+    DWORD bytes = sizeof(buf) - sizeof(wchar_t);
+    const LONG rc = RegQueryValueExW(key, valueName, nullptr, &type, reinterpret_cast<LPBYTE>(buf), &bytes);
+    RegCloseKey(key);
+    if (rc != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) return {};
+    return std::wstring(buf);
 }
 
 std::optional<fs::path> DetectEpicInstallRoot() {
-    std::error_code ec;
-    const fs::path manifestsDir(L"C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests");
-    if (!fs::is_directory(manifestsDir, ec)) return std::nullopt;
-    for (const auto& entry : fs::directory_iterator(manifestsDir, ec)) {
-        if (!entry.is_regular_file(ec) || entry.path().extension() != L".item") continue;
-        try {
-            std::ifstream in(entry.path(), std::ios::binary);
-            nlohmann::json doc;
-            in >> doc;
-            if (!doc.is_object()) continue;
-            const std::string appName = doc.value("AppName", std::string{});
-            if (appName != "Sugar") continue;
-            const std::string loc = doc.value("InstallLocation", std::string{});
-            if (loc.empty()) continue;
-            const fs::path candidate = fs::u8path(loc);
-            if (ValidRocketLeagueRoot(candidate)) return candidate;
-        } catch (...) {}
-    }
-    return std::nullopt;
+    const fs::path found = FindEpicGameFolder(
+        EnvFolder(L"PROGRAMDATA"),
+        EnvFolder(L"ProgramFiles"),
+        EnvFolder(L"USERPROFILE"));
+    return found.empty() ? std::nullopt : std::optional<fs::path>(found);
 }
 
 std::optional<fs::path> DetectSteamInstallRoot() {
-    std::error_code ec;
-    const fs::path candidates[] = {
-        L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\rocketleague",
-        L"C:\\Program Files\\Steam\\steamapps\\common\\rocketleague",
-    };
-    for (const auto& c : candidates) {
-        if (ValidRocketLeagueRoot(c)) return c;
+    std::wstring steamPath = ReadRegString(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath");
+    if (steamPath.empty()) {
+        steamPath = ReadRegString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Valve\\Steam", L"InstallPath");
+    }
+    if (steamPath.empty()) return std::nullopt;
+
+    const fs::path steam(steamPath);
+    std::vector<fs::path> libraries{steam};
+    const fs::path libraryFile = steam / L"steamapps" / L"libraryfolders.vdf";
+    const HANDLE file = CreateFileW(libraryFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        const DWORD size = GetFileSize(file, nullptr);
+        if (size != INVALID_FILE_SIZE && size < 4 * 1024 * 1024) {
+            std::string text(size, '\0');
+            DWORD read = 0;
+            if (ReadFile(file, text.data(), size, &read, nullptr)) {
+                text.resize(read);
+                size_t pos = 0;
+                while ((pos = text.find("\"path\"", pos)) != std::string::npos) {
+                    pos = text.find('"', pos + 6);
+                    if (pos == std::string::npos) break;
+                    const size_t end = text.find('"', ++pos);
+                    if (end == std::string::npos) break;
+                    std::string path = text.substr(pos, end - pos);
+                    for (size_t slash = 0; (slash = path.find("\\\\", slash)) != std::string::npos;) {
+                        path.replace(slash, 2, "\\");
+                    }
+                    libraries.emplace_back(fs::u8path(path));
+                    pos = end + 1;
+                }
+            }
+        }
+        CloseHandle(file);
+    }
+    for (const auto& library : libraries) {
+        const fs::path root = NormalizeGameInstallRoot(library / L"steamapps" / L"common" / L"rocketleague");
+        if (!root.empty()) return root;
     }
     return std::nullopt;
 }
 
-bool IsJsonFileValid(const fs::path& file) {
+enum class JsonHealth { Valid, Unreadable, Corrupt };
+
+JsonHealth CheckJsonFileHealth(const fs::path& file) {
     try {
         std::ifstream in(file, std::ios::binary);
-        if (!in) return false;
+        if (!in) return JsonHealth::Unreadable;
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (bytes.empty()) return false;
-        if (bytes.find('\0') != std::string::npos) return false;
+        if (in.bad()) return JsonHealth::Unreadable;
+        if (bytes.empty()) return JsonHealth::Corrupt;
+        if (bytes.find('\0') != std::string::npos) return JsonHealth::Corrupt;
         (void)nlohmann::json::parse(bytes);
-        return true;
+        return JsonHealth::Valid;
+    } catch (const nlohmann::json::parse_error&) {
+        return JsonHealth::Corrupt;
     } catch (...) {
-        return false;
+        return JsonHealth::Unreadable;
     }
 }
 }  // namespace
@@ -475,10 +505,15 @@ RepairCheckOutcome RepairCheckInstallLocation() {
     const fs::path exeDir = Exe();
     wchar_t tempBuf[32768]{};
     const DWORD tempLen = GetTempPathW(static_cast<DWORD>(std::size(tempBuf)), tempBuf);
-    if (tempLen > 0) {
-        const std::string exeLower = LowerAsciiCopy(exeDir.string());
-        const std::string tempLower = LowerAsciiCopy(fs::path(tempBuf).string());
-        if (!tempLower.empty() && exeLower.rfind(tempLower, 0) == 0) {
+    if (tempLen > 0 && tempLen < std::size(tempBuf)) {
+        std::wstring exeW = exeDir.lexically_normal().wstring();
+        std::wstring tempW = fs::path(tempBuf).lexically_normal().wstring();
+        for (wchar_t& ch : exeW) if (ch == L'/') ch = L'\\';
+        for (wchar_t& ch : tempW) if (ch == L'/') ch = L'\\';
+        while (!tempW.empty() && tempW.back() == L'\\') tempW.pop_back();
+        if (!tempW.empty() && exeW.size() >= tempW.size() &&
+            _wcsnicmp(exeW.c_str(), tempW.c_str(), tempW.size()) == 0 &&
+            (exeW.size() == tempW.size() || exeW[tempW.size()] == L'\\')) {
             return {false, false, "RocketSwap is running inside a temporary/ZIP folder. Extract the full folder first."};
         }
     }
@@ -523,44 +558,30 @@ RepairCheckOutcome RepairCheckGameFolder() {
         std::getline(in, savedText);
     }
     while (!savedText.empty() && (savedText.back() == '\r' || savedText.back() == '\n')) savedText.pop_back();
-    const fs::path savedPath = savedText.empty() ? fs::path{} : fs::u8path(savedText);
-    const bool savedValid = ValidRocketLeagueRoot(savedPath);
+    const fs::path savedPath = savedText.empty() ? fs::path{} : NormalizeGameInstallRoot(fs::u8path(savedText));
+    const bool savedValid = !savedPath.empty();
+
+    if (savedValid) {
+        return {true, false, "Rocket League folder is valid."};
+    }
 
     const auto epic = DetectEpicInstallRoot();
     const auto steam = DetectSteamInstallRoot();
     const std::optional<fs::path> detected = epic ? epic : steam;
 
-    if (!savedValid) {
-        if (detected) {
-            fs::create_directories(pathFile.parent_path(), ec);
-            const auto u8 = detected->u8string();
-            const std::string text(reinterpret_cast<const char*>(u8.c_str()), u8.size());
-            const fs::path tmp = pathFile.wstring() + L".tmp";
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            out << text;
-            out.close();
-            if (out && MoveFileExW(tmp.c_str(), pathFile.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-                return {true, true, "Updated Rocket League folder to " + text};
-            }
-        }
-        return {false, false, "Rocket League folder is invalid. Select your Rocket League folder in Settings."};
-    }
-
-    if (epic && !steam) {
-        std::error_code eqEc;
-        if (!fs::equivalent(savedPath, *epic, eqEc)) {
-            const auto u8 = epic->u8string();
-            const std::string text(reinterpret_cast<const char*>(u8.c_str()), u8.size());
-            const fs::path tmp = pathFile.wstring() + L".tmp";
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            out << text;
-            out.close();
-            if (out && MoveFileExW(tmp.c_str(), pathFile.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-                return {true, true, "Fixed folder mismatch to match Epic Games (" + text + ")."};
-            }
+    if (detected) {
+        fs::create_directories(pathFile.parent_path(), ec);
+        const auto u8 = detected->u8string();
+        const std::string text(reinterpret_cast<const char*>(u8.c_str()), u8.size());
+        const fs::path tmp = pathFile.wstring() + L".tmp";
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out << text;
+        out.close();
+        if (out && MoveFileExW(tmp.c_str(), pathFile.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return {true, true, "Updated Rocket League folder to " + text};
         }
     }
-    return {true, false, "Rocket League folder matches installation."};
+    return {false, false, "Rocket League folder is invalid. Select your Rocket League folder in Settings."};
 }
 
 RepairCheckOutcome RepairCheckSavedState() {
@@ -578,17 +599,19 @@ RepairCheckOutcome RepairCheckSavedState() {
     for (const auto& file : targets) {
         if (!fs::is_regular_file(file, ec)) continue;
         ++checked;
-        if (IsJsonFileValid(file)) continue;
+        const JsonHealth health = CheckJsonFileHealth(file);
+        if (health != JsonHealth::Corrupt) continue;
         const fs::path bak = fs::path(file.wstring() + L".bak");
-        if (fs::is_regular_file(bak, ec) && IsJsonFileValid(bak)) {
+        if (fs::is_regular_file(bak, ec) && CheckJsonFileHealth(bak) == JsonHealth::Valid) {
             if (MoveFileExW(bak.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
                 ++recovered;
                 continue;
             }
         }
         const fs::path corrupt = fs::path(file.wstring() + L".corrupt");
-        MoveFileExW(file.c_str(), corrupt.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-        ++recovered;
+        if (MoveFileExW(file.c_str(), corrupt.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            ++recovered;
+        }
     }
     // Safely clear stale WatchdogRuntime cache & leftover .tmp/.repairing files when RL is closed.
     if (!GameRunning()) {
@@ -674,6 +697,8 @@ RepairCheckOutcome RepairCheckLocalPorts() {
         const auto& row = tbl->table[i];
         const unsigned short port = static_cast<unsigned short>(((row.dwLocalPort & 0xFFu) << 8) | ((row.dwLocalPort >> 8) & 0xFFu));
         if ((port == 443 || port == 8025) && row.dwOwningPid != selfPid && row.dwOwningPid != 0) {
+            // RocketSwap's HttpListener on port 8025 runs in kernel-mode http.sys (System / PID 4).
+            if (port == 8025 && row.dwOwningPid == 4) continue;
             const std::string proc = ProcessNameForPid(row.dwOwningPid);
             if (_stricmp(proc.c_str(), "RocketSwap.exe") == 0 ||
                 _stricmp(proc.c_str(), "RocketSwap.TitleProxyHost.exe") == 0) {

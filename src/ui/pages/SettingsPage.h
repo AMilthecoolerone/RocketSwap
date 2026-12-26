@@ -12,6 +12,7 @@ namespace rs::ui {
 
 class SettingsPage final : public IPage {
 public:
+    ~SettingsPage() override;
     void Draw(const ImRect& content, PageContext& context) override;
 
 private:
@@ -44,6 +45,7 @@ private:
     bool fixingItems_ = false;
     std::string itemsFixStatus_;
 
+    std::future<void> guidedRepairTask_;
     std::shared_ptr<GuidedRepairShared> guidedRepair_;
     std::vector<RepairStepAnim> repairAnims_;
     bool repairDropdownOpen_ = false;
