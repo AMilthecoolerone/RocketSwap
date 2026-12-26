@@ -64,6 +64,8 @@ protected:
     std::vector<std::pair<std::string, std::string>> savedInvites_;
     bool savedInvitesLoaded_ = false;
     int overlayMode_ = 0;  // 0 Xbox, 1 PS4, 2 PS5, 3 Keyboard+Mouse
+    std::string pluginSearch_;
+    int pluginCategory_ = 0;  // 0 All, 1 Visuals, 2 Gameplay, 3 Utility
     std::string fakeCreditsInput_;
     std::string fakeTourCreditsInput_;
     bool fakeCreditsLoaded_ = false;

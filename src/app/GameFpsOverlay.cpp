@@ -113,7 +113,12 @@ LRESULT CALLBACK GameFpsOverlay::WindowProc(HWND hwnd, UINT message, WPARAM wPar
           fresh = self->lastSample_.time_since_epoch().count() != 0 &&
                   std::chrono::steady_clock::now() - self->lastSample_ < std::chrono::seconds(3); }
         wchar_t buffer[96]{};
-        if (fresh && ms > 0.0) {
+        const auto run = self->Comparison();
+        if (run.slot && fresh && ms > 0.0) {
+            std::swprintf(buffer, 96, L"%.0f FPS   %ls %ds", 1000.0 / ms,
+                          run.elapsed < 0 ? L"Ready" : L"Test",
+                          static_cast<int>(std::ceil(((run.elapsed < 0 ? 0.0 : 30000.0) - run.elapsed) / 1000.0)));
+        } else if (fresh && ms > 0.0) {
             if (self->showFps_ && self->showFrameTime_) std::swprintf(buffer, 96, L"%.0f FPS  \u00B7  %.1f ms", 1000.0 / ms, ms);
             else if (self->showFps_) std::swprintf(buffer, 96, L"%.0f FPS", 1000.0 / ms);
             else std::swprintf(buffer, 96, L"%.1f ms", ms);
@@ -133,18 +138,21 @@ LRESULT CALLBACK GameFpsOverlay::WindowProc(HWND hwnd, UINT message, WPARAM wPar
 void GameFpsOverlay::Tick() {
     const auto now = std::chrono::steady_clock::now();
     if (now < nextTick_) return; nextTick_ = now + std::chrono::milliseconds(100);
-    if (!enabled_) {
+    if (!enabled_ && !Comparison().slot) {
+        inGame_ = false;
         if (window_) ShowWindow(window_, SW_HIDE);
         StopCapture();
         return;
     }
     DWORD pid = 0; HWND game = nullptr;
     if (!FindGame(pid, game)) {
+        inGame_ = false;
         if (window_) ShowWindow(window_, SW_HIDE);
         StopCapture(); return;
     }
     DWORD foregroundPid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
+    inGame_ = foregroundPid == pid;
     if (foregroundPid != pid) {
         if (window_) ShowWindow(window_, SW_HIDE);
         return;
@@ -202,13 +210,15 @@ void GameFpsOverlay::ReadCapture(HANDLE pipe) {
             while (std::getline(stream, field, ',')) fields.push_back(field);
             if (column < 0) {
                 for (size_t i = 0; i < fields.size(); ++i)
-                    if (fields[i].find("msBetweenPresents") != std::string::npos) column = static_cast<int>(i);
+                    if (fields[i].find("msBetweenPresents") != std::string::npos ||
+                        fields[i].find("MsBetweenPresents") != std::string::npos) column = static_cast<int>(i);
             } else if (column < static_cast<int>(fields.size())) {
                 try {
                     std::string value = fields[column];
                     value.erase(std::remove(value.begin(), value.end(), '\"'), value.end());
                     double sample = std::stod(value); if (sample > 0.0 && sample < 1000.0) {
                     std::lock_guard lock(sampleMutex_); frameTimeMs_ = frameTimeMs_ <= 0.0 ? sample : frameTimeMs_ * 0.78 + sample * 0.22;
+                    if (inGame_) comparison_.Add(sample);
                     lastSample_ = std::chrono::steady_clock::now();
                 }} catch (...) {}
             }

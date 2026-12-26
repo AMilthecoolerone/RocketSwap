@@ -92,6 +92,7 @@ void LoadPreferences(Preferences& p) {
         p.discordRichPresence = j.value("discordRichPresence", p.discordRichPresence);
         p.automaticCertificateRemoval = j.value("automaticCertificateRemoval", false);
         p.ownedInventorySynced = j.value("ownedInventorySynced", false);
+        p.customFontPath = j.value("customFontPath", std::string{});
         p.languageIndex = std::clamp(j.value("language", p.languageIndex), 0, static_cast<int>(LanguageNames().size()) - 1);
     } catch (...) {}
 }
@@ -107,6 +108,7 @@ void SavePreferences(const Preferences& p) {
             {"animatedBackground",p.animatedBackground},
             {"backgroundOptionsVersion",6},
             {"ownedInventorySynced",p.ownedInventorySynced},
+            {"customFontPath",p.customFontPath},
             {"discordRichPresence",p.discordRichPresence},
             {"automaticCertificateRemoval",p.automaticCertificateRemoval}};
         // Helpers read preferences during shutdown; publish complete JSON atomically.
@@ -483,10 +485,24 @@ bool Application::Initialize() {
     imguiReady_ = true;
 
     std::string fontError;
-    if (!type::LoadFonts(assetsDir_, &fontError)) {
-        const std::wstring message(fontError.begin(), fontError.end());
-        MessageBoxW(nullptr, message.c_str(), L"RocketSwap", MB_ICONERROR | MB_OK);
-        return false;
+    if (!type::LoadFonts(assetsDir_, &fontError, state_.preferences.customFontPath)) {
+        if (!state_.preferences.customFontPath.empty()) {
+            state_.preferences.customFontPath.clear();
+            SavePreferences(state_.preferences);
+            fontError.clear();
+            if (ImGui::GetIO().Fonts != nullptr) {
+                ImGui::GetIO().Fonts->Clear();
+            }
+            if (!type::LoadFonts(assetsDir_, &fontError)) {
+                const std::wstring message(fontError.begin(), fontError.end());
+                MessageBoxW(nullptr, message.c_str(), L"RocketSwap", MB_ICONERROR | MB_OK);
+                return false;
+            }
+        } else {
+            const std::wstring message(fontError.begin(), fontError.end());
+            MessageBoxW(nullptr, message.c_str(), L"RocketSwap", MB_ICONERROR | MB_OK);
+            return false;
+        }
     }
 
     SyncThemeWithPreferences(/*force=*/true);
@@ -813,6 +829,7 @@ int Application::Run() {
     }
     backend::InstallDiagnosticContextProviders();
     std::string savedAccent = state_.preferences.accentId;
+    std::string savedCustomFont = state_.preferences.customFontPath;
     int savedBackground = state_.preferences.animatedBackground;
     bool savedPresencePreference=state_.preferences.discordRichPresence;
     bool savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
@@ -823,6 +840,26 @@ int Application::Run() {
         // Presence is a background service, not a drawing feature. Starting
         // minimized or minimizing after toggling it must not skip activation.
         discordPresence_.SetEnabled(state_.preferences.discordRichPresence);
+        if (savedCustomFont != state_.preferences.customFontPath) {
+            std::string fontErr;
+            if (!type::ReloadFonts(assetsDir_, state_.preferences.customFontPath, &fontErr)) {
+                if (!savedCustomFont.empty() &&
+                    type::ReloadFonts(assetsDir_, savedCustomFont, nullptr)) {
+                    state_.preferences.customFontPath = savedCustomFont;
+                } else {
+                    state_.preferences.customFontPath.clear();
+                    type::ReloadFonts(assetsDir_, {}, nullptr);
+                }
+                ui::PushToast(ui::ToastTone::Error, "Custom font",
+                              fontErr.empty() ? "Could not load the selected font." : fontErr.c_str());
+            } else if (!state_.preferences.customFontPath.empty()) {
+                ui::PushToast(ui::ToastTone::Success, "Custom font", "Font applied.");
+            } else {
+                ui::PushToast(ui::ToastTone::Success, "Custom font", "Default Inter font restored.");
+            }
+            SavePreferences(state_.preferences);
+            savedCustomFont = state_.preferences.customFontPath;
+        }
         if(savedPresencePreference!=state_.preferences.discordRichPresence
             || savedCertificatePreference!=state_.preferences.automaticCertificateRemoval
             || savedAccent != state_.preferences.accentId
@@ -847,6 +884,35 @@ int Application::Run() {
             }
         }
         WorkshopOverlay::Instance().Tick(workshopCookedDir, workshopGameRunning);
+        if (app::ConsumeWindowAttention()) {
+            state_.Navigate(app::PageId::Launch);
+            const HWND hwnd = window_.handle();
+            if (hwnd != nullptr) {
+                if (IsIconic(hwnd)) {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
+                BringWindowToTop(hwnd);
+                if (!SetForegroundWindow(hwnd)) {
+                    const HWND fg = GetForegroundWindow();
+                    const DWORD fgThread = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+                    const DWORD curThread = GetCurrentThreadId();
+                    if (fgThread != 0 && fgThread != curThread &&
+                        AttachThreadInput(curThread, fgThread, TRUE)) {
+                        BringWindowToTop(hwnd);
+                        SetForegroundWindow(hwnd);
+                        AttachThreadInput(curThread, fgThread, FALSE);
+                    }
+                    if (GetForegroundWindow() != hwnd) {
+                        FLASHWINFO fi{};
+                        fi.cbSize = sizeof(fi);
+                        fi.hwnd = hwnd;
+                        fi.dwFlags = FLASHW_ALL | FLASHW_TIMERNOFG;
+                        fi.uCount = 5;
+                        FlashWindowEx(&fi);
+                    }
+                }
+            }
+        }
         if (window_.minimized()) {
             // Keep the game-only overlays alive while RocketSwap is minimized.
             const DWORD idleWait =

@@ -1326,6 +1326,7 @@ void EquipItemsPage::Draw(const ImRect& content, PageContext& context) {
 
     // Local inventory spawns and prepared title swaps are separate actions.
     static int equippedCategory = 0;
+    if (context.requestedSection >= 0) equippedCategory = context.requestedSection;
     ImRect categoryArea = PageContentRect(content, theme::M().pageMaxWidth);
     const auto& spawned = context.services.loadouts->SpawnedItems();
     const int spawnedTitleCount = static_cast<int>(std::count_if(spawned.begin(), spawned.end(),

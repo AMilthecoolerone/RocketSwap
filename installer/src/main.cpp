@@ -1,6 +1,7 @@
 #include "Installer.h"
 #include <objbase.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <dwmapi.h>
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -69,12 +70,34 @@ void artwork(ID3D11Device* device){
 }
 std::string utf8(const std::wstring& w){if(w.empty())return {};int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string s(n,0);WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),s.data(),n,nullptr,nullptr);return s;}
 void quit(){if(busy)cancel=true;else exitRequested=true;}
+HRESULT browse(){
+ ComPtr<IFileOpenDialog> dialog;
+ HRESULT hr=CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog));
+ if(FAILED(hr))return hr;
+ DWORD flags{};
+ if(FAILED(hr=dialog->GetOptions(&flags)))return hr;
+ if(FAILED(hr=dialog->SetOptions(flags|FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST)))return hr;
+ dialog->SetTitle(L"Choose a folder for RocketSwapApp");
+ ComPtr<IShellItem> folder;
+ if(SUCCEEDED(SHCreateItemFromParsingName(destination.parent_path().c_str(),nullptr,IID_PPV_ARGS(&folder))))
+     dialog->SetFolder(folder.Get());
+ if(FAILED(hr=dialog->Show(window)))return hr;
+ ComPtr<IShellItem> selected;
+ if(FAILED(hr=dialog->GetResult(&selected)))return hr;
+ PWSTR path=nullptr;
+ if(FAILED(hr=selected->GetDisplayName(SIGDN_FILESYSPATH,&path)))return hr;
+ destination=rs::DestinationForFolder(path);
+ CoTaskMemFree(path);
+ failed=false;progress={};
+ return S_OK;
+}
 void start(){
  if(busy)return;
  if(completed){if(INT_PTR(ShellExecuteW(window,L"open",result.executable.c_str(),nullptr,result.executable.parent_path().c_str(),SW_SHOWNORMAL))<=32){std::lock_guard lock(mutex);progress.detail=L"Could not launch RocketSwap. Open it from the install folder.";}return;}
  if(worker.joinable())worker.join();cancel=false;busy=true;completed=false;failed=false;progress={0,L"Connecting",L"Checking the latest RocketSwap release.",L""};const bool desktop=shortcut;
  worker=std::thread([desktop]{CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);try{
   auto installed=rs::Install(destination,desktop,cancel,[](rs::Progress p){std::lock_guard lock(mutex);progress=std::move(p);});
+  if(!rs::RememberDestination(destination))installed.warning+=L" Setup could not save the install location.";
   std::lock_guard lock(mutex);result=std::move(installed);completed=true;progress={100,L"Installation complete",result.warning.empty()?L"RocketSwap is ready to launch.":result.warning,L""};
  }catch(const std::exception& e){std::lock_guard lock(mutex);failed=!cancel;progress={0,cancel?L"Installation canceled":L"Installation failed",rs::ErrorText(e),L""};}busy=false;CoUninitialize();});
 }
@@ -105,7 +128,26 @@ void render(){
  text(type::Role::Body,box(416,124,448,26),c.textSecondary,done?"Everything is ready. Launch RocketSwap to get started.":"Get the latest version and make it yours.");
  draw::Panel(dl,box(416,184,448,142),c.surface,c.borderSubtle,theme::M().radiusLg);
  text(type::Role::Label,box(436,197,408,24),c.textSecondary,"Install location");
- text(type::Role::BodyStrong,box(436,230,408,24),c.textPrimary,"%APPDATA%\\RocketSwapApp");
+ if(!done&&!running){
+  ButtonOptions folderButton;folderButton.size=ButtonSize::Small;
+  static const auto defaultPath=DefaultDestination();
+  if(destination!=defaultPath){
+   folderButton.variant=ButtonVariant::Ghost;
+   if(Button("default",box(670,194,78,30),"Reset",folderButton)){destination=defaultPath;failed=false;progress={};}
+  }
+  folderButton.variant=ButtonVariant::Secondary;
+  if(Button("browse",box(754,194,90,30),"Browse",folderButton)){
+   const HRESULT hr=browse();
+   if(FAILED(hr)&&hr!=HRESULT_FROM_WIN32(ERROR_CANCELLED))
+    MessageBoxW(window,L"Could not select a folder. Please try again.",L"RocketSwap Setup",MB_OK|MB_ICONERROR);
+  }
+ }
+ const auto pathBox=box(436,230,408,24);
+ const auto pathText=utf8(destination.wstring());
+ text(type::Role::BodyStrong,pathBox,c.textPrimary,pathText.c_str());
+ if(ImGui::IsMouseHoveringRect(pathBox.Min,pathBox.Max)){
+  ImGui::BeginTooltip();ImGui::PushTextWrapPos(440*scale);ImGui::TextUnformatted(pathText.c_str());ImGui::PopTextWrapPos();ImGui::EndTooltip();
+ }
  draw::HDivider(dl,436*scale,844*scale,271*scale,c.borderSubtle);
  text(type::Role::Body,box(436,285,294,26),c.textPrimary,"Desktop shortcut");
  if(done)text(type::Role::Secondary,box(744,285,100,26),c.textSecondary,shortcut?"Requested":"Not added",draw::Align::Right);
@@ -144,7 +186,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
  if(argc==3&&(wcscmp(argv[1],L"--preview")==0||wcscmp(argv[1],L"--preview-complete")==0)){
  previewOutput=argv[2];if(wcscmp(argv[1],L"--preview-complete")==0){completed=true;progress={100,L"Installation complete",L"RocketSwap is ready to launch.",L""};}}LocalFree(argv);
  int code=0;try{
- destination=rs::DefaultDestination();WNDCLASSEXW wc{sizeof(wc)};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=L"RocketSwapThemeSetup";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=wc.hIconSm=LoadIconW(instance,MAKEINTRESOURCEW(1));RegisterClassExW(&wc);
+ // Keep personal folder names out of exported previews.
+ destination=previewOutput.empty()?rs::InitialDestination():rs::fs::path(L"D:\\Games\\RocketSwapApp");
+ WNDCLASSEXW wc{sizeof(wc)};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=L"RocketSwapThemeSetup";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=wc.hIconSm=LoadIconW(instance,MAKEINTRESOURCEW(1));RegisterClassExW(&wc);
  UINT dpi=GetDpiForSystem();DWORD style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;RECT r{0,0,MulDiv(900,dpi,96),MulDiv(560,dpi,96)};AdjustWindowRectExForDpi(&r,style,FALSE,0,dpi);
  window=CreateWindowExW(WS_EX_APPWINDOW,wc.lpszClassName,L"RocketSwap Setup",style,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);if(!window)throw std::runtime_error("Could not create setup window.");BOOL dark=TRUE;DwmSetWindowAttribute(window,20,&dark,sizeof(dark));
  DXGI_SWAP_CHAIN_DESC desc{};desc.BufferCount=2;desc.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;desc.OutputWindow=window;desc.SampleDesc.Count=1;desc.Windowed=TRUE;desc.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;

@@ -26,6 +26,8 @@ struct PageContext {
     platform::TextureStore* textures = nullptr;
     platform::D3D11Renderer* renderer = nullptr;
     std::string assetsDir;
+    // One-frame destination within the page, supplied by global search.
+    int requestedSection = -1;
 
     // Resolves a path relative to the assets root, e.g. "images/logo.png".
     platform::Texture Image(const std::string& relativePath) const;

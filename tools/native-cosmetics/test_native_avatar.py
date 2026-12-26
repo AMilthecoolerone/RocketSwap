@@ -42,6 +42,20 @@ class PixelTests(unittest.TestCase):
             self.assertNotIn(name,info['strings'])
 
 
+class GameStateGuardTests(unittest.TestCase):
+    @patch.object(avatar, 'running', return_value=True)
+    def test_match_map_restore_reports_shared_game_file_guard(self, _):
+        import match_map
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder)
+            journal=state/'session.json'
+            journal.write_text(json.dumps({'files':{},'created':{}}),encoding='utf-8')
+            with self.assertRaisesRegex(
+                    ValueError, 'Close Rocket League before changing or restoring game files\\.'):
+                match_map.restore(state)
+            self.assertTrue(journal.exists())
+
+
 class TextureTests(unittest.TestCase):
     def test_private_texture_preserves_all_existing_objects(self):
         import struct

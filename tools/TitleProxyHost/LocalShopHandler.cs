@@ -486,6 +486,24 @@ internal sealed partial class ProductDeliveryRelay
         return indexed;
     }
 
+    private static JArray NormalizeAttributesForStorage(JArray? source)
+    {
+        var attrs = new JArray();
+        if (source == null) return attrs;
+        foreach (JObject attr in source.OfType<JObject>())
+        {
+            var copy = (JObject)attr.DeepClone();
+            if (string.Equals(copy.Value<string>("Key"), "Painted", StringComparison.OrdinalIgnoreCase))
+            {
+                var val = copy["Value"];
+                if (val != null && val.Type != JTokenType.Integer && int.TryParse(val.ToString(), out int paintId))
+                    copy["Value"] = paintId;
+            }
+            attrs.Add(copy);
+        }
+        return attrs;
+    }
+
     private static List<JObject> ExtractDeliverables(JObject item)
     {
         var list = new List<JObject>();
@@ -500,10 +518,7 @@ internal sealed partial class ProductDeliveryRelay
                 int pid = obj.Value<int?>("ProductID") ?? obj.Value<int?>("ProductId") ?? 0;
                 if (pid > 0)
                 {
-                    var attrs = new JArray();
-                    if (obj["Attributes"] is JArray a)
-                        foreach (JObject attr in a.OfType<JObject>())
-                            attrs.Add(attr.DeepClone());
+                    var attrs = NormalizeAttributesForStorage(obj["Attributes"] as JArray);
                     var entry = new JObject
                     {
                         ["ProductID"] = pid,
@@ -753,7 +768,7 @@ internal sealed partial class ProductDeliveryRelay
                 {
                     int pid = item.Value<int?>("ProductID") ?? 0;
                     if (pid <= 0) continue;
-                    var attrs = item["Attributes"] is JArray a ? (JArray)a.DeepClone() : new JArray();
+                    var attrs = NormalizeAttributesForStorage(item["Attributes"] as JArray);
                     int seriesId = item.Value<int?>("SeriesID") ?? 1;
                     result.Add(new JObject
                     {
@@ -781,7 +796,7 @@ internal sealed partial class ProductDeliveryRelay
             var chosen = pool[RandomNumberGenerator.GetInt32(pool.Count)];
             int pid = chosen.Value<int?>("ProductID") ?? 0;
             if (pid <= 0) continue;
-            var attrs = chosen["Attributes"] is JArray a ? (JArray)a.DeepClone() : new JArray();
+            var attrs = NormalizeAttributesForStorage(chosen["Attributes"] as JArray);
             if (attrs.Count == 0 && RandomNumberGenerator.GetInt32(4) == 0)
                 attrs.Add(new JObject { ["Key"] = "Painted", ["Value"] = RandomNumberGenerator.GetInt32(1, 14) });
             result.Add(new JObject

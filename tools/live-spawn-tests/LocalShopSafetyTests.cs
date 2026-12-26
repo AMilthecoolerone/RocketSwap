@@ -318,7 +318,79 @@ internal static class LocalShopSafetyTests
                 Check(!relayOff.ShouldBlockClientWebSocketPurchase(wsPurchase), "New game process did not pick up disabled fake credits setting.");
             }
 
-            Console.WriteLine("PASS: LocalShopSafetyTests (fail-closed token gate, disclaimer gate, unknown item cancel, hidden when off, refill revision, latched session, separate balance file).");
+            // 7. Buying a painted item whose shop catalogue has text paint ("12") and an extra Quality attribute:
+            //    - LocalShopHandler stores Painted as integer 12
+            //    - Save cleanup (matching) recognizes the item and removes it
+            //    - Relaunching with fake credits OFF hides the bought item from GetPlayerProducts
+            string paintedRegPath = Path.Combine(root, "painted-products.json");
+            string paintedBalPath = Path.Combine(root, "painted-balance.json");
+            File.WriteAllText(settingsPath, "{\"creditsEnabled\":true,\"creditsAmount\":2000,\"tournamentCreditsEnabled\":false,\"tournamentCreditsAmount\":0,\"fakeCreditsDisclaimerAccepted\":true,\"fakeWalletRevision\":7}");
+            using (var relayPainted = new ProductDeliveryRelay(pendingPath, paintedRegPath, (_, _) => { }))
+            {
+                relayPainted.InventoryCapability = () => token;
+                relayPainted.AppearanceSettingsPath = settingsPath;
+                relayPainted.LocalWalletBalancePath = paintedBalPath;
+                var paintedCatalogue = new JObject
+                {
+                    ["Result"] = new JObject
+                    {
+                        ["Catalogues"] = new JArray(new JObject
+                        {
+                            ["ShopID"] = 55,
+                            ["ShopItems"] = new JArray(new JObject
+                            {
+                                ["Costs"] = new JArray(new JObject
+                                {
+                                    ["ID"] = 77,
+                                    ["Price"] = new JArray(new JObject { ["Id"] = 13, ["Amount"] = 700 })
+                                }),
+                                ["DeliverableProducts"] = new JArray(new JObject
+                                {
+                                    ["ProductID"] = 23,
+                                    ["Attributes"] = new JArray(
+                                        new JObject { ["Key"] = "Painted", ["Value"] = "12" },
+                                        new JObject { ["Key"] = "Quality", ["Value"] = "4" })
+                                })
+                            })
+                        })
+                    }
+                };
+                cacheCatalogueMethod.Invoke(relayPainted, new object[] { Encoding.UTF8.GetBytes(paintedCatalogue.ToString()) });
+                bool ok = relayPainted.TryHandleLocalShopPurchase(
+                    "Shops/PurchaseItemFromShop 2", ValidHeaders(), MakePurchaseBody(13, 700, 55, 77),
+                    out int status, out _, out _, out byte[] resp);
+                Check(ok && status == 200 && JObject.Parse(Encoding.UTF8.GetString(resp))["Error"] == null,
+                    "Painted shop purchase with text paint + Quality failed.");
+
+                var stored = LocalProductRegistry.Read(paintedRegPath).OfType<JObject>()
+                    .FirstOrDefault(p => p.Value<bool?>("FakeShopPurchase") == true);
+                Check(stored != null, "Painted shop item was not saved to registry.");
+                var paintAttr = (stored!["Attributes"] as JArray)?.OfType<JObject>()
+                    .FirstOrDefault(a => string.Equals(a.Value<string>("Key"), "Painted", StringComparison.OrdinalIgnoreCase));
+                Check(paintAttr != null && paintAttr["Value"]!.Type == JTokenType.Integer && paintAttr.Value<int>("Value") == 12,
+                    "Painted attribute was not normalized to integer 12: " + stored);
+            }
+
+            // Launch again with fake credits OFF -> painted shop item must stay hidden from GetPlayerProducts.
+            File.WriteAllText(settingsPath, "{\"creditsEnabled\":false,\"creditsAmount\":0,\"tournamentCreditsEnabled\":false,\"tournamentCreditsAmount\":0,\"fakeCreditsDisclaimerAccepted\":true,\"fakeWalletRevision\":7}");
+            using (var relayAfterOff = new ProductDeliveryRelay(pendingPath, paintedRegPath, (_, _) => { }))
+            {
+                relayAfterOff.AppearanceSettingsPath = settingsPath;
+                relayAfterOff.LocalWalletBalancePath = paintedBalPath;
+                var injector = typeof(ProductDeliveryRelay).GetField("injector", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(relayAfterOff)!;
+                var tryMutate = injector.GetType().GetMethod("TryMutate", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                object[] invArgs = { "Products/GetPlayerProducts v2", "painted-off-check", "12345",
+                    Encoding.UTF8.GetBytes("{\"Result\":{\"ProductData\":[]}}"), null!, null! };
+                bool mutated = (bool)tryMutate.Invoke(injector, invArgs)!;
+                if (mutated)
+                {
+                    var visible = JObject.Parse(Encoding.UTF8.GetString((byte[])invArgs[4]))["Result"]!["ProductData"]!
+                        .OfType<JObject>().ToList();
+                    Check(visible.Count == 0, "Painted fake-shop item appeared in GetPlayerProducts when fake credits are OFF.");
+                }
+            }
+
+            Console.WriteLine("PASS: LocalShopSafetyTests (fail-closed token gate, disclaimer gate, unknown item cancel, hidden when off, refill revision, latched session, painted text+Quality cleanup, separate balance file).");
         }
         finally
         {
