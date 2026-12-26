@@ -62,6 +62,28 @@ def is_new_year_season(now):
     return (now.month == 12 and now.day >= 26) or (now.month == 1 and now.day <= 2)
 
 
+# The player's Forbidden Temple choice, in step with TempleLobby in HolidayEvent.h.
+TEMPLE_DAY, TEMPLE_NIGHT, TEMPLE_REAL_TIME = range(3)
+
+
+def new_year_day_lobby(root, now=None):
+    """True when this launch should load the daytime Forbidden Temple.
+
+    Both versions share one menu slot, so the choice is made while the menu is
+    prepared for launch. Real time means day from 7:00 to 16:59, night otherwise.
+    """
+    import json
+    from datetime import datetime
+    now = datetime.now() if now is None else now
+    if _seasonal_lobby(root, now)[0] != SEASONAL_NEW_YEAR_ARENA: return False
+    try:
+        choice = json.loads((root / 'christmas-branding.json').read_text('utf-8')).get('newYearLobby', TEMPLE_REAL_TIME)
+    except (OSError, ValueError):
+        return False
+    if choice == TEMPLE_REAL_TIME: return 7 <= now.hour < 17
+    return choice == TEMPLE_DAY
+
+
 def _seasonal_lobby(root, now=None):
     """Returns (arena or '', had_lobby) from christmas-branding.json."""
     import json

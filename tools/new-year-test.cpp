@@ -19,4 +19,9 @@ static_assert(HolidayEvent::IsChristmasDate(12, 1) && HolidayEvent::IsChristmasD
 static_assert(!HolidayEvent::IsChristmasDate(11, 30) && !HolidayEvent::IsChristmasDate(12, 26));
 static_assert(!HolidayEvent::IsChristmasDate(1, 1) && !HolidayEvent::IsChristmasDate(1, 5));
 
+// live_lobby.py reads these saved numbers, so they must never change.
+using rs::app::TempleLobby;
+static_assert(static_cast<int>(TempleLobby::Day) == 0 && static_cast<int>(TempleLobby::Night) == 1 &&
+              static_cast<int>(TempleLobby::RealTime) == 2);
+
 int main() {}

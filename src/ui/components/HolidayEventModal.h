@@ -3,6 +3,8 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <string>
+
 #include "app/HolidayEvent.h"
 #include "ui/pages/Page.h"
 
@@ -23,6 +25,14 @@ struct BrandingText {
     const char* picture;
 };
 const BrandingText& TextFor(app::BrandingSeason season);
+
+// The season's lobby name, with the chosen time of day for Forbidden Temple.
+std::string BrandingArena(app::BrandingSeason season);
+
+// Three pictures to choose the Day, Night or Real time Forbidden Temple. Saves the choice
+// and returns true when it changed.
+float TempleLobbyPickerHeight();
+bool DrawTempleLobbyPicker(const ImRect& bounds, PageContext& context);
 
 void ApplyBrandingChoice(app::BrandingSeason season, app::BrandingMode mode, PageContext& context,
                          bool markPromptSeen = false);

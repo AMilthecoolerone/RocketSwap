@@ -220,6 +220,8 @@ def prepare(args):
             isolated_aliases={}
             ephemeral_links=[]
             if live_lobby:
+                import live_lobby as lobby_config
+                day_temple = lobby_config.new_year_day_lobby(state.parent) and lobby_menu.day_temple_installed(cooked)
                 # Clean any leftover rs_lobby_*.upk hardlinks from an interrupted run.
                 for stale in cooked.glob('rs_lobby_*.upk'):
                     try: stale.unlink(missing_ok=True)
@@ -240,7 +242,7 @@ def prepare(args):
                     _prov = _editor.DecryptionProvider(str(args.keys))
                     _default_key = _editor.DEFAULT_KEY
                     _alias_cache = state / 'lobby-alias-cache'
-                    for lvl in lobby_menu.ISOLATED_LOBBY_MAPS:
+                    for lvl in lobby_menu.ISOLATED_LOBBY_MAPS + (lobby_menu.DAY_TEMPLE[:1] if day_temple else ()):
                         src_upk = cooked / (lvl + '.upk')
                         if not src_upk.is_file(): continue
                         alias_name = 'rs_lobby_' + lvl
@@ -272,12 +274,12 @@ def prepare(args):
                         ephemeral_links.append(dst_upk.name)
                 menu_cache = PreparedCache(state / 'lobby-menu-cache', dict(
                     source=menu_revision, keys=keys_hash,
-                    isolatedAliases=isolated_aliases, lobbyMenuRevision=2))
+                    isolatedAliases=isolated_aliases, dayTemple=day_temple, lobbyMenuRevision=3))
                 menu_hashes = menu_cache.load_hashes(work, ['MENU_Main_p.upk'])
                 if menu_hashes:
                     report['files']['MENU_Main_p.upk'] = {'applied': menu_hashes['MENU_Main_p.upk']}
                 else:
-                    menu_record=lobby_menu.build(cooked/'MENU_Main_p.upk',work/'MENU_Main_p.upk',args.keys,work,isolated_aliases=isolated_aliases or None)
+                    menu_record=lobby_menu.build(cooked/'MENU_Main_p.upk',work/'MENU_Main_p.upk',args.keys,work,isolated_aliases=isolated_aliases or None,day_temple=day_temple)
                     report['files']['MENU_Main_p.upk']=menu_record
                     menu_cache.save(work, ['MENU_Main_p.upk'])
             if ephemeral_links:

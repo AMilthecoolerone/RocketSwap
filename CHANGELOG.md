@@ -1,7 +1,7 @@
 # Unreleased
 
 - From December 26 to January 2, RocketSwap shows a Forbidden Temple New Year banner with lanterns, fireworks and a countdown to your local midnight, and the Holiday '26 event stays one click away.
-- Added opt-in **New Year Branding** (Dec 26 - Jan 2, auto-reverts Jan 3): choose the New Year app logo, icon and Rocket League start screen, with or without the Forbidden Temple lobby, from the one-time popup, the top banner or Settings -> Appearance.
+- Added opt-in **New Year Branding** (Dec 26 - Jan 2, auto-reverts Jan 3): choose the New Year app logo, icon and Rocket League start screen, with or without the Forbidden Temple lobby (Day, Night, or Real time, which picks day or night from your clock when you start Rocket League), from the one-time popup, the top banner or Settings -> Appearance.
 - Christmas Branding now runs from December 1 to December 25 and hands over to New Year Branding on December 26. The Holiday '26 event banner still stays until January 5.
 - Added graphics presets, individual controls, backup and restore, and a timed FPS comparison under Settings → Performance.
 - RocketSwap Setup now lets you choose an install folder and remembers it for future installations.

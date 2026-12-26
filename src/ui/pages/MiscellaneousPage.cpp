@@ -1133,7 +1133,7 @@ void MiscellaneousPage::DrawLobby(const ImRect& content, PageContext& context) {
                       std::string(branding->name) + " stays on; you can now choose any lobby arena below.");
         }
         topRow.Max.x = action.Min.x - m.lg;
-        const std::string selected = std::string("Selected arena: ") + branding->arena + " (" + branding->name + ")";
+        const std::string selected = std::string("Selected arena: ") + BrandingArena(*lobbySeason) + " (" + branding->name + ")";
         draw::TextIn(dl, type::Role::BodyStrong, topRow, c.textPrimary, selected.c_str());
         SkipTop(sBody, m.sm);
         draw::TextWrapped(dl, type::Role::Caption, sBody.Min, sBody.GetWidth(),

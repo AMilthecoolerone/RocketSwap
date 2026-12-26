@@ -15,6 +15,10 @@ enum class BrandingMode : int {
 
 enum class BrandingSeason : int { Christmas, NewYear };
 
+// Which Forbidden Temple the New Year lobby uses. live_lobby.py reads the saved value when
+// Rocket League starts; RealTime means day from 7 AM to 5 PM and night otherwise.
+enum class TempleLobby : int { Day, Night, RealTime };
+
 // Limited-time Holiday '26 Roles & Reindeer Wheel event (Dec 18, 2026 - Jan 5, 2027),
 // plus annual opt-in branding: Christmas (Dec 1 - Dec 25, or off-season when chosen in
 // Settings -> Appearance), then New Year (Dec 26 - Jan 2).
@@ -46,6 +50,8 @@ public:
     static bool HasSeenBrandingPrompt(BrandingSeason season);
     static bool SaveBranding(BrandingSeason season, BrandingMode mode, bool markPromptSeen = false);
     static const char* BrandingShortLabel(BrandingMode mode);
+    static TempleLobby NewYearLobby();
+    static bool SaveNewYearLobby(TempleLobby lobby);
 
     // The season whose lobby currently replaces the player's saved lobby, if any.
     static std::optional<BrandingSeason> LobbySeason();

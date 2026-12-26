@@ -1105,9 +1105,14 @@ void DrawBrandingTiles(ImRect& area, float width, float innerW, app::BrandingSea
     const float tileH = std::round(64.0f * scale);
     const int rows = (3 + grid.columns - 1) / grid.columns;
     const float gridH = rows * tileH + std::max(0, rows - 1) * grid.gap;
-    const ImRect panel = TakeTop(area, gridH + m.xl * 2.0f);
+    const bool pickTemple = season == app::BrandingSeason::NewYear && active == app::BrandingMode::IntroAndLobby;
+    const float pickerH = pickTemple ? m.md + TempleLobbyPickerHeight() : 0.0f;
+    const ImRect panel = TakeTop(area, gridH + pickerH + m.xl * 2.0f);
     Surface(panel);
     const ImRect tiles = Inset(panel, m.xl, m.xl);
+    if (pickTemple && DrawTempleLobbyPicker(ImRect(tiles.Min.x, tiles.Min.y + gridH + m.md, tiles.Max.x, tiles.Max.y), context)) {
+        PushToast(ToastTone::Success, BrandingArena(season), "Shows the next time you start Rocket League.");
+    }
 
     for (int i = 0; i < 3; ++i) {
         const auto& opt = options[i];
@@ -1123,7 +1128,7 @@ void DrawBrandingTiles(ImRect& area, float width, float innerW, app::BrandingSea
                       opt.mode == app::BrandingMode::Off ? std::string("Standard RocketSwap branding restored.")
                       : opt.mode == app::BrandingMode::IntroOnly
                           ? std::string(text.introTile) + " enabled."
-                          : std::string("Festive logos, start screen & ") + text.arena + " lobby enabled.");
+                          : "Festive logos, start screen & " + BrandingArena(season) + " lobby enabled.");
         }
         const ImU32 swatch = theme::Hex(opt.rgb);
         const ImU32 fill = selected

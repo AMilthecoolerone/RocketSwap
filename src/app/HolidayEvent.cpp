@@ -35,6 +35,7 @@ struct BrandingStore {
     int promptSeenSeason = 0;
     BrandingMode newYearMode = BrandingMode::Off;
     int newYearPromptSeenSeason = 0;
+    TempleLobby newYearLobby = TempleLobby::RealTime;
     bool enabledOffSeason = false;  // Christmas only.
     bool hadLobby = false;
 };
@@ -60,6 +61,7 @@ void EnsureBrandingLoadedLocked() {
         gBranding.promptSeenSeason = j.value("promptSeenSeason", 0);
         gBranding.newYearMode = mode("newYearMode");
         gBranding.newYearPromptSeenSeason = j.value("newYearPromptSeenSeason", 0);
+        gBranding.newYearLobby = static_cast<TempleLobby>(std::clamp(j.value("newYearLobby", 2), 0, 2));
         gBranding.enabledOffSeason = j.value("enabledOffSeason", false);
         gBranding.hadLobby = j.value("hadLobby", false);
     } catch (...) {}
@@ -77,6 +79,7 @@ bool WriteBrandingLocked() {
             {"promptSeenSeason", gBranding.promptSeenSeason},
             {"newYearMode", static_cast<int>(gBranding.newYearMode)},
             {"newYearPromptSeenSeason", gBranding.newYearPromptSeenSeason},
+            {"newYearLobby", static_cast<int>(gBranding.newYearLobby)},
             {"enabledOffSeason", gBranding.enabledOffSeason},
             {"hadLobby", gBranding.hadLobby}
         };
@@ -189,6 +192,19 @@ const char* HolidayEvent::BrandingShortLabel(BrandingMode mode) {
         case BrandingMode::Off:
         default: return "Off";
     }
+}
+
+TempleLobby HolidayEvent::NewYearLobby() {
+    std::lock_guard lock(gBrandingMutex);
+    EnsureBrandingLoadedLocked();
+    return gBranding.newYearLobby;
+}
+
+bool HolidayEvent::SaveNewYearLobby(TempleLobby lobby) {
+    std::lock_guard lock(gBrandingMutex);
+    EnsureBrandingLoadedLocked();
+    gBranding.newYearLobby = lobby;
+    return WriteBrandingLocked();
 }
 
 std::optional<BrandingSeason> HolidayEvent::LobbySeason() {

@@ -206,5 +206,33 @@ class LobbyTests(unittest.TestCase):
             self.assertEqual(arena(2026,12,28,newYearMode=2),'MMBG_China')
             self.assertEqual(arena(2027,1,3,newYearMode=2),'MMBG_Beach')
 
+    def test_new_year_day_or_night(self):
+        from datetime import datetime
+        import lobby_menu
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder); branding=root/'christmas-branding.json'
+            def day(*when, **state):
+                branding.write_text(json.dumps({'newYearMode':2, **state}))
+                return lobby.new_year_day_lobby(root, now=datetime(*when))
+            noon=(2026,12,28,12); midnight=(2027,1,1,0)
+            self.assertTrue(day(*midnight,newYearLobby=lobby.TEMPLE_DAY))
+            self.assertFalse(day(*noon,newYearLobby=lobby.TEMPLE_NIGHT))
+            for state in ({}, {'newYearLobby':lobby.TEMPLE_REAL_TIME}):
+                self.assertEqual([h for h in range(24) if day(2026,12,28,h,59,59,**state)],list(range(7,17)))
+            # Any unknown value, Intro only, Off and dates outside the season keep the usual map.
+            for bad in ('day',None,9): self.assertFalse(day(*noon,newYearLobby=bad))
+            for state in ({'newYearMode':1},{'newYearMode':0}): self.assertFalse(day(*noon,newYearLobby=0,**state))
+            for when in ((2026,12,25,12),(2027,1,3,12)): self.assertFalse(day(*when,newYearLobby=0,mode=2))
+            branding.write_text('broken'); self.assertFalse(lobby.new_year_day_lobby(root, now=datetime(*noon)))
+            branding.unlink(); self.assertFalse(lobby.new_year_day_lobby(root, now=datetime(*noon)))
+            # Only the Forbidden Temple slot changes, and only for the daytime map.
+            self.assertIs(lobby_menu.lobby_maps(),lobby_menu.EXTRA)
+            changed=lobby_menu.lobby_maps(True)
+            self.assertEqual({k for k in changed if changed[k]!=lobby_menu.EXTRA[k]},{'MMBG_China'})
+            self.assertEqual(changed['MMBG_China'],(6,lobby_menu.DAY_TEMPLE))
+            self.assertFalse(lobby_menu.day_temple_installed(root))
+            for name in lobby_menu.DAY_TEMPLE: (root/(name+'.upk')).touch()
+            self.assertTrue(lobby_menu.day_temple_installed(root))
+
 
 if __name__ == '__main__': unittest.main()

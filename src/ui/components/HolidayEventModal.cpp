@@ -16,6 +16,7 @@
 #include "ui/core/AnimatedBackground.h"
 #include "ui/core/Draw.h"
 #include "ui/core/Layout.h"
+#include "ui/core/Widget.h"
 #include "ui/theme/Theme.h"
 #include "ui/theme/Typography.h"
 
@@ -100,14 +101,10 @@ const BrandingText& TextFor(app::BrandingSeason season) {
     static constexpr BrandingText newYear{
         "New Year Branding",
         "SEASONAL THEME  ·  DEC 26 - JAN 2  ·  REVERTS AUTOMATICALLY ON JAN 3",
-        "Ring in the New Year with festive RocketSwap & Rocket League visuals! Pick your preferred "
-        "option below. You can toggle or change this anytime from the top banner or Settings -> Appearance "
-        "(and it automatically reverts to standard branding on January 3).",
-        "Switches the RocketSwap logo, taskbar/tray icon, and the Rocket League start screen to the "
-        "New Year versions. Your in-game lobby stays untouched.",
-        "Includes everything in Intro branding only, plus sets your Rocket League main menu lobby to "
-        "Forbidden Temple with zero extra launch time (switch to Intro only or Off anytime to pick "
-        "another lobby).",
+        "Ring in the New Year with festive RocketSwap & Rocket League visuals! You can change this "
+        "anytime from the top banner or Settings -> Appearance.",
+        "New Year RocketSwap logo, icon and Rocket League start screen. Your lobby stays untouched.",
+        "Everything in Intro branding only, plus the Forbidden Temple main menu lobby. Pick your version:",
         "Toggle the New Year logos, taskbar icon, Rocket League start-screen branding, and the "
         "Forbidden Temple lobby. Auto-reverts on Jan 3.",
         "New Year logos & start screen",
@@ -117,6 +114,80 @@ const BrandingText& TextFor(app::BrandingSeason season) {
         "images/new-year/branding.jpg",
     };
     return season == app::BrandingSeason::NewYear ? newYear : christmas;
+}
+
+namespace {
+constexpr const char* kTempleLobbyNames[] = {"Day", "Night", "Real time"};
+constexpr char kTempleLobbyNote[] =
+    "Real time shows Day from 7 AM to 5 PM, then Night. Applied when you start Rocket League.";
+}  // namespace
+
+std::string BrandingArena(app::BrandingSeason season) {
+    const std::string arena = TextFor(season).arena;
+    if (season != app::BrandingSeason::NewYear) return arena;
+    return arena + " (" + kTempleLobbyNames[static_cast<int>(app::HolidayEvent::NewYearLobby())] + ")";
+}
+
+float TempleLobbyPickerHeight() {
+    return std::round(64.0f * theme::Active().scale()) + theme::M().xs + type::LineHeight(type::Role::Caption);
+}
+
+bool DrawTempleLobbyPicker(const ImRect& bounds, PageContext& context) {
+    const auto& c = theme::C();
+    const auto& m = theme::M();
+    const float scale = theme::Active().scale();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const platform::Texture day = context.Image("map-previews/chn_stadium_day_p.jpg");
+    const platform::Texture night = context.Image("map-previews/chn_stadium_p.jpg");
+    const auto current = app::HolidayEvent::NewYearLobby();
+    const float tileW = (bounds.GetWidth() - m.sm * 2.0f) / 3.0f;
+    const float tileH = std::round(64.0f * scale);
+    const float bandH = std::round(24.0f * scale);
+    bool changed = false;
+
+    for (int i = 0; i < 3; ++i) {
+        const auto lobby = static_cast<app::TempleLobby>(i);
+        const float x = bounds.Min.x + static_cast<float>(i) * (tileW + m.sm);
+        const ImRect tile = Snap(ImRect(x, bounds.Min.y, x + tileW, bounds.Min.y + tileH));
+        const std::string id = std::string("##templeLobby") + std::to_string(i);
+        const Interaction hit = Interactive(id.c_str(), tile);
+        if (hit.hovered) SetCursor(Cursor::Hand);
+        if (hit.pressed && current != lobby) changed = app::HolidayEvent::SaveNewYearLobby(lobby) || changed;
+        if (!hit.visible) continue;
+
+        const bool selected = current == lobby;
+        const int lum = static_cast<int>(170.0f + 85.0f * std::max(hit.hover, selected ? 1.0f : 0.0f));
+        const ImU32 tint = IM_COL32(lum, lum, lum, 255);
+        draw::Rect(dl, tile, c.surfaceInset, m.radiusMd);
+        const auto picture = [&](const platform::Texture& tex) {
+            if (tex.valid()) draw::ImageCover(dl, tex.id, tex.size, tile, m.radiusMd, tint);
+        };
+        picture(lobby == app::TempleLobby::Night ? night : day);
+        if (lobby == app::TempleLobby::RealTime) {
+            // Half day, half night.
+            const float mid = std::round(tile.GetCenter().x);
+            dl->PushClipRect(ImVec2(mid, tile.Min.y), tile.Max, true);
+            picture(night);
+            dl->PopClipRect();
+            dl->AddLine(ImVec2(mid, tile.Min.y), ImVec2(mid, tile.Max.y), IM_COL32(255, 255, 255, 150), 1.0f);
+        }
+
+        const ImRect band(tile.Min.x, tile.Max.y - bandH, tile.Max.x, tile.Max.y);
+        dl->AddRectFilled(band.Min, band.Max, IM_COL32(0, 0, 0, 175), m.radiusMd, ImDrawFlags_RoundCornersBottom);
+        ImRect label = Inset(band, m.md, 0.0f);
+        if (selected) {
+            const ImRect check = TakeRight(label, m.iconSm);
+            icons::DrawCentered(dl, icons::Icon::Check, check.GetCenter(), m.iconSm, HexCol(0x22C55Eu));
+        }
+        draw::TextIn(dl, type::Role::BodyStrong, label, IM_COL32(255, 255, 255, 240),
+                     kTempleLobbyNames[i], draw::Align::Left);
+        draw::RectOutline(dl, tile, selected ? HexCol(0x22C55Eu) : theme::Mix(c.border, c.borderStrong, hit.hover),
+                          m.radiusMd, selected ? 2.0f * scale : 1.0f);
+        draw::FocusRing(dl, tile, m.radiusMd, hit.focus);
+    }
+    draw::TextIn(dl, type::Role::Caption, ImRect(bounds.Min.x, bounds.Min.y + tileH + m.xs, bounds.Max.x, bounds.Max.y),
+                 c.textTertiary, kTempleLobbyNote, draw::Align::Left);
+    return changed;
 }
 
 void ApplyBrandingChoice(app::BrandingSeason season, app::BrandingMode mode, PageContext& context,
@@ -554,7 +625,6 @@ bool DrawBrandingModal(app::BrandingPrompt& prompt, PageContext& context, bool c
     };
 
     const platform::Texture bannerTex = context.Image(text.picture);
-    const float bannerH = bannerTex.valid() ? std::round(112.0f * scale) : (3.0f * scale);
     const float introH = draw::TextWrappedHeight(type::Role::Body, innerW, text.intro);
     const float titleLineH = type::LineHeight(type::Role::BodyStrong);
     const float cardPadX = m.lg;
@@ -564,6 +634,8 @@ bool DrawBrandingModal(app::BrandingPrompt& prompt, PageContext& context, bool c
     for (int i = 0; i < 3; ++i) {
         const float descH = draw::TextWrappedHeight(type::Role::Caption, innerW - cardPadX * 2.0f, kOptions[i].description);
         cardHeights[i] = cardPadY * 2.0f + titleLineH + m.xxs + descH;
+        if (season == app::BrandingSeason::NewYear && kOptions[i].mode == app::BrandingMode::IntroAndLobby)
+            cardHeights[i] += m.sm + TempleLobbyPickerHeight();
         cardsTotalH += cardHeights[i] + (i > 0 ? m.sm : 0.0f);
     }
 
@@ -572,7 +644,13 @@ bool DrawBrandingModal(app::BrandingPrompt& prompt, PageContext& context, bool c
     const float progressH = 6.0f * scale;
     const float countdownBlockH = locked ? (m.lg + countdownCaptionH + m.xs + progressH) : 0.0f;
 
-    const float bodyHeight = bannerH + m.md + introH + m.lg + cardsTotalH + countdownBlockH;
+    const float belowBannerH = m.md + introH + m.lg + cardsTotalH + countdownBlockH;
+    // A small window gets a shorter picture, so the buttons always stay on screen.
+    const float chromeH = 190.0f * scale;  // Title, buttons, spacing and a small margin.
+    const float bannerH = bannerTex.valid()
+        ? std::round(std::clamp(ImGui::GetMainViewport()->Size.y - chromeH - belowBannerH, 40.0f * scale, 112.0f * scale))
+        : (3.0f * scale);
+    const float bodyHeight = bannerH + belowBannerH;
 
     ModalOptions options;
     options.title = text.name;
@@ -637,6 +715,10 @@ bool DrawBrandingModal(app::BrandingPrompt& prompt, PageContext& context, bool c
         SkipTop(inner, m.xxs);
         draw::TextWrapped(dl, type::Role::Caption, inner.Min, inner.GetWidth(),
                           c.textSecondary, kOptions[i].description);
+        if (season == app::BrandingSeason::NewYear && kOptions[i].mode == app::BrandingMode::IntroAndLobby) {
+            const float pickerH = TempleLobbyPickerHeight();
+            DrawTempleLobbyPicker(ImRect(inner.Min.x, inner.Max.y - pickerH, inner.Max.x, inner.Max.y), context);
+        }
     }
 
     if (locked) {
@@ -712,7 +794,7 @@ bool DrawBrandingModal(app::BrandingPrompt& prompt, PageContext& context, bool c
     }
     if (Button("##brandingIntroAndLobby", bothRect, introAndLobbyLabel, introAndLobby) && unlocked) {
         choose(app::BrandingMode::IntroAndLobby, name + " + lobby enabled",
-               std::string("Festive logos, start screen & ") + text.arena + " lobby enabled.");
+               "Festive logos, start screen & " + BrandingArena(season) + " lobby enabled.");
     }
 
     EndModal(frame);
