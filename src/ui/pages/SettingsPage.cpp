@@ -1,4 +1,6 @@
 #include "ui/pages/SettingsPage.h"
+#include "backend/GraphicsSettings.h"
+#include "app/GameFpsOverlay.h"
 
 #include <algorithm>
 #include "backend/LaunchSupport.h"
@@ -11,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -47,7 +50,7 @@
 namespace rs::ui {
 namespace {
 
-constexpr std::array kSections{"General", "Language", "Feature checks", "Appearance"};
+constexpr std::array kSections{"General", "Language", "Feature checks", "Appearance", "Performance"};
 
 std::filesystem::path DataRoot() {
     wchar_t local[MAX_PATH]{};
@@ -74,6 +77,7 @@ void CheckRow(ImRect row, const Check& check) {
 
 std::wstring SaveZipDialog() { wchar_t file[32768]{};const unsigned int suffix=static_cast<unsigned int>((GetTickCount64()^(static_cast<ULONGLONG>(GetCurrentProcessId())<<11)^reinterpret_cast<ULONG_PTR>(file))%1000);swprintf_s(file,L"RocketSwap-%03u.zip",suffix);OPENFILENAMEW o{sizeof(o)};o.hwndOwner=GetActiveWindow();o.lpstrFile=file;o.nMaxFile=32768;o.lpstrFilter=L"RocketSwap preset (*.zip)\0*.zip\0\0";o.lpstrDefExt=L"zip";o.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;return GetSaveFileNameW(&o)?file:L""; }
 std::wstring OpenZipDialog() { wchar_t file[32768]{}; OPENFILENAMEW o{sizeof(o)};o.hwndOwner=GetActiveWindow();o.lpstrFile=file;o.nMaxFile=32768;o.lpstrFilter=L"RocketSwap preset (*.zip)\0*.zip\0\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;return GetOpenFileNameW(&o)?file:L""; }
+std::wstring OpenFontDialog() { wchar_t file[32768]{}; OPENFILENAMEW o{sizeof(o)};o.hwndOwner=GetActiveWindow();o.lpstrFile=file;o.nMaxFile=32768;o.lpstrFilter=L"Font files (*.ttf;*.otf)\0*.ttf;*.otf\0\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;return GetOpenFileNameW(&o)?file:L""; }
 bool ExportPreset(const std::filesystem::path& zipPath,PageContext& context,std::string& error){
     mz_zip_archive zip{};if(!mz_zip_writer_init_file(&zip,zipPath.string().c_str(),0)){error="Could not create the ZIP file.";return false;}
     nlohmann::json doc={{"format",2},{"app","RocketSwap"}};
@@ -105,6 +109,134 @@ ImRect BeginSettingsPanel(ImRect& area, float contentHeight) {
     return Inset(panel, 0.0f, m.md);
 }
 
+void DrawPerformance(ImRect& area, PageContext& context) {
+    static graphics::Config config;
+    static int preset = 0;
+    static bool attempted = false;
+    static bool hasBackup = false;
+    static std::string error;
+    const auto& m = theme::M();
+    const auto width = area.GetWidth();
+    const float control = (std::min)(210.f * theme::Active().scale(), width * .42f);
+    auto heading = [&](const char* title, const char* text) {
+        SectionHeading(TakeTop(area, SectionHeadingHeight(title, text, width) + m.md), title, text);
+    };
+    auto row = [&](ImRect& group, const char* label, float size, float h) {
+        auto bounds = TakeTop(group, m.rowHeight);
+        if (group.GetHeight() > m.rowHeight * .5f) RowDivider(ImRect(bounds.Min.x, bounds.Max.y, bounds.Max.x, bounds.Max.y + 1), m.xl);
+        return ListRow(bounds, label, nullptr, size, false, h);
+    };
+    auto button = [&](ImRect& group, const char* title, const char* label, bool disabled, bool primary = false) {
+        ButtonOptions options;
+        options.size = ButtonSize::Small;
+        options.disabled = disabled;
+        options.variant = primary ? ButtonVariant::Primary : ButtonVariant::Secondary;
+        return Button(title, row(group, title, ButtonWidth(label, options), ButtonHeight(options.size)), label, options);
+    };
+    auto reload = [&] {
+        attempted = true;
+        try {
+            PWSTR docs = nullptr;
+            if (FAILED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &docs)))
+                throw std::runtime_error("Windows could not locate Documents.");
+            std::filesystem::path path(docs);
+            CoTaskMemFree(docs);
+            config.Load(path / L"My Games/Rocket League/TAGame/Config/TASystemSettings.ini");
+            hasBackup = std::filesystem::is_regular_file(config.Backup());
+            preset = 0;
+            error.clear();
+        } catch (const std::exception& e) { error = e.what(); }
+    };
+    if (!attempted) reload();
+    auto& fps = app::GameFpsOverlay::Instance();
+    const auto sample = fps.Comparison();
+    char summary[256]{};
+    if (sample.slot)
+        std::snprintf(summary, sizeof(summary), "Return to Rocket League. %d seconds of gameplay remaining, including warm-up. If stuck, check the FPS overlay.", int(std::ceil((30000.0 - sample.elapsed) / 1000.0)));
+    else if (sample.after)
+        std::snprintf(summary, sizeof(summary), "Before %.1f FPS    /    After %.1f FPS    /    Change %+.1f%%", sample.before, sample.after, (sample.after / sample.before - 1) * 100);
+    else if (sample.before)
+        std::snprintf(summary, sizeof(summary), "Baseline %.1f FPS. Apply your changes with the game closed, then repeat the same scene.", sample.before);
+    else
+        std::snprintf(summary, sizeof(summary), "In Free Play, start a test and return to the game. Compare the same 30 seconds after a 5-second warm-up. Keep RocketSwap open.");
+    heading("Compare FPS", summary);
+    auto tests = BeginSettingsPanel(area, m.rowHeight * (sample.slot ? 2 : 3));
+    bool enabled = fps.enabled() || sample.slot != 0;
+    ToggleOptions toggle;
+    toggle.disabled = sample.slot != 0;
+    if (Toggle("##perfOverlay", row(tests, "FPS overlay", ToggleSize().x, ToggleSize().y), enabled, toggle))
+        fps.SetEnabled(enabled);
+    if (sample.slot) {
+        if (button(tests, "Recording with FPS overlay", "Cancel", false)) fps.Measure(0);
+    } else {
+        if (button(tests, "Before changes", sample.before ? "Retake baseline" : "Start baseline", false)) fps.Measure(1);
+        if (button(tests, "After changes", "Compare", !sample.before)) fps.Measure(2);
+    }
+    SkipTop(area, m.x3l);
+    if (!error.empty()) {
+        heading("Graphics unavailable", error.c_str());
+        auto retry = BeginSettingsPanel(area, m.rowHeight);
+        if (button(retry, "Read settings again", "Reload", false)) reload();
+        return;
+    }
+    context.services.game->Refresh();
+    const bool running = context.services.game->Status().running;
+    const bool blocked = running || sample.slot != 0;
+    heading("Rocket League graphics", running ? "Close Rocket League to apply or restore settings." :
+        "Try Competitive at 85% render scale. Lower scales soften the image. Dynamic lighting stays unchanged for underglow.");
+    static const std::vector<std::string> names{"Custom", "Potato", "Competitive", "Balanced", "Ultra"};
+    auto actions = BeginSettingsPanel(area, m.rowHeight * 4);
+    if (Dropdown("##graphicsPreset", row(actions, "Preset", control, DropdownHeight()), names, preset) && preset)
+        config.Select(graphics::Preset(preset));
+    auto save = [&](bool restore) {
+        try {
+            config.Save(restore, running);
+            hasBackup = true;
+            if (restore) preset = 0;
+            PushToast(ToastTone::Success, restore ? "Original graphics restored" : "Graphics applied", "Launch Rocket League to check the result.");
+        } catch (const std::exception& e) { PushToast(ToastTone::Error, "Could not apply graphics", e.what()); }
+    };
+    if (button(actions, "Back up and apply changes", "Apply", blocked || config.current == config.pending, true)) save(false);
+    if (button(actions, "Original graphics settings", "Restore", blocked || !hasBackup)) save(true);
+    if (button(actions, "Discard edits and read game settings", "Reload", false)) reload();
+    SkipTop(area, m.x3l);
+    heading("Fine tuning", "Adjust individual settings before applying. Reload if you changed options in the game.");
+    static constexpr std::array labels{"Dynamic shadows", "Motion blur", "Depth of field", "Ambient occlusion", "Bloom", "Light shafts", "Lens flares", "Distortion", "VSync"};
+    static const std::array<std::vector<std::string>, 4> choices{{
+        {"50%", "60%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"},
+        {"Low", "Medium", "High"}, {"High", "Low"}, {"1x", "2x", "4x", "8x", "16x"}
+    }};
+    static const std::array<std::vector<int>, 4> numbers{{
+        {50,60,70,75,80,85,90,95,100}, {0,1,2}, {0,1}, {1,2,4,8,16}
+    }};
+    static constexpr std::array titles{"Render scale", "Detail mode", "Particle detail", "Anisotropic filtering"};
+    const auto count = std::count_if(config.pending.begin(), config.pending.end(), [](const auto& v){ return !v.empty(); });
+    auto options = BeginSettingsPanel(area, m.rowHeight * static_cast<float>(count));
+    for (size_t i = 0; i < choices.size(); ++i) {
+        auto& value = config.pending[labels.size() + i];
+        if (value.empty()) continue;
+        const auto& list = numbers[i];
+        const auto it = std::find(list.begin(), list.end(), std::atoi(value.c_str()));
+        int selected = it == list.end() ? -1 : static_cast<int>(it - list.begin());
+        DropdownOptions opt;
+        opt.placeholder = value.c_str();
+        if (Dropdown(titles[i], row(options, titles[i], control, DropdownHeight()), choices[i], selected, opt)) {
+            value = std::to_string(list[selected]) + (i ? "" : ".000000");
+            preset = 0;
+        }
+    }
+    for (size_t i = 0; i < labels.size(); ++i) {
+        auto& value = config.pending[i];
+        if (value.empty()) continue;
+        bool on = _stricmp(value.c_str(), "True") == 0 || value == "1";
+        if (Toggle(graphics::keys[i], row(options, labels[i], ToggleSize().x, ToggleSize().y), on)) {
+            value = on ? "True" : "False";
+            preset = 0;
+        }
+    }
+    SkipTop(area, m.xl);
+}
+
 }  // namespace
 
 std::wstring ShowSavePresetDialog() { return SaveZipDialog(); }
@@ -113,6 +245,96 @@ bool ExportPresetArchive(const std::filesystem::path& path, PageContext& context
                          std::string& error) { return ExportPreset(path, context, error); }
 bool ImportPresetArchive(const std::filesystem::path& path, PageContext& context,
                          std::string& error) { return ImportPreset(path, context, error); }
+
+SettingsPage::~SettingsPage() {
+    if (guidedRepairTask_.valid()) guidedRepairTask_.wait();
+    if (repairTask_.valid()) repairTask_.wait();
+}
+
+void SettingsPage::StartGuidedRepair(PageContext& context) {
+    if (guidedRepairTask_.valid()) guidedRepairTask_.wait();
+    auto shared = std::make_shared<GuidedRepairShared>();
+    shared->steps = {
+        {"Install location", "Checking RocketSwap folder...", RepairStepStatus::Pending, false, 0.0f},
+        {"Helper files", "Verifying bundled helpers...", RepairStepStatus::Pending, false, 0.0f},
+        {"Game keys", "Checking encryption keys...", RepairStepStatus::Pending, false, 0.0f},
+        {"Rocket League folder", "Checking launcher install path...", RepairStepStatus::Pending, false, 0.0f},
+        {"Saved state files", "Checking local JSON and cache files...", RepairStepStatus::Pending, false, 0.0f},
+        {"Local ports", "Checking ports 443 and 8025...", RepairStepStatus::Pending, false, 0.0f},
+        {"Item & title connection", "Verifying local connection...", RepairStepStatus::Pending, false, 0.0f},
+    };
+    guidedRepair_ = shared;
+    repairAnims_.assign(shared->steps.size(), RepairStepAnim{});
+    repairDropdownOpen_ = true;
+    guidedRepairToastSent_ = false;
+    repairVisibleSteps_ = 1;
+    repairing_ = true;
+    fixingItems_ = false;
+
+    const std::filesystem::path assetsDir = std::filesystem::u8path(context.assetsDir);
+    auto* titles = context.services.titles;
+
+    guidedRepairTask_ = std::async(std::launch::async, [shared, assetsDir, titles]() {
+        auto runStep = [&](size_t idx, auto&& fn) {
+            {
+                std::scoped_lock lk(shared->mutex);
+                shared->steps[idx].status = RepairStepStatus::Running;
+                shared->steps[idx].progress = 0.05f;
+            }
+            backend::RepairCheckOutcome outcome;
+            try {
+                outcome = fn();
+            } catch (const std::exception& e) {
+                outcome = {false, false, std::string("Check failed: ") + e.what()};
+            } catch (...) {
+                outcome = {false, false, "Check failed unexpectedly."};
+            }
+            {
+                std::scoped_lock lk(shared->mutex);
+                auto& s = shared->steps[idx];
+                s.status = outcome.ok ? RepairStepStatus::Passed : RepairStepStatus::Failed;
+                s.fixed = outcome.fixed;
+                s.detail = outcome.detail;
+                s.progress = 1.0f;
+                if (!outcome.ok) shared->allOk = false;
+                if (outcome.fixed) shared->fixedCount++;
+            }
+        };
+
+        runStep(0, []() { return backend::RepairCheckInstallLocation(); });
+        runStep(1, [&]() {
+            return backend::RepairCheckHelperFiles([&](float p) {
+                std::scoped_lock lk(shared->mutex);
+                shared->steps[1].progress = std::clamp(p, 0.05f, 0.99f);
+            });
+        });
+        runStep(2, [&]() { return backend::RepairCheckGameKeys(assetsDir); });
+        runStep(3, []() { return backend::RepairCheckGameFolder(); });
+        runStep(4, []() { return backend::RepairCheckSavedState(); });
+        runStep(5, []() { return backend::RepairCheckLocalPorts(); });
+        runStep(6, [&]() -> backend::RepairCheckOutcome {
+            if (!titles) return {true, false, "Connection service idle."};
+            const auto res = titles->FixItemsAndTitles();
+            return {res.first, false, res.second};
+        });
+
+        std::scoped_lock lk(shared->mutex);
+        int failedCount = 0;
+        for (const auto& s : shared->steps) {
+            if (s.status == RepairStepStatus::Failed) ++failedCount;
+        }
+        if (failedCount > 0) {
+            shared->summary = std::to_string(failedCount) +
+                (failedCount == 1 ? " check needs attention. See details below." : " checks need attention. See details below.");
+        } else if (shared->fixedCount > 0) {
+            shared->summary = "Repair complete. Fixed " + std::to_string(shared->fixedCount) +
+                (shared->fixedCount == 1 ? " issue." : " issues.");
+        } else {
+            shared->summary = "All " + std::to_string(shared->steps.size()) + " checks passed. No issues found.";
+        }
+        shared->finished = true;
+    });
+}
 
 void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     if(repairing_ && repairTask_.valid() && repairTask_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
@@ -191,12 +413,197 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     const float repairWidth = ButtonWidth(repairLabel, action);
     const float fixWidth = ButtonWidth(fixLabel, action);
     const float fixHeight = height(fixHelp, fixWidth);
-    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight);
+
+    // Snapshot & animate guided repair dropdown before laying out Maintenance panel
+    std::vector<RepairStepData> repairStepsSnapshot;
+    bool repairBackendFinished = false;
+    bool repairAllOk = true;
+    std::string repairSummary;
+    if (guidedRepair_) {
+        std::scoped_lock lk(guidedRepair_->mutex);
+        repairStepsSnapshot = guidedRepair_->steps;
+        repairBackendFinished = guidedRepair_->finished;
+        repairAllOk = guidedRepair_->allOk;
+        repairSummary = guidedRepair_->summary;
+    }
+
+    const float scale = theme::Active().scale();
+    auto withAlpha = [](ImU32 col, float a) -> ImU32 {
+        const unsigned int baseA = (col >> IM_COL32_A_SHIFT) & 0xFFu;
+        const unsigned int nextA = static_cast<unsigned int>(std::clamp(a, 0.0f, 1.0f) * static_cast<float>(baseA));
+        return (col & ~(0xFFu << IM_COL32_A_SHIFT)) | (nextA << IM_COL32_A_SHIFT);
+    };
+    const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.001f, 0.05f);
+    const float stepRowH = std::round(44.0f * scale);
+    const float dropPadTop = std::round(8.0f * scale);
+    const float dropPadBottom = std::round(10.0f * scale);
+    float targetDropH = 0.0f;
+
+    if (repairDropdownOpen_ && !repairStepsSnapshot.empty()) {
+        if (repairAnims_.size() != repairStepsSnapshot.size()) {
+            repairAnims_.assign(repairStepsSnapshot.size(), RepairStepAnim{});
+        }
+        const int totalSteps = static_cast<int>(repairStepsSnapshot.size());
+        repairVisibleSteps_ = std::clamp(repairVisibleSteps_, 1, totalSteps);
+
+        // Animate each revealed check row sequentially so every step shows:
+        // empty circle -> filling progress ring -> green checkmark -> next row drops down.
+        for (int i = 0; i < repairVisibleSteps_; ++i) {
+            const auto& step = repairStepsSnapshot[static_cast<size_t>(i)];
+            auto& anim = repairAnims_[static_cast<size_t>(i)];
+            anim.reveal += (1.0f - anim.reveal) * (1.0f - std::exp(-14.0f * dt));
+            if (anim.reveal > 0.995f) anim.reveal = 1.0f;
+
+            const bool done = (step.status == RepairStepStatus::Passed || step.status == RepairStepStatus::Failed);
+            if (anim.reveal >= 0.40f) {
+                if (done) {
+                    anim.progress = std::min(1.0f, anim.progress + dt * 3.4f);
+                } else if (step.status == RepairStepStatus::Running) {
+                    const float targetP = std::max(step.progress, std::min(0.86f, anim.progress + dt * 1.15f));
+                    anim.progress += (targetP - anim.progress) * (1.0f - std::exp(-9.0f * dt));
+                } else {
+                    const float targetP = std::min(0.25f, anim.progress + dt * 0.7f);
+                    anim.progress = targetP;
+                }
+            }
+            if (done && anim.progress >= 0.985f) {
+                anim.progress = 1.0f;
+                anim.check = std::min(1.0f, anim.check + dt * 6.5f);
+            }
+        }
+
+        // Advance to reveal the next check row only once the current row's checkmark finishes
+        if (repairVisibleSteps_ < totalSteps) {
+            const auto& curAnim = repairAnims_[static_cast<size_t>(repairVisibleSteps_ - 1)];
+            if (curAnim.check >= 0.85f) {
+                ++repairVisibleSteps_;
+            }
+        } else if (repairBackendFinished && !guidedRepairToastSent_) {
+            const auto& lastAnim = repairAnims_.back();
+            if (lastAnim.check >= 0.95f) {
+                guidedRepairToastSent_ = true;
+                repairing_ = false;
+                repairStatus_ = repairSummary;
+                context.services.game->Refresh();
+                context.services.launch->Refresh();
+                PushToast(repairAllOk ? ToastTone::Success : ToastTone::Warning,
+                          repairAllOk ? "Repair complete" : "Repair needs attention",
+                          repairSummary.c_str());
+                if (repairAllOk) LogInfo("Repair", repairSummary);
+                else LogError("Repair", repairSummary);
+            }
+        }
+
+        float rowsHeight = 0.0f;
+        for (int i = 0; i < repairVisibleSteps_; ++i) {
+            rowsHeight += stepRowH * repairAnims_[static_cast<size_t>(i)].reveal;
+        }
+        targetDropH = dropPadTop + rowsHeight + dropPadBottom;
+    }
+
+    repairDropdownHeight_ += (targetDropH - repairDropdownHeight_) * (1.0f - std::exp(-12.0f * dt));
+    if (std::fabs(targetDropH - repairDropdownHeight_) < 0.5f) repairDropdownHeight_ = targetDropH;
+
+    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight + repairDropdownHeight_);
     action.disabled = game.running || repairing_;
     if (Button("##repairLaunch", row(repairRows, m.rowHeight, "Repair RocketSwap", nullptr,
                                     repairWidth, ButtonHeight(action.size), false), repairLabel, action)) {
-        repairing_ = true;
-        repairTask_ = std::async(std::launch::async, backend::RepairLaunchFiles);
+        StartGuidedRepair(context);
+    }
+
+    if (repairDropdownHeight_ > 1.0f && !repairStepsSnapshot.empty()) {
+        const ImRect dropArea = TakeTop(repairRows, repairDropdownHeight_);
+        dl->PushClipRect(dropArea.Min, dropArea.Max, true);
+        dl->AddRectFilled(
+            ImVec2(dropArea.Min.x + m.xl, dropArea.Min.y),
+            ImVec2(dropArea.Max.x - m.xl, dropArea.Max.y - std::round(4.0f * scale)),
+            withAlpha(c.surfaceRaised, 0.55f),
+            m.radiusMd);
+        dl->AddRect(
+            ImVec2(dropArea.Min.x + m.xl, dropArea.Min.y),
+            ImVec2(dropArea.Max.x - m.xl, dropArea.Max.y - std::round(4.0f * scale)),
+            withAlpha(c.borderSubtle, 0.7f),
+            m.radiusMd);
+
+        float cursorY = dropArea.Min.y + dropPadTop;
+        const float innerLeft = dropArea.Min.x + m.xl + m.lg;
+        const float innerRight = dropArea.Max.x - m.xl - m.lg;
+        const float radius = std::round(8.5f * scale);
+        const float strokeW = std::max(1.8f, 2.0f * scale);
+        constexpr float kPi = 3.14159265f;
+
+        for (int i = 0; i < repairVisibleSteps_ && i < static_cast<int>(repairStepsSnapshot.size()); ++i) {
+            const auto& step = repairStepsSnapshot[static_cast<size_t>(i)];
+            const auto& anim = repairAnims_[static_cast<size_t>(i)];
+            const float h = stepRowH * anim.reveal;
+            const float alpha = std::clamp(anim.reveal, 0.0f, 1.0f);
+            const ImVec2 center(innerLeft + radius + std::round(2.0f * scale), cursorY + h * 0.5f);
+
+            // Base empty circle outline
+            dl->AddCircle(center, radius, withAlpha(c.border, 0.85f * alpha), 28, strokeW);
+
+            const bool passed = step.status == RepairStepStatus::Passed;
+            const bool failed = step.status == RepairStepStatus::Failed;
+
+            // Progress arc filling around the circle
+            if (anim.progress > 0.005f && anim.check < 0.99f) {
+                const ImU32 arcCol = failed
+                    ? withAlpha(c.error, alpha)
+                    : (passed ? withAlpha(c.success, alpha) : withAlpha(c.accent, alpha));
+                const float startAng = -kPi * 0.5f;
+                const float sweep = 2.0f * kPi * std::clamp(anim.progress, 0.0f, 1.0f);
+                const int segs = std::max(4, static_cast<int>(std::ceil(32.0f * anim.progress)));
+                ImVec2 prev(center.x + std::cos(startAng) * radius, center.y + std::sin(startAng) * radius);
+                for (int s = 1; s <= segs; ++s) {
+                    const float a = startAng + sweep * (static_cast<float>(s) / static_cast<float>(segs));
+                    const ImVec2 next(center.x + std::cos(a) * radius, center.y + std::sin(a) * radius);
+                    dl->AddLine(prev, next, arcCol, strokeW);
+                    prev = next;
+                }
+            }
+
+            // Transition to filled green checkmark (or red X on failure)
+            if (anim.check > 0.01f) {
+                const float chk = std::clamp(anim.check, 0.0f, 1.0f);
+                const ImU32 fillCol = failed
+                    ? withAlpha(c.error, chk * alpha)
+                    : withAlpha(c.success, chk * alpha);
+                dl->AddCircleFilled(center, radius, fillCol, 28);
+
+                const ImU32 glyphCol = withAlpha(IM_COL32(255, 255, 255, 255), chk * alpha);
+                const float glyphW = std::max(1.8f, 2.0f * scale);
+                if (passed) {
+                    const ImVec2 p0(center.x - radius * 0.44f, center.y + radius * 0.02f);
+                    const ImVec2 p1(center.x - radius * 0.10f, center.y + radius * 0.36f);
+                    const ImVec2 p2(center.x + radius * 0.46f, center.y - radius * 0.32f);
+                    const float seg1 = std::clamp(chk * 2.0f, 0.0f, 1.0f);
+                    const float seg2 = std::clamp((chk - 0.45f) * 1.85f, 0.0f, 1.0f);
+                    if (seg1 > 0.0f) {
+                        dl->AddLine(p0, ImVec2(p0.x + (p1.x - p0.x) * seg1, p0.y + (p1.y - p0.y) * seg1), glyphCol, glyphW);
+                    }
+                    if (seg2 > 0.0f) {
+                        dl->AddLine(p1, ImVec2(p1.x + (p2.x - p1.x) * seg2, p1.y + (p2.y - p1.y) * seg2), glyphCol, glyphW);
+                    }
+                } else if (failed) {
+                    const float d = radius * 0.36f * chk;
+                    dl->AddLine(ImVec2(center.x - d, center.y - d), ImVec2(center.x + d, center.y + d), glyphCol, glyphW);
+                    dl->AddLine(ImVec2(center.x + d, center.y - d), ImVec2(center.x - d, center.y + d), glyphCol, glyphW);
+                }
+            }
+
+            // Check name + live status detail next to the circle
+            const float textLeft = center.x + radius + m.md;
+            const ImRect titleBox(textLeft, cursorY + std::round(4.0f * scale), innerRight, cursorY + h * 0.52f);
+            const ImRect detailBox(textLeft, cursorY + h * 0.48f, innerRight, cursorY + h - std::round(3.0f * scale));
+            draw::TextIn(dl, type::Role::BodyStrong, titleBox, withAlpha(c.textPrimary, alpha), step.name.c_str());
+            const ImU32 detailCol = failed
+                ? withAlpha(c.error, 0.95f * alpha)
+                : (step.fixed && anim.check > 0.5f ? withAlpha(c.success, 0.95f * alpha) : withAlpha(c.textSecondary, alpha));
+            draw::TextIn(dl, type::Role::Caption, detailBox, detailCol, step.detail.c_str());
+
+            cursorY += h;
+        }
+        dl->PopClipRect();
     }
     if (context.state->settings.autoStartRepair) {
         context.state->settings.autoStartRepair = false;
@@ -609,6 +1016,7 @@ void SettingsPage::Draw(const ImRect& content, PageContext& context) {
     area.Max.y = content.Max.y - m.pagePadY;
     PageHeader(TakeTop(area, PageHeaderHeight(nullptr, area.GetWidth())), "Settings", nullptr);
 
+    if (context.requestedSection >= 0) s.sectionIndex = context.requestedSection;
     const int sectionCount = static_cast<int>(kSections.size());
     if (s.sectionIndex < 0 || s.sectionIndex >= sectionCount) s.sectionIndex = 0;
     std::vector<TabItem> sections;
@@ -624,6 +1032,7 @@ void SettingsPage::Draw(const ImRect& content, PageContext& context) {
         ImRect body(origin.x, origin.y, origin.x + area.GetWidth() - m.xl, origin.y + 1.0e5f);
 
         switch (s.sectionIndex) {
+            case 4: DrawPerformance(body, context); break;
             case 3: DrawBackgrounds(body, context); break;
             case 2: DrawHealth(body, context); break;
             case 1: DrawLanguageSettings(body, context); break;
@@ -735,6 +1144,40 @@ void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
     Dropdown("##animatedBackground",
              ListRow(TakeTop(panel, m.rowHeight), "Page background", nullptr, std::round(250.0f * scale)),
              choices, context.state->preferences.animatedBackground, options);
+
+    SkipTop(area, m.x3l);
+    const char* fontDesc = "Use a custom .ttf or .otf font across the RocketSwap interface.";
+    SectionHeading(TakeTop(area, SectionHeadingHeight("Font", fontDesc, width) + m.md),
+                   "Font", fontDesc);
+    auto& customFont = context.state->preferences.customFontPath;
+    std::string fontLabel = "Default (Inter)";
+    if (!customFont.empty()) {
+        const auto name = std::filesystem::u8path(customFont).filename().u8string();
+        if (!name.empty()) fontLabel.assign(reinterpret_cast<const char*>(name.c_str()));
+    }
+    ButtonOptions fontBtn;
+    fontBtn.size = ButtonSize::Small;
+    fontBtn.variant = ButtonVariant::Secondary;
+    const float chooseW = ButtonWidth("Choose font", fontBtn);
+    const float resetW = ButtonWidth("Reset", fontBtn);
+    const float controlsW = chooseW + (customFont.empty() ? 0.0f : (m.sm + resetW));
+    const float fontRowH = ListRowHeight(fontLabel.c_str(), width - m.xl * 2.0f - m.x3l - controlsW);
+    ImRect fontPanel = BeginSettingsPanel(area, fontRowH);
+    ImRect fontCtrl = ListRow(TakeTop(fontPanel, fontRowH), "Interface font", fontLabel.c_str(),
+                              controlsW, false, ButtonHeight(fontBtn.size));
+    if (Button("##chooseCustomFont", TakeLeft(fontCtrl, chooseW), "Choose font", fontBtn)) {
+        const std::wstring picked = OpenFontDialog();
+        if (!picked.empty()) {
+            const auto u8 = std::filesystem::path(picked).u8string();
+            customFont.assign(reinterpret_cast<const char*>(u8.c_str()));
+        }
+    }
+    if (!customFont.empty()) {
+        fontCtrl.Min.x += m.sm;
+        if (Button("##resetCustomFont", TakeLeft(fontCtrl, resetW), "Reset", fontBtn)) {
+            customFont.clear();
+        }
+    }
 
     SkipTop(area, m.x3l);
     const char* xmasDesc =
