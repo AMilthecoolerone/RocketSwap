@@ -17,6 +17,24 @@ internal sealed partial class ProductDeliveryRelay
     private readonly object dropUnlockGate = new();
     private readonly ConcurrentDictionary<int, List<JObject>> cachedContainerDrops = new();
 
+    private static JArray NormalizeDropAttributesForStorage(JArray? source)
+    {
+        var attrs = new JArray();
+        if (source == null) return attrs;
+        foreach (JObject attr in source.OfType<JObject>())
+        {
+            var copy = (JObject)attr.DeepClone();
+            if (string.Equals(copy.Value<string>("Key"), "Painted", StringComparison.OrdinalIgnoreCase))
+            {
+                var val = copy["Value"];
+                if (val != null && val.Type != JTokenType.Integer && int.TryParse(val.ToString(), out int paintId))
+                    copy["Value"] = paintId;
+            }
+            attrs.Add(copy);
+        }
+        return attrs;
+    }
+
     private bool HasValidDropToken(NameValueCollection headers)
     {
         string expected = InventoryCapability();
@@ -43,10 +61,7 @@ internal sealed partial class ProductDeliveryRelay
                 {
                     int pid = drop.Value<int?>("ProductID") ?? drop.Value<int?>("ProductId") ?? 0;
                     if (pid <= 0 || pid == containerProductId) continue;
-                    var attrs = new JArray();
-                    if (drop["Attributes"] is JArray a)
-                        foreach (JObject attr in a.OfType<JObject>())
-                            attrs.Add(attr.DeepClone());
+                    var attrs = NormalizeDropAttributesForStorage(drop["Attributes"] as JArray);
                     var item = new JObject { ["ProductID"] = pid, ["Attributes"] = attrs };
                     if (drop["SeriesID"]?.Type == JTokenType.Integer)
                         item["SeriesID"] = drop.Value<int>("SeriesID");
@@ -151,7 +166,7 @@ internal sealed partial class ProductDeliveryRelay
 
                 int pid = chosen.Value<int?>("ProductID") ?? 0;
                 if (pid <= 0) continue;
-                var attrs = chosen["Attributes"] is JArray a ? (JArray)a.DeepClone() : new JArray();
+                var attrs = NormalizeDropAttributesForStorage(chosen["Attributes"] as JArray);
                 if (attrs.Count == 0 && canPaint && RandomNumberGenerator.GetInt32(4) == 0)
                     attrs.Add(new JObject { ["Key"] = "Painted", ["Value"] = RandomNumberGenerator.GetInt32(1, 14) });
                 drops.Add(new JObject

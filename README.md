@@ -150,10 +150,19 @@ Get it at **[rocketswap.dev](https://rocketswap.dev/)**.
   </tr>
 </table>
 
+## Graphics and FPS
+
+Open **Settings → Performance** to try Potato, Competitive, Balanced or Ultra, or adjust individual settings. With Rocket League closed, select **Apply**. The first change saves a backup next to `TASystemSettings.ini`. **Restore** resets the graphics options managed by RocketSwap.
+
+To compare performance, enter Free Play, switch to RocketSwap, select **Start baseline** and return to the game. After a five-second warm-up, RocketSwap measures 30 seconds of gameplay. Keep RocketSwap open, close the game, apply the preset, then repeat the same scene using **Compare**. Lower render scales can soften the image.
+
+[Preview the Performance tab](.github/readme/screens/performance.png)
+
 ## Download
 
 1. Go to **[rocketswap.dev](https://rocketswap.dev/)** or the [latest release](https://github.com/RocketSwapDev/RocketSwap/releases/latest).
 2. Run the installer. RocketSwap needs **Windows 10 or 11 (64-bit)** and Rocket League from **Epic Games** or **Steam**.
+   To install on another drive, choose **Browse** and select a folder. Setup uses a dedicated `RocketSwapApp` subfolder and remembers the location after a successful install. Choose **Reset** to return to `%APPDATA%\RocketSwapApp`.
 3. Open RocketSwap. If your Rocket League folder isn't found automatically, pick it in **Settings**. Then launch the game from the **Launch** page.
 
 RocketSwap keeps itself up to date. Every update is checked against the RocketSwap signing key before it's installed.
