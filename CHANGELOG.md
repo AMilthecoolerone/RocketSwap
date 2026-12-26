@@ -1,3 +1,7 @@
+# Unreleased
+
+- Added graphics presets, individual controls, backup and restore, and a timed FPS comparison under Settings → Performance.
+
 # RocketSwap v2.8.4
 
 Painted Default Items, Multi-Playlist Rank Spoofing, Season 25 Menu/Logo & Recovery Fixes - December 20, 2026.

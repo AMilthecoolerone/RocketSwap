@@ -177,6 +177,10 @@ target_compile_definitions(RocketSwapUpdateSignatureContracts PRIVATE UNICODE _U
     ROCKETSWAP_SIGN_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/tools/sign-update.ps1")
 target_link_libraries(RocketSwapUpdateSignatureContracts PRIVATE bcrypt)
 
+add_executable(RocketSwapGraphicsContracts EXCLUDE_FROM_ALL tools/graphics-settings-test.cpp)
+target_include_directories(RocketSwapGraphicsContracts PRIVATE src)
+target_compile_definitions(RocketSwapGraphicsContracts PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+
 # RocketSwap 1.x and its updater look for "Rocket Swap.exe" first. Keep this
 # tiny native forwarder in 2.x so an in-place 1.5.5 update and existing desktop
 # shortcuts both reach the canonical native executable.
