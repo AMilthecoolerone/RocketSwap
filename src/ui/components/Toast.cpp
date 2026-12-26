@@ -48,9 +48,14 @@ float LifetimeFor(const Toast& toast) {
 }
 
 std::string BestErrorCopyText(const Toast& toast) {
-    const auto reports = app::RecentDiagnosticReports();
-    if (!reports.empty() && !reports.front().json.empty()) {
-        return reports.front().json;
+    if (!toast.message.empty()) {
+        const auto reports = app::RecentDiagnosticReports();
+        for (const auto& report : reports) {
+            if (report.json.empty()) continue;
+            if (report.message == toast.message || PublicError(report.message) == toast.message) {
+                return report.json;
+            }
+        }
     }
     if (toast.message.empty()) return toast.title;
     return toast.title + ": " + toast.message;
