@@ -138,10 +138,10 @@ void Shell::Draw() {
     Sidebar(sidebarRect, context_);
 
     const auto newYear = app::NewYear::Now();
-    const int background = newYear.year ? state.preferences.newYearBackground : state.preferences.animatedBackground;
+    const int background = state.preferences.animatedBackground;
     if (background > 0)
         DrawAnimatedBackground(ImGui::GetWindowDrawList(), layout, ImGui::GetTime(),
-                               background, newYear.celebrating());
+                               background);
 
     const auto icon = app::HolidayEvent::AppBranding().icon;
     if (window_ != nullptr && icon != lastWindowIcon_) {
@@ -157,16 +157,13 @@ void Shell::Draw() {
         window_->SetIconPath(iconPath);
     }
 
-    constexpr double showDuration = 7.6;
-    if (!newYear.celebrating()) fireworksStart_ = -10.0;
-    if (countingDown_ && newYear.celebrating() && !theme::Active().motion().reduced)
-        fireworksStart_ = ImGui::GetTime();
-    countingDown_ = newYear.secondsLeft > 0;
-    const bool playing = ImGui::GetTime() - fireworksStart_ < showDuration;
+    // The big fireworks play at midnight, and once more when RocketSwap opens on January 1 or 2.
+    if (!newYear.celebrating()) newYearShowStart_ = -1.0;
+    else if (newYearShowStart_ < 0.0) newYearShowStart_ = ImGui::GetTime();
     if (newYear.year) {
-        const ImRect banner = TakeTop(layout, std::round(80.f * theme::Active().scale()));
-        if (DrawNewYearBanner(banner, newYear, playing, background == kFireworksBackground))
-            fireworksStart_ = playing ? -10.0 : ImGui::GetTime();
+        const ImRect banner = TakeTop(layout, std::round(kNewYearBannerHeight * theme::Active().scale()));
+        if (DrawNewYearBanner(banner, newYear, newYearShowStart_, app::HolidayEvent::IsActive(), context_))
+            holidayEvent_.OpenManually();
     } else if (app::HolidayEvent::IsActive() || app::HolidayEvent::IsChristmasSeason()) {
         const ImRect eventBanner = TakeTop(layout, std::round(48.0f * theme::Active().scale()));
         DrawHolidayEventBanner(eventBanner, holidayEvent_, christmasBrandingPrompt_, context_);
@@ -198,9 +195,6 @@ void Shell::Draw() {
     }
 
     DrawPage(layout);
-    if (newYear.celebrating() && ImGui::GetTime() - fireworksStart_ < showDuration &&
-        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
-        DrawFireworks(ImGui::GetForegroundDrawList(), layout, ImGui::GetTime() - fireworksStart_, true);
 
     // Game launches and other feature dialogs take priority over event/donation popups.
     const bool canPresentOverlayModal = !context_.services.game->Status().running &&

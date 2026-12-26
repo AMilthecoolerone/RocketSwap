@@ -7,8 +7,8 @@ static_assert(NewYear::At(2026, 12, 26, 0, 0, 0).secondsLeft == 6 * 86400);
 constexpr auto lastSecond = NewYear::At(2026, 12, 31, 23, 59, 59);
 static_assert(lastSecond.year == 2027 && lastSecond.secondsLeft == 1 && !lastSecond.celebrating());
 static_assert(NewYear::At(2027, 1, 1, 0, 0, 0).celebrating());
-static_assert(NewYear::At(2027, 1, 5, 23, 59, 59).celebrating());
-constexpr auto normal = NewYear::At(2027, 1, 6, 0, 0, 0);
+static_assert(NewYear::At(2027, 1, 2, 23, 59, 59).celebrating());
+constexpr auto normal = NewYear::At(2027, 1, 3, 0, 0, 0);
 static_assert(!normal.year && !normal.celebrating());
 static_assert(NewYear::At(2028, 12, 31, 23, 59, 59).year == 2029);
 

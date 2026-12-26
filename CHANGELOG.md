@@ -1,6 +1,6 @@
 # Unreleased
 
-- RocketSwap switches to a New Year skyline and party hat on December 26. Fireworks start at local midnight on January 1 and run through January 5.
+- From December 26 to January 2, RocketSwap shows a Forbidden Temple New Year banner with lanterns, fireworks and a countdown to your local midnight, plus a party hat on the logo. The Holiday '26 event stays one click away.
 - Added graphics presets, individual controls, backup and restore, and a timed FPS comparison under Settings → Performance.
 - RocketSwap Setup now lets you choose an install folder and remembers it for future installations.
 - Press Ctrl+K or click Search features in the title bar to jump to a page, plugin or settings tab.
