@@ -1,20 +1,23 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 
 #include "app/DonationReminder.h"
 
 namespace rs::app {
 
-enum class ChristmasBrandingMode : int {
+enum class BrandingMode : int {
     Off = 0,
     IntroOnly = 1,
     IntroAndLobby = 2,
 };
 
+enum class BrandingSeason : int { Christmas, NewYear };
+
 // Limited-time Holiday '26 Roles & Reindeer Wheel event (Dec 18, 2026 - Jan 5, 2027),
-// plus annual Christmas seasonal branding (Dec 1 - Jan 5, reverting on Jan 6 unless
-// explicitly enabled off-season in Settings -> Theme).
+// plus annual opt-in branding: Christmas (Dec 1 - Dec 25, or off-season when chosen in
+// Settings -> Appearance), then New Year (Dec 26 - Jan 2).
 class HolidayEvent {
 public:
     struct Branding {
@@ -27,21 +30,25 @@ public:
     // True during the Holiday '26 Roles & Reindeer Wheel event (Dec 18, 2026 - Jan 5, 2027).
     static bool IsActive();
 
-    // True every year from December 1 through January 5 (inclusive);
-    // automatically reverts to standard branding on January 6.
+    // December 1 through December 25. New Year branding takes over on December 26.
+    static constexpr bool IsChristmasDate(int month, int day) { return month == 12 && day <= 25; }
     static bool IsChristmasSeason();
 
-    // Returns the season year (e.g. 2026 for Dec 1 2026 - Jan 5 2027), or 0 outside the season.
-    static int CurrentChristmasSeasonYear();
+    // New Year from December 26 through January 2, Christmas the rest of the year.
+    static BrandingSeason CurrentBrandingSeason();
 
-    // Effective active mode (cached in memory; auto-reverts to Off outside Dec 1 - Jan 5
-    // unless the user explicitly enabled it off-season in Settings -> Theme).
-    static ChristmasBrandingMode ActiveChristmasBranding();
-    static bool IsChristmasBrandingActive();
-    static bool IsChristmasLobbyActive();
-    static bool HasSeenChristmasBrandingPrompt();
-    static bool SaveChristmasBranding(ChristmasBrandingMode mode, bool markPromptSeen = false);
-    static const char* ChristmasBrandingShortLabel(ChristmasBrandingMode mode);
+    // Identifies this year's season (0 outside it), so each season asks once a year.
+    static int BrandingSeasonYear(BrandingSeason season);
+
+    // Effective active mode (cached in memory). Reverts to Off outside the season, unless
+    // the user explicitly enabled Christmas off-season in Settings -> Appearance.
+    static BrandingMode ActiveBranding(BrandingSeason season);
+    static bool HasSeenBrandingPrompt(BrandingSeason season);
+    static bool SaveBranding(BrandingSeason season, BrandingMode mode, bool markPromptSeen = false);
+    static const char* BrandingShortLabel(BrandingMode mode);
+
+    // The season whose lobby currently replaces the player's saved lobby, if any.
+    static std::optional<BrandingSeason> LobbySeason();
 
     // stateFile stores whether the automatic first-launch popup has been shown;
     // an empty path uses %LOCALAPPDATA%\RocketSwapRS\holiday-2026-seen.txt.
@@ -72,13 +79,14 @@ private:
     bool presented_ = false;
 };
 
-// One-time 10-second Christmas Branding choice popup during Dec 1 - Jan 5,
+// One-time 10-second branding choice popup for each season,
 // also reopenable anytime (without countdown) from the top festive banner.
-class ChristmasBrandingPrompt {
+class BrandingPrompt {
 public:
     void Initialize();
     bool PollAutoShow(bool canPresent);
-    void OpenManually();
+    void OpenManually(BrandingSeason season);
+    BrandingSeason season() const { return season_; }
     bool ConsumeManualOpen();
     void Presented();
     void Dismiss();
@@ -90,7 +98,8 @@ public:
 
 private:
     DonationCountdown countdown_;
-    bool autoChecked_ = false;
+    BrandingSeason season_ = BrandingSeason::Christmas;
+    std::optional<BrandingSeason> autoChecked_;
     bool autoPending_ = false;
     bool manualPending_ = false;
     bool locked_ = false;

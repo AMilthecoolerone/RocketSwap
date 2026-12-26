@@ -145,8 +145,7 @@ class LobbyTests(unittest.TestCase):
         from datetime import datetime
         summer = datetime(2026, 7, 1)
         christmas = datetime(2026, 12, 25)
-        jan5 = datetime(2027, 1, 5)
-        jan6 = datetime(2027, 1, 6)
+        dec26 = datetime(2026, 12, 26)
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder); path=root/'title-swaps.json'
             branding=root/'christmas-branding.json'
@@ -156,13 +155,13 @@ class LobbyTests(unittest.TestCase):
             for value in ([],None, {}, {'MainMenuBackground':[]},
                           {'MainMenuBackground':{'Enabled':True,'ID':'MMBG_Unknown'}}):
                 path.write_text(json.dumps(value)); self.assertEqual(lobby.wire(root, now=summer),'')
-            # Opting into Intro + Lobby (mode=2) activates UtopiaSnow during Dec 1 - Jan 5,
-            # reverts automatically on Jan 6 unless enabledOffSeason=True.
+            # Opting into Intro + Lobby (mode=2) activates UtopiaSnow during Dec 1 - Dec 25,
+            # reverts automatically on Dec 26 unless enabledOffSeason=True.
             path.unlink()
             branding.write_text(json.dumps({'mode':2,'enabledOffSeason':False,'hadLobby':True}))
             self.assertEqual(lobby.wire(root, now=christmas), lobby.SEASONAL_CHRISTMAS_ARENA)
-            self.assertEqual(lobby.wire(root, now=jan5), lobby.SEASONAL_CHRISTMAS_ARENA)
-            self.assertEqual(lobby.wire(root, now=jan6), 'MMBG_Default')
+            self.assertEqual(lobby.wire(root, now=datetime(2026, 12, 1)), lobby.SEASONAL_CHRISTMAS_ARENA)
+            self.assertEqual(lobby.wire(root, now=dec26), 'MMBG_Default')
             self.assertEqual(lobby.wire(root, now=summer), 'MMBG_Default')
             branding.write_text(json.dumps({'mode':2,'enabledOffSeason':True,'hadLobby':True}))
             self.assertEqual(lobby.wire(root, now=summer), lobby.SEASONAL_CHRISTMAS_ARENA)
@@ -183,6 +182,29 @@ class LobbyTests(unittest.TestCase):
             branding.write_text(json.dumps({'mode':1,'enabledOffSeason':False,'hadLobby':True}))
             self.assertEqual(lobby.wire(root, now=christmas), 'MMBG_Beach')
             explicit.write_text('broken'); self.assertEqual(lobby.wire(root, now=christmas),'')
+
+    def test_new_year_lobby_dates_and_priority(self):
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder); branding=root/'christmas-branding.json'
+            def arena(*day, **state):
+                branding.write_text(json.dumps({'hadLobby':True, **state}))
+                return lobby.wire(root, now=datetime(*day))
+            both={'mode':2,'newYearMode':2}
+            self.assertEqual(arena(2026,12,25,23,59,59,**both),'MMBG_UtopiaSnow')
+            for day in ((2026,12,26),(2026,12,31,23,59,59),(2027,1,1),(2027,1,2,23,59,59)):
+                self.assertEqual(arena(*day,**both),'MMBG_China')
+            for day in ((2027,1,3),(2027,1,5),(2027,7,1)):
+                self.assertEqual(arena(*day,**both),'MMBG_Default')
+            # A Christmas choice alone never picks the New Year lobby, and Intro only leaves the lobby.
+            self.assertEqual(arena(2026,12,26,mode=2),'MMBG_Default')
+            self.assertEqual(arena(2026,12,26,mode=2,newYearMode=1),'MMBG_Default')
+            # New Year wins over an off-season Christmas choice, which resumes afterwards.
+            self.assertEqual(arena(2027,1,1,enabledOffSeason=True,**both),'MMBG_China')
+            self.assertEqual(arena(2027,1,3,enabledOffSeason=True,**both),'MMBG_UtopiaSnow')
+            (root/'Profiles').mkdir(); (root/'Profiles/lobby.json').write_text(json.dumps({'Enabled':True,'ID':'MMBG_Beach'}))
+            self.assertEqual(arena(2026,12,28,newYearMode=2),'MMBG_China')
+            self.assertEqual(arena(2027,1,3,newYearMode=2),'MMBG_Beach')
 
 
 if __name__ == '__main__': unittest.main()

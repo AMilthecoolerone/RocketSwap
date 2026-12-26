@@ -29,16 +29,18 @@ std::filesystem::path ChristmasBrandingPath() {
     return root.empty() ? std::filesystem::path{} : (root / L"christmas-branding.json");
 }
 
-struct ChristmasBrandingStore {
+struct BrandingStore {
     bool loaded = false;
-    ChristmasBrandingMode mode = ChristmasBrandingMode::Off;
+    BrandingMode mode = BrandingMode::Off;
     int promptSeenSeason = 0;
-    bool enabledOffSeason = false;
+    BrandingMode newYearMode = BrandingMode::Off;
+    int newYearPromptSeenSeason = 0;
+    bool enabledOffSeason = false;  // Christmas only.
     bool hadLobby = false;
 };
 
 std::mutex gBrandingMutex;
-ChristmasBrandingStore gBranding;
+BrandingStore gBranding;
 
 void EnsureBrandingLoadedLocked() {
     if (gBranding.loaded) return;
@@ -51,9 +53,13 @@ void EnsureBrandingLoadedLocked() {
         nlohmann::json j;
         in >> j;
         if (!j.is_object()) return;
-        const int rawMode = std::clamp(j.value("mode", 0), 0, 2);
-        gBranding.mode = static_cast<ChristmasBrandingMode>(rawMode);
+        const auto mode = [&](const char* key) {
+            return static_cast<BrandingMode>(std::clamp(j.value(key, 0), 0, 2));
+        };
+        gBranding.mode = mode("mode");
         gBranding.promptSeenSeason = j.value("promptSeenSeason", 0);
+        gBranding.newYearMode = mode("newYearMode");
+        gBranding.newYearPromptSeenSeason = j.value("newYearPromptSeenSeason", 0);
         gBranding.enabledOffSeason = j.value("enabledOffSeason", false);
         gBranding.hadLobby = j.value("hadLobby", false);
     } catch (...) {}
@@ -69,6 +75,8 @@ bool WriteBrandingLocked() {
             {"version", 1},
             {"mode", static_cast<int>(gBranding.mode)},
             {"promptSeenSeason", gBranding.promptSeenSeason},
+            {"newYearMode", static_cast<int>(gBranding.newYearMode)},
+            {"newYearPromptSeenSeason", gBranding.newYearPromptSeenSeason},
             {"enabledOffSeason", gBranding.enabledOffSeason},
             {"hadLobby", gBranding.hadLobby}
         };
@@ -110,10 +118,10 @@ NewYear NewYear::Now() {
 }
 
 HolidayEvent::Branding HolidayEvent::AppBranding() {
-    if (NewYear::Now().year)
+    if (ActiveBranding(BrandingSeason::NewYear) != BrandingMode::Off)
         return {"images/logo-new-year.png", "images/logo-new-year-small.png",
                 L"app-new-year.ico", L"rocket-league-intro-logo-new-year.png"};
-    if (IsChristmasBrandingActive())
+    if (ActiveBranding(BrandingSeason::Christmas) != BrandingMode::Off)
         return {"images/logo-christmas.png", "images/logo-christmas.png",
                 L"app-christmas.ico", L"rocket-league-intro-logo-christmas.png"};
     return {};
@@ -131,69 +139,62 @@ bool HolidayEvent::IsActive() {
 bool HolidayEvent::IsChristmasSeason() {
     SYSTEMTIME st{};
     GetLocalTime(&st);
-    return st.wMonth == 12 || (st.wMonth == 1 && st.wDay <= 5);
+    return IsChristmasDate(st.wMonth, st.wDay);
 }
 
-int HolidayEvent::CurrentChristmasSeasonYear() {
+BrandingSeason HolidayEvent::CurrentBrandingSeason() {
+    return NewYear::Now().year ? BrandingSeason::NewYear : BrandingSeason::Christmas;
+}
+
+int HolidayEvent::BrandingSeasonYear(BrandingSeason season) {
+    if (season == BrandingSeason::NewYear) return NewYear::Now().year;
     SYSTEMTIME st{};
     GetLocalTime(&st);
-    if (st.wMonth == 12) return static_cast<int>(st.wYear);
-    if (st.wMonth == 1 && st.wDay <= 5) return static_cast<int>(st.wYear) - 1;
-    return 0;
+    return IsChristmasDate(st.wMonth, st.wDay) ? static_cast<int>(st.wYear) : 0;
 }
 
-ChristmasBrandingMode HolidayEvent::ActiveChristmasBranding() {
+BrandingMode HolidayEvent::ActiveBranding(BrandingSeason season) {
     std::lock_guard lock(gBrandingMutex);
     EnsureBrandingLoadedLocked();
-    if (gBranding.mode == ChristmasBrandingMode::Off) return ChristmasBrandingMode::Off;
-    if (IsChristmasSeason() || gBranding.enabledOffSeason) return gBranding.mode;
-    return ChristmasBrandingMode::Off;
+    if (season == BrandingSeason::NewYear)
+        return NewYear::Now().year ? gBranding.newYearMode : BrandingMode::Off;
+    return IsChristmasSeason() || gBranding.enabledOffSeason ? gBranding.mode : BrandingMode::Off;
 }
 
-bool HolidayEvent::IsChristmasBrandingActive() {
-    return ActiveChristmasBranding() != ChristmasBrandingMode::Off;
-}
-
-bool HolidayEvent::IsChristmasLobbyActive() {
-    return ActiveChristmasBranding() == ChristmasBrandingMode::IntroAndLobby;
-}
-
-bool HolidayEvent::HasSeenChristmasBrandingPrompt() {
-    const int season = CurrentChristmasSeasonYear();
-    if (season == 0) return true;
+bool HolidayEvent::HasSeenBrandingPrompt(BrandingSeason season) {
+    const int year = BrandingSeasonYear(season);
+    if (year == 0) return true;
     std::lock_guard lock(gBrandingMutex);
     EnsureBrandingLoadedLocked();
-    return gBranding.promptSeenSeason == season;
+    return year == (season == BrandingSeason::NewYear ? gBranding.newYearPromptSeenSeason
+                                                      : gBranding.promptSeenSeason);
 }
 
-bool HolidayEvent::SaveChristmasBranding(ChristmasBrandingMode mode, bool markPromptSeen) {
+bool HolidayEvent::SaveBranding(BrandingSeason season, BrandingMode mode, bool markPromptSeen) {
+    const bool newYear = season == BrandingSeason::NewYear;
     std::lock_guard lock(gBrandingMutex);
     EnsureBrandingLoadedLocked();
-    gBranding.mode = mode;
-    if (mode == ChristmasBrandingMode::IntroAndLobby) {
-        gBranding.hadLobby = true;
-    }
-    if (mode == ChristmasBrandingMode::Off) {
-        gBranding.enabledOffSeason = false;
-    } else if (!IsChristmasSeason()) {
-        gBranding.enabledOffSeason = true;
-    } else {
-        gBranding.enabledOffSeason = false;
-    }
-    if (markPromptSeen) {
-        const int season = CurrentChristmasSeasonYear();
-        if (season != 0) gBranding.promptSeenSeason = season;
-    }
+    (newYear ? gBranding.newYearMode : gBranding.mode) = mode;
+    if (mode == BrandingMode::IntroAndLobby) gBranding.hadLobby = true;
+    if (!newYear) gBranding.enabledOffSeason = mode != BrandingMode::Off && !IsChristmasSeason();
+    if (const int year = BrandingSeasonYear(season); markPromptSeen && year != 0)
+        (newYear ? gBranding.newYearPromptSeenSeason : gBranding.promptSeenSeason) = year;
     return WriteBrandingLocked();
 }
 
-const char* HolidayEvent::ChristmasBrandingShortLabel(ChristmasBrandingMode mode) {
+const char* HolidayEvent::BrandingShortLabel(BrandingMode mode) {
     switch (mode) {
-        case ChristmasBrandingMode::IntroOnly: return "Intro only";
-        case ChristmasBrandingMode::IntroAndLobby: return "Intro + Lobby";
-        case ChristmasBrandingMode::Off:
+        case BrandingMode::IntroOnly: return "Intro only";
+        case BrandingMode::IntroAndLobby: return "Intro + Lobby";
+        case BrandingMode::Off:
         default: return "Off";
     }
+}
+
+std::optional<BrandingSeason> HolidayEvent::LobbySeason() {
+    for (const auto season : {BrandingSeason::NewYear, BrandingSeason::Christmas})
+        if (ActiveBranding(season) == BrandingMode::IntroAndLobby) return season;
+    return std::nullopt;
 }
 
 void HolidayEvent::Initialize(std::filesystem::path stateFile) {
@@ -251,21 +252,23 @@ void HolidayEvent::Dismiss() {
     presented_ = false;
 }
 
-void ChristmasBrandingPrompt::Initialize() {
-    autoChecked_ = false;
+void BrandingPrompt::Initialize() {
+    autoChecked_.reset();
     autoPending_ = false;
     manualPending_ = false;
     locked_ = false;
     presented_ = false;
 }
 
-bool ChristmasBrandingPrompt::PollAutoShow(bool canPresent) {
-    if (!canPresent || !HolidayEvent::IsChristmasSeason() || NewYear::Now().year) return false;
-    if (!autoChecked_) {
-        autoChecked_ = true;
-        if (!HolidayEvent::HasSeenChristmasBrandingPrompt()) {
+bool BrandingPrompt::PollAutoShow(bool canPresent) {
+    const auto season = HolidayEvent::CurrentBrandingSeason();
+    if (!canPresent || HolidayEvent::BrandingSeasonYear(season) == 0) return false;
+    if (autoChecked_ != season) {
+        autoChecked_ = season;
+        if (!HolidayEvent::HasSeenBrandingPrompt(season)) {
             // Mark prompt seen immediately so a crash never traps the user in a repeat loop.
-            HolidayEvent::SaveChristmasBranding(HolidayEvent::ActiveChristmasBranding(), true);
+            HolidayEvent::SaveBranding(season, HolidayEvent::ActiveBranding(season), true);
+            season_ = season;
             autoPending_ = true;
             locked_ = true;
             presented_ = false;
@@ -274,20 +277,21 @@ bool ChristmasBrandingPrompt::PollAutoShow(bool canPresent) {
     return autoPending_;
 }
 
-void ChristmasBrandingPrompt::OpenManually() {
+void BrandingPrompt::OpenManually(BrandingSeason season) {
+    season_ = season;
     manualPending_ = true;
     autoPending_ = false;
     locked_ = false;
     presented_ = false;
 }
 
-bool ChristmasBrandingPrompt::ConsumeManualOpen() {
+bool BrandingPrompt::ConsumeManualOpen() {
     if (!manualPending_) return false;
     manualPending_ = false;
     return true;
 }
 
-void ChristmasBrandingPrompt::Presented() {
+void BrandingPrompt::Presented() {
     if (presented_) return;
     presented_ = true;
     if (locked_) {
@@ -295,7 +299,7 @@ void ChristmasBrandingPrompt::Presented() {
     }
 }
 
-void ChristmasBrandingPrompt::Dismiss() {
+void BrandingPrompt::Dismiss() {
     if (!CanClose()) return;
     autoPending_ = false;
     manualPending_ = false;

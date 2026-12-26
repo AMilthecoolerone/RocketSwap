@@ -1725,8 +1725,10 @@ public:
     }
     bool SetMainMenuBackground(const MainMenuBackgroundConfig& config) override {
         std::lock_guard lock(catalogOperationMutex_);
-        if (rs::app::HolidayEvent::IsChristmasLobbyActive()) {
-            lastError_ = "Lobby is locked while Christmas Branding (Intro + Lobby) is active. Switch to Intro only or Off first.";
+        if (const auto season = rs::app::HolidayEvent::LobbySeason()) {
+            lastError_ = std::string("Lobby is locked while ") +
+                (*season == rs::app::BrandingSeason::NewYear ? "New Year" : "Christmas") +
+                " Branding (Intro + Lobby) is active. Switch to Intro only or Off first.";
             return false;
         }
         if (config.enabled && !SupportedLobbyBackground(config.id, config.extra && ExtraLobbyReady())) {

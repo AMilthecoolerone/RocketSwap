@@ -45,7 +45,7 @@ private:
 
     app::DonationReminder donationReminder_;
     app::HolidayEvent holidayEvent_;
-    app::ChristmasBrandingPrompt christmasBrandingPrompt_;
+    app::BrandingPrompt brandingPrompt_;
     double newYearShowStart_ = -1.0;
     const wchar_t* lastWindowIcon_ = nullptr;
     void DrawFeatureSearch(const ImRect& bar);

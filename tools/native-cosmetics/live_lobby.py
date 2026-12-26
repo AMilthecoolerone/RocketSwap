@@ -50,57 +50,64 @@ SUPPORTED_FUNCTION_HASHES = frozenset({
 
 
 SEASONAL_CHRISTMAS_ARENA = 'MMBG_UtopiaSnow'
+SEASONAL_NEW_YEAR_ARENA = 'MMBG_China'
 
 
-def is_christmas_season(now=None):
-    from datetime import datetime
-    current = datetime.now() if now is None else now
-    return current.month == 12 or (current.month == 1 and current.day <= 5)
+# Keep both date ranges in step with HolidayEvent.h and NewYear.h.
+def is_christmas_season(now):
+    return now.month == 12 and now.day <= 25
 
 
-def _christmas_branding_state(root, now=None):
-    """Returns (lobby_active, had_lobby) from christmas-branding.json."""
+def is_new_year_season(now):
+    return (now.month == 12 and now.day >= 26) or (now.month == 1 and now.day <= 2)
+
+
+def _seasonal_lobby(root, now=None):
+    """Returns (arena or '', had_lobby) from christmas-branding.json."""
     import json
+    from datetime import datetime
+    now = datetime.now() if now is None else now
     try:
         path = root / 'christmas-branding.json'
         if not path.exists() or path.stat().st_size > 65536:
-            return False, False
+            return '', False
         data = json.loads(path.read_text('utf-8'))
         if not isinstance(data, dict):
-            return False, False
-        mode = data.get('mode', 0)
-        enabled_off_season = bool(data.get('enabledOffSeason', False))
+            return '', False
         had_lobby = bool(data.get('hadLobby', False))
-        active = (mode == 2) and (is_christmas_season(now) or enabled_off_season)
-        return active, had_lobby
+        if data.get('newYearMode', 0) == 2 and is_new_year_season(now):
+            return SEASONAL_NEW_YEAR_ARENA, had_lobby
+        if data.get('mode', 0) == 2 and (is_christmas_season(now) or data.get('enabledOffSeason', False)):
+            return SEASONAL_CHRISTMAS_ARENA, had_lobby
+        return '', had_lobby
     except (OSError, ValueError, KeyError, TypeError):
-        return False, False
+        return '', False
 
 
 def wire(root, now=None):
     """A missing/malformed config is not a request to reset an open lobby.
 
-    When the user opts into Christmas Branding ("Intro branding + Lobby"),
-    Utopia Coliseum (Snowy) takes priority over saved lobby settings until
-    switched to Intro only / Off (or auto-reverted on Jan 6).
+    When the user opts into Christmas or New Year Branding ("Intro branding + Lobby"),
+    that season's arena takes priority over saved lobby settings until switched to
+    Intro only / Off (or auto-reverted when the season ends).
     """
     import json
-    christmas_lobby, had_christmas_lobby = _christmas_branding_state(root, now)
-    if christmas_lobby:
-        return SEASONAL_CHRISTMAS_ARENA
+    seasonal_arena, had_seasonal_lobby = _seasonal_lobby(root, now)
+    if seasonal_arena:
+        return seasonal_arena
     try:
         path = root / 'Profiles/lobby.json'
         separate = path.exists()
         if not separate:
             path = root / 'title-swaps.json'
             if not path.exists():
-                return 'MMBG_Default' if had_christmas_lobby else ''
+                return 'MMBG_Default' if had_seasonal_lobby else ''
         if path.stat().st_size > 2 * 1024 * 1024: return ''
         config = json.loads(path.read_text('utf-8'))
         if not isinstance(config, dict): return ''
         if not separate:
             if 'MainMenuBackground' not in config:
-                return 'MMBG_Default' if had_christmas_lobby else ''
+                return 'MMBG_Default' if had_seasonal_lobby else ''
             config = config['MainMenuBackground']
         if not isinstance(config, dict): return ''
         if not isinstance(config.get('Enabled'), bool): return ''

@@ -4,7 +4,9 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
+#include "app/HolidayEvent.h"
 #include "ui/core/Draw.h"
 #include "ui/core/Layout.h"
 #include "ui/pages/Page.h"
@@ -299,7 +301,7 @@ void ShadowText(ImDrawList* dl, type::Role role, const ImRect& box, ImU32 color,
 
 }  // namespace
 
-bool DrawNewYearBanner(const ImRect& b, app::NewYear date, double showStart, bool holidayEvent, PageContext& context) {
+NewYearBannerAction DrawNewYearBanner(const ImRect& b, app::NewYear date, double showStart, bool holidayEvent, PageContext& context) {
     using theme::Hex;
     using type::Role;
     const auto& m = theme::M();
@@ -310,22 +312,28 @@ bool DrawNewYearBanner(const ImRect& b, app::NewYear date, double showStart, boo
     DrawScene(dl, b, still ? 0.0 : ImGui::GetTime(), showStart, still, context);
 
     ImRect content = b;
-    bool clicked = false;
-    if (holidayEvent) {
-        const char* label = "Holiday '26 event";
+    float right = b.Max.x - m.lg;
+    const auto pill = [&](const char* id, const char* label) {
         const float width = type::Measure(Role::ButtonSmall, label).x + 24.0f * s;
-        const ImVec2 corner(b.Max.x - m.lg - width, b.Max.y - m.sm - 24.0f * s);
+        const ImVec2 corner(right - width, b.Max.y - m.sm - 24.0f * s);
         const ImRect box(corner, corner + ImVec2(width, 24.0f * s));
+        right = box.Min.x - m.sm;
         ImGui::SetCursorScreenPos(box.Min);
-        clicked = ImGui::InvisibleButton("##newYearHolidayEvent", box.GetSize());
+        const bool clicked = ImGui::InvisibleButton(id, box.GetSize());
         const bool hover = ImGui::IsItemHovered();
         if (hover) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         draw::Panel(dl, box, Hex(hover ? 0x2A2140 : 0x0E0B1E, hover ? 0.95f : 0.82f),
                     Hex(0xFFDA89, hover ? 0.9f : 0.45f), m.radiusMd);
         draw::TextIn(dl, Role::ButtonSmall, box, Hex(0xFFF8ED), label, draw::Align::Center);
-        // Narrow windows: center the countdown in the space left of the button instead.
-        if (b.GetCenter().x + 170.0f * s > box.Min.x - m.md) content.Max.x = box.Min.x;
-    }
+        return clicked;
+    };
+    auto action = NewYearBannerAction::None;
+    if (holidayEvent && pill("##newYearHolidayEvent", "Holiday '26 event")) action = NewYearBannerAction::Event;
+    const std::string branding = std::string("New Year: ") + app::HolidayEvent::BrandingShortLabel(
+        app::HolidayEvent::ActiveBranding(app::BrandingSeason::NewYear));
+    if (pill("##newYearBranding", branding.c_str())) action = NewYearBannerAction::Branding;
+    // Narrow windows: center the countdown in the space left of the buttons instead.
+    if (b.GetCenter().x + 170.0f * s > right - m.md) content.Max.x = right;
 
     const auto gold = Hex(0xFFDA89);
     const auto white = Hex(0xFFF8ED);
@@ -357,7 +365,7 @@ bool DrawNewYearBanner(const ImRect& b, app::NewYear date, double showStart, boo
     }
     draw::HDivider(dl, b.Min.x, b.Max.x, b.Max.y - s, Hex(0xFFFFFF, 0.10f));
     dl->PopClipRect();
-    return clicked;
+    return action;
 }
 
 }  // namespace rs::ui

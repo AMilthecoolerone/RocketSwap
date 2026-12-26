@@ -1,3 +1,4 @@
+#include "app/HolidayEvent.h"
 #include "app/NewYear.h"
 
 using rs::app::NewYear;
@@ -11,5 +12,11 @@ static_assert(NewYear::At(2027, 1, 2, 23, 59, 59).celebrating());
 constexpr auto normal = NewYear::At(2027, 1, 3, 0, 0, 0);
 static_assert(!normal.year && !normal.celebrating());
 static_assert(NewYear::At(2028, 12, 31, 23, 59, 59).year == 2029);
+
+// Christmas branding ends exactly when New Year branding starts, and never overlaps it.
+using rs::app::HolidayEvent;
+static_assert(HolidayEvent::IsChristmasDate(12, 1) && HolidayEvent::IsChristmasDate(12, 25));
+static_assert(!HolidayEvent::IsChristmasDate(11, 30) && !HolidayEvent::IsChristmasDate(12, 26));
+static_assert(!HolidayEvent::IsChristmasDate(1, 1) && !HolidayEvent::IsChristmasDate(1, 5));
 
 int main() {}

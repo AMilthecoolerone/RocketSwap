@@ -78,7 +78,7 @@ void Shell::Initialize(const backend::ServiceHub& services, app::AppState* state
     window_ = window;
     donationReminder_.Initialize();
     holidayEvent_.Initialize();
-    christmasBrandingPrompt_.Initialize();
+    brandingPrompt_.Initialize();
     lastWindowIcon_ = app::HolidayEvent::AppBranding().icon;
 
     using app::PageId;
@@ -162,11 +162,12 @@ void Shell::Draw() {
     else if (newYearShowStart_ < 0.0) newYearShowStart_ = ImGui::GetTime();
     if (newYear.year) {
         const ImRect banner = TakeTop(layout, std::round(kNewYearBannerHeight * theme::Active().scale()));
-        if (DrawNewYearBanner(banner, newYear, newYearShowStart_, app::HolidayEvent::IsActive(), context_))
-            holidayEvent_.OpenManually();
+        const auto action = DrawNewYearBanner(banner, newYear, newYearShowStart_, app::HolidayEvent::IsActive(), context_);
+        if (action == NewYearBannerAction::Event) holidayEvent_.OpenManually();
+        if (action == NewYearBannerAction::Branding) brandingPrompt_.OpenManually(app::BrandingSeason::NewYear);
     } else if (app::HolidayEvent::IsActive() || app::HolidayEvent::IsChristmasSeason()) {
         const ImRect eventBanner = TakeTop(layout, std::round(48.0f * theme::Active().scale()));
-        DrawHolidayEventBanner(eventBanner, holidayEvent_, christmasBrandingPrompt_, context_);
+        DrawHolidayEventBanner(eventBanner, holidayEvent_, brandingPrompt_, context_);
     }
 
     if (!state.availableUpdateVersion.empty()) {
@@ -200,7 +201,7 @@ void Shell::Draw() {
     const bool canPresentOverlayModal = !context_.services.game->Status().running &&
         !backend::arenaColorsBusy.load() && !backend::carColorsBusy.load();
     DrawHolidayEventModal(holidayEvent_, context_, canPresentOverlayModal);
-    DrawChristmasBrandingModal(christmasBrandingPrompt_, context_, canPresentOverlayModal);
+    DrawBrandingModal(brandingPrompt_, context_, canPresentOverlayModal);
     DrawDonationReminderModal(donationReminder_, canPresentOverlayModal);
 
     if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))

@@ -16,6 +16,7 @@
 #include "backend/WorkshopSlots.h"
 #include "app/SpecialTitles.h"
 #include "app/HolidayEvent.h"
+#include "app/NewYear.h"
 #include "backend/RLBotService.h"
 #include "update/GameKeys.h"
 
@@ -73,7 +74,7 @@ std::filesystem::path PreferencesPath() {
 void LoadPreferences(Preferences& p) {
     try {
         std::ifstream input(PreferencesPath(), std::ios::binary); nlohmann::json j; input >> j;
-        const int defaultBackground = HolidayEvent::IsChristmasSeason()
+        const int defaultBackground = HolidayEvent::IsChristmasSeason() || NewYear::Now().year
             ? ui::kSnowBackground : ui::kOffBackground;
         const int backgroundVersion = j.value("backgroundOptionsVersion", 0);
         if (backgroundVersion < 6) {
