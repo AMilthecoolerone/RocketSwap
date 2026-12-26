@@ -54,12 +54,16 @@ constexpr EventRole kReindeerRoles[] = {
     {"Rudolph '26", "Mythic",   "images/holiday-roles/rudolph.png", 0xFF1E38u, 0xFFD700u},
 };
 
-constexpr const char* kSpinTiers[] = {
-    "$5 -> 3 spins",
-    "$10 -> 8 spins",
-    "$25 -> 25 spins",
-    "$50 -> 100 spins",
-    "$100 -> 250 spins",
+struct ReindeerReward {
+    const char* amount;
+    const char* detail;
+};
+
+constexpr ReindeerReward kReindeerRewards[] = {
+    {"$5",  "1 Common of your choice"},
+    {"$10", "3 Commons + 1 Uncommon of your choice"},
+    {"$25", "3 Commons + 2 Uncommons + 1 of any choice"},
+    {"$50", "All 9 reindeer"},
 };
 
 void OpenDonateWebsite() {
@@ -307,8 +311,8 @@ void DrawHolidayEventBanner(const ImRect& bounds, app::HolidayEvent& event,
 
     const char* headline = eventActive
         ? (inner.GetWidth() >= 480.0f * scale
-            ? "Ongoing Event (Dec 18, 2026 - Jan 5, 2027)  |  Limited-time Roles, In-Game Titles & Reindeer Wheel"
-            : "Ongoing Event: Dec 18 - Jan 5  |  Holiday '26 Roles & Reindeer Wheel")
+            ? "Ongoing Event (Dec 18, 2026 - Jan 5, 2027)  |  Limited-time Roles, In-Game Titles & Reindeer"
+            : "Ongoing Event: Dec 18 - Jan 5  |  Holiday '26 Roles & Reindeer")
         : "Dec 1 - Dec 25  |  Toggle festive RocketSwap logos, start screen & Utopia Coliseum (Snowy) lobby";
     draw::TextIn(dl, type::Role::BodyStrong, inner, HexCol(0xFFF9EEu), headline, draw::Align::Left);
 
@@ -357,26 +361,30 @@ bool DrawHolidayEventModal(app::HolidayEvent& event, PageContext& context, bool 
     const auto& c = theme::C();
     const auto& m = theme::M();
     const float scale = theme::Active().scale();
-    const float width = std::min(700.0f * scale, ImGui::GetMainViewport()->Size.x - 40.0f * scale);
+    const ImVec2 viewSize = ImGui::GetMainViewport()->Size;
+    // Short windows get a wider, tighter layout without the banner picture so nothing is cut off.
+    const bool compact = viewSize.y < 780.0f * scale;
+    const float width = std::min((compact ? 860.0f : 700.0f) * scale, viewSize.x - 40.0f * scale);
     const float innerW = width - m.xxl * 2.0f;
 
     const char* intro =
         "Donations during the Holiday '26 event earn all matching base supporter roles, stackable "
-        "limited-time Holiday '26 roles, and Reindeer Wheel spins. Every unlocked role also grants a "
+        "limited-time Holiday '26 roles, and Reindeer '26 roles you pick. Every unlocked role also grants a "
         "matching in-game Rocket Swap title visible to other Rocket Swap users!";
     const char* footerNote =
-        "Pity spin at 50/50 guarantees Rare+ (28% Epic Blitzen & 10% Mythic Rudolph). "
-        "Duplicate rebate: 25% +1 spin, 1% +3 spins. Voluntary community thank-you perk for "
-        "cosmetic Discord roles & in-game titles only.";
+        "Donations add up during the event, and only your highest level counts. Choices are final. "
+        "Voluntary community thank-you perk for cosmetic Discord roles & in-game titles only.";
 
     const platform::Texture bannerTex = context.Image("images/holiday-banner.png");
-    const float bannerH = bannerTex.valid() ? std::round(108.0f * scale) : (3.0f * scale);
+    const bool showBanner = bannerTex.valid() && !compact;
+    const float bannerH = showBanner ? std::round(108.0f * scale) : (3.0f * scale);
     const float introH = draw::TextWrappedHeight(type::Role::Body, innerW, intro);
-    const float spinPillH = 28.0f * scale;
+    const float rewardCardH = 28.0f * scale;
     const float subheadH = type::LineHeight(type::Role::Caption);
-    const float tierCardH = 56.0f * scale;
-    const float reindeerChipH = 34.0f * scale;
+    const float tierCardH = (compact ? 48.0f : 56.0f) * scale;
+    const float reindeerChipH = (compact ? 30.0f : 34.0f) * scale;
     const float gridGap = m.sm;
+    const float rewardGridH = 2.0f * rewardCardH + gridGap;
     const float reindeerGridH = 3.0f * reindeerChipH + 2.0f * gridGap;
     const float noteH = draw::TextWrappedHeight(type::Role::Caption, innerW, footerNote);
 
@@ -386,14 +394,14 @@ bool DrawHolidayEventModal(app::HolidayEvent& event, PageContext& context, bool 
     const float countdownBlockH = locked ? (m.lg + countdownCaptionH + m.xs + progressH) : 0.0f;
 
     const float bodyHeight = bannerH + m.md + introH +
-                             m.md + spinPillH +
+                             m.lg + subheadH + m.xs + rewardGridH +
                              m.lg + subheadH + m.xs + tierCardH +
                              m.lg + subheadH + m.xs + reindeerGridH +
                              m.md + noteH +
                              countdownBlockH;
 
     ModalOptions options;
-    options.title = "Holiday '26 Roles & Reindeer Wheel";
+    options.title = "Holiday '26 Roles & Reindeer Collection";
     options.description = "LIMITED-TIME EVENT  ·  DEC 18, 2026 - JAN 5, 2027";
     options.icon = icons::Icon::Sparkle;
     options.width = width;
@@ -412,7 +420,7 @@ bool DrawHolidayEventModal(app::HolidayEvent& event, PageContext& context, bool 
 
     // Festive seasonal header banner (falls back to red -> gold -> green accent strip)
     const ImRect bannerRect = TakeTop(body, bannerH);
-    if (bannerTex.valid()) {
+    if (showBanner) {
         draw::ImageCover(dl, bannerTex.id, bannerTex.size, bannerRect, m.radiusMd);
         draw::RectOutline(dl, bannerRect, HexCol(0xFACC15u, 90), m.radiusMd);
     } else {
@@ -428,19 +436,27 @@ bool DrawHolidayEventModal(app::HolidayEvent& event, PageContext& context, bool 
 
     // Event description
     draw::TextWrapped(dl, type::Role::Body, TakeTop(body, introH).Min, innerW, c.textPrimary, intro);
-    SkipTop(body, m.md);
 
-    // Spin tiers row (5 pills)
-    const ImRect spinRow = TakeTop(body, spinPillH);
-    const int spinCount = static_cast<int>(std::size(kSpinTiers));
-    const float spinGap = m.xs;
-    const float spinW = (spinRow.GetWidth() - spinGap * static_cast<float>(spinCount - 1)) / static_cast<float>(spinCount);
-    for (int i = 0; i < spinCount; ++i) {
-        const float x = spinRow.Min.x + static_cast<float>(i) * (spinW + spinGap);
-        const ImRect pill(x, spinRow.Min.y, x + spinW, spinRow.Max.y);
-        Surface(pill, SurfaceLevel::Inset, m.radiusSm);
-        draw::RectOutline(dl, pill, HexCol(0xFACC15u, 90), m.radiusSm);
-        draw::TextIn(dl, type::Role::Caption, pill, HexCol(0xFDE68Au), kSpinTiers[i], draw::Align::Center);
+    // Reindeer '26 rewards per donation level (2x2 grid)
+    SkipTop(body, m.lg);
+    draw::TextIn(dl, type::Role::Caption, TakeTop(body, subheadH), c.textTertiary,
+                 "REINDEER '26 REWARDS (YOUR EVENT TOTAL, IN CAD)", draw::Align::Left);
+    SkipTop(body, m.xs);
+    const ImRect rewardGrid = TakeTop(body, rewardGridH);
+    const int rewardCols = 2;
+    const float rewardW = (rewardGrid.GetWidth() - gridGap) / static_cast<float>(rewardCols);
+    const float amountW = 32.0f * scale;
+    for (int i = 0; i < static_cast<int>(std::size(kReindeerRewards)); ++i) {
+        const float x = rewardGrid.Min.x + static_cast<float>(i % rewardCols) * (rewardW + gridGap);
+        const float y = rewardGrid.Min.y + static_cast<float>(i / rewardCols) * (rewardCardH + gridGap);
+        const ImRect card(x, y, x + rewardW, y + rewardCardH);
+        Surface(card, SurfaceLevel::Inset, m.radiusSm);
+        draw::RectOutline(dl, card, HexCol(0xFACC15u, 90), m.radiusSm);
+        ImRect inner = Inset(card, m.md, 0.0f);
+        draw::TextIn(dl, type::Role::BodyStrong, TakeLeft(inner, amountW), HexCol(0xFDE68Au),
+                     kReindeerRewards[i].amount, draw::Align::Left);
+        draw::TextIn(dl, type::Role::Caption, inner, c.textPrimary,
+                     kReindeerRewards[i].detail, draw::Align::Left);
     }
 
     // Holiday '26 Tier Roles (3 cards with official icons & color accent)
@@ -486,7 +502,7 @@ bool DrawHolidayEventModal(app::HolidayEvent& event, PageContext& context, bool 
     // Reindeer '26 Collection (3x3 grid with official reindeer icons & color accents)
     SkipTop(body, m.lg);
     draw::TextIn(dl, type::Role::Caption, TakeTop(body, subheadH), c.textTertiary,
-                 "REINDEER '26 WHEEL COLLECTION (9 ROLES & IN-GAME TITLES)", draw::Align::Left);
+                 "REINDEER '26 COLLECTION (9 ROLES & IN-GAME TITLES)", draw::Align::Left);
     SkipTop(body, m.xs);
     const ImRect grid = TakeTop(body, reindeerGridH);
     const int cols = 3;
@@ -521,7 +537,7 @@ bool DrawHolidayEventModal(app::HolidayEvent& event, PageContext& context, bool 
         draw::TextIn(dl, type::Role::Caption, rarityRect, c.textTertiary, kReindeerRoles[i].detail, draw::Align::Right);
     }
 
-    // Fine print / pity spin note
+    // Fine print
     SkipTop(body, m.md);
     draw::TextWrapped(dl, type::Role::Caption, TakeTop(body, noteH).Min, innerW, c.textSecondary, footerNote);
 

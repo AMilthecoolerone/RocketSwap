@@ -19,7 +19,7 @@ enum class BrandingSeason : int { Christmas, NewYear };
 // while the game is open; RealTime is Day when Rocket League starts between 7 AM and 5 PM.
 enum class TempleLobby : int { Day, Night, RealTime };
 
-// Limited-time Holiday '26 Roles & Reindeer Wheel event (Dec 18, 2026 - Jan 5, 2027),
+// Limited-time Holiday '26 Roles & Reindeer event (Dec 18, 2026 - Jan 5, 2027),
 // plus annual opt-in branding: Christmas (Dec 1 - Dec 25, or off-season when chosen in
 // Settings -> Appearance), then New Year (Dec 26 - Jan 2).
 class HolidayEvent {
@@ -31,7 +31,7 @@ public:
         const wchar_t* intro = nullptr;  // Rocket League start-screen logo.
     };
     static Branding AppBranding();
-    // True during the Holiday '26 Roles & Reindeer Wheel event (Dec 18, 2026 - Jan 5, 2027).
+    // True during the Holiday '26 Roles & Reindeer event (Dec 18, 2026 - Jan 5, 2027).
     static bool IsActive();
 
     // December 1 through December 25. New Year branding takes over on December 26.
