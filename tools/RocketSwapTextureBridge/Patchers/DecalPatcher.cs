@@ -1382,6 +1382,124 @@ internal static partial class DecalPatcher
 		return false;
 	}
 
+	private static bool TryDecodeSmallMip(TextureExport texture, string gameDir, out byte[] rgba)
+	{
+		rgba = Array.Empty<byte>();
+		if (string.IsNullOrEmpty(texture.TfcName) || texture.Mips.Count == 0) return false;
+		string cache = Path.Combine(gameDir, Path.GetFileName(texture.TfcName) + ".tfc");
+		if (!File.Exists(cache)) return false;
+
+		var orderedMips = texture.Mips
+			.Select(m => (Mip: m, Side: (int)Math.Sqrt(m.Format == "DXT1" ? m.DiskSize * 2 : m.Format == "A8R8G8B8" ? m.DiskSize / 4 : m.DiskSize)))
+			.Where(x => x.Side >= 16 && x.Side <= 2048)
+			.OrderBy(x => x.Side >= 64 && x.Side <= 256 ? 0 : 1)
+			.ThenBy(x => x.Side);
+
+		foreach (var (mip, side) in orderedMips)
+		{
+			try
+			{
+				using var stream = File.OpenRead(cache);
+				if (mip.TfcOff < 0 || mip.TfcOff + mip.MemSize > stream.Length || mip.MemSize > 32 * 1024 * 1024) continue;
+				stream.Position = mip.TfcOff;
+				using var reader = new BinaryReader(stream);
+				if (reader.ReadUInt32() != Magic) continue;
+				int blockSize = reader.ReadInt32();
+				reader.ReadInt32();
+				int rawSize = reader.ReadInt32();
+				if (blockSize <= 0 || rawSize != mip.DiskSize) continue;
+				int count = (rawSize + blockSize - 1) / blockSize;
+				if (count <= 0 || count > 4096) continue;
+				var sizes = new (int Packed, int Raw)[count];
+				for (int i = 0; i < count; i++) sizes[i] = (reader.ReadInt32(), reader.ReadInt32());
+				using var raw = new MemoryStream(rawSize);
+				foreach (var size in sizes)
+				{
+					if (size.Packed < 0 || size.Packed > mip.MemSize) throw new InvalidDataException();
+					byte[] packed = reader.ReadBytes(size.Packed);
+					byte[] block = BallPatcher.ZlibDecompress(packed, 0, packed.Length);
+					if (block.Length != size.Raw) throw new InvalidDataException();
+					raw.Write(block);
+				}
+				if (raw.Length != rawSize) continue;
+				byte[] rawBytes = raw.ToArray();
+				if (mip.Format == "A8R8G8B8")
+				{
+					rgba = new byte[rawBytes.Length];
+					for (int i = 0; i + 3 < rawBytes.Length; i += 4)
+					{
+						rgba[i] = rawBytes[i + 2];
+						rgba[i + 1] = rawBytes[i + 1];
+						rgba[i + 2] = rawBytes[i];
+						rgba[i + 3] = rawBytes[i + 3];
+					}
+					return true;
+				}
+				var fmt = mip.Format == "DXT1" ? CompressionFormat.Bc1 : CompressionFormat.Bc3;
+				var colors = new BCnEncoder.Decoder.BcDecoder().DecodeRaw(rawBytes, side, side, fmt);
+				rgba = new byte[colors.Length * 4];
+				for (int i = 0; i < colors.Length; i++)
+				{
+					rgba[i * 4] = colors[i].r;
+					rgba[i * 4 + 1] = colors[i].g;
+					rgba[i * 4 + 2] = colors[i].b;
+					rgba[i * 4 + 3] = colors[i].a;
+				}
+				return true;
+			}
+			catch { }
+		}
+		return false;
+	}
+
+	private static bool IsRgbChannelMaskPixels(byte[] rgba)
+	{
+		int total = rgba.Length / 4;
+		if (total == 0) return false;
+		int pureChromaticCorners = 0;
+		int midtoneColor = 0;
+		int nonBlack = 0;
+		for (int i = 0; i < rgba.Length; i += 4)
+		{
+			byte r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+			bool rLow = r <= 28, rHigh = r >= 227;
+			bool gLow = g <= 28, gHigh = g >= 227;
+			bool bLow = b <= 28, bHigh = b >= 227;
+			bool isBlack = rLow && gLow && bLow;
+			bool isWhite = rHigh && gHigh && bHigh;
+			if (!isBlack) nonBlack++;
+			if ((rLow || rHigh) && (gLow || gHigh) && (bLow || bHigh))
+			{
+				if (!isBlack && !isWhite) pureChromaticCorners++;
+			}
+			else
+			{
+				int max = Math.Max(r, Math.Max(g, b));
+				int min = Math.Min(r, Math.Min(g, b));
+				if (max - min > 18 && max < 227 && min > 12) midtoneColor++;
+			}
+		}
+		double chromaticRatio = (double)pureChromaticCorners / total;
+		double chromaticOfNonBlack = nonBlack > 0 ? (double)pureChromaticCorners / nonBlack : 0.0;
+		double midtoneRatio = (double)midtoneColor / total;
+		// Rocket League RGB channel masks pack independent binary/edge masks into pure R/G/B/C/M/Y
+		// channels (e.g. Suji, CheckWreck, Sticker Bomb), with near-zero natural midtone shading.
+		// Full-color diffuse artwork (e.g. esports decals) uses PBR albedo values rather than pure
+		// 255/0 channel corners.
+		return midtoneRatio < 0.02 && (chromaticOfNonBlack >= 0.35 || chromaticRatio >= 0.25);
+	}
+
+	private static bool IsMaskArtwork(byte[] upkData, TextureExport artwork, string gameDir)
+	{
+		if (IsMaskArtworkName(artwork.ExportName)) return true;
+		if (HasFullColorDiffuseParameter(upkData)) return false;
+		if (TryDecodeSmallMip(artwork, gameDir, out byte[] rgba))
+		{
+			return IsRgbChannelMaskPixels(rgba);
+		}
+		return false;
+	}
+
 	public static Dictionary<string, object> InspectNamedSkinArtwork(int skinId, string gameDir)
 	{
 		var skin = LookupSkinUpk(skinId);
@@ -1405,7 +1523,7 @@ internal static partial class DecalPatcher
 					["error"] = "The selected decal has no identifiable artwork texture. Choose another target decal or No Decal."
 				};
 			}
-			bool isMask = IsMaskArtworkName(artwork.ExportName) || !HasFullColorDiffuseParameter(data);
+			bool isMask = IsMaskArtwork(data, artwork, gameDir);
 			return new Dictionary<string, object> {
 				["ok"] = !isMask,
 				["isMask"] = isMask,
@@ -1868,19 +1986,6 @@ internal static partial class DecalPatcher
 					continue;
 				}
 				TextureExport artwork = skinSpecificUpk ? ResolveNamedSkinArtwork(item, candidateTextures) : null;
-				if (skinSpecificUpk && entry.Fields.Keys.Any(IsGenericArtworkField))
-				{
-					if (artwork == null)
-					{
-						text3 = "The selected decal has no identifiable artwork texture. Choose another target decal.";
-						continue;
-					}
-					if (IsMaskArtworkName(artwork.ExportName) || !HasFullColorDiffuseParameter(array5))
-					{
-						text3 = "This decal uses a color mask instead of full-color artwork, so custom colors will not display accurately. Choose a full-color decal or No Decal.";
-						continue;
-					}
-				}
 				if (!entry.Fields.Keys.Any((string fk) =>
 					(IsGenericArtworkField(fk) && skinSpecificUpk ? artwork :
 					 ResolveTextureForField(entry.BodyId, EffectiveFieldKeyForMatching(fk, entry.Fields.Count), candidateTextures, null, skinSpecificUpk, entry.BodyTextureMode)) != null))
