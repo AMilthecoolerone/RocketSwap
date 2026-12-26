@@ -1,6 +1,6 @@
 # Unreleased
 
-- Added a standalone Uninstall.exe. The Uninstall button in Settings closes RocketSwap and opens the same uninstaller.
+- Added a standalone Uninstall.exe. The Uninstall button in Settings closes RocketSwap and opens the same uninstaller. Both options remove RocketSwap Local Root CA for the current Windows user.
 - Added graphics presets, individual controls, backup and restore, and a timed FPS comparison under Settings → Performance.
 - RocketSwap Setup now lets you choose an install folder and remembers it for future installations.
 - Press Ctrl+K or click Search features in the title bar to jump to a page, plugin or settings tab.

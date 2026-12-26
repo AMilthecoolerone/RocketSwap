@@ -57,7 +57,8 @@ bool Confirm(const Plan& plan, bool& full, const wchar_t* arguments) {
     dialog.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
     dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     dialog.pszMainInstruction = L"Uninstall RocketSwap";
-    dialog.pszContent = L"Choose what to remove. Rocket League and its saves stay installed. "
+    dialog.pszContent = L"Both options remove the RocketSwap Local Root CA certificate for this Windows account. "
+                        L"Rocket League and its saves stay installed. "
                         L"Restore any textures or graphics settings you want to undo before continuing.";
     dialog.pszExpandedInformation = details.c_str();
     dialog.pszCollapsedControlText = L"Show affected folders";
@@ -103,12 +104,14 @@ HRESULT CALLBACK Progress(HWND window, UINT msg, WPARAM, LPARAM, LONG_PTR data) 
                     return Result::Failed;
                 }
                 if (!RemoveFiles(job.plan.root / L"RocketSwap.exe", false, &job.failure, &job.pending)) return Result::Failed;
+                if (!RemoveUserRoots())
+                    job.failure = L"Windows could not remove RocketSwap Local Root CA. Check Trusted Root Certification Authorities in certmgr.msc.";
                 const bool initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
                 bool ok = false;
                 try { if (initialized) ok = Cleanup(job.plan, job.full, &job.pending); } catch (...) {}
                 if (!FinishPending(job.pending)) ok = false;
                 if (initialized) CoUninitialize();
-                return ok ? Result::Complete : Result::Partial;
+                return ok && job.failure.empty() ? Result::Complete : Result::Partial;
             });
         } catch (...) {
             SendMessageW(window, TDM_SET_ELEMENT_TEXT, TDE_MAIN_INSTRUCTION, reinterpret_cast<LPARAM>(L"Could not start removal"));
@@ -123,12 +126,13 @@ HRESULT CALLBACK Progress(HWND window, UINT msg, WPARAM, LPARAM, LONG_PTR data) 
         SendMessageW(window, TDM_SET_PROGRESS_BAR_POS, 100, 0);
         const bool failed = job.result == Result::Failed;
         const wchar_t* heading = failed ? L"Could not finish uninstalling" :
-            job.result == Result::Partial ? L"Some files remain" : L"RocketSwap was uninstalled";
+            job.result == Result::Partial ? L"Removal incomplete" : L"RocketSwap was uninstalled";
         const wchar_t* text = failed ? (job.failure.empty() ? L"Could not verify the installation. Check the program folder and retry." : job.failure.c_str()) :
             job.result == Result::Partial ? L"Program files were removed. Check the desktop shortcut and selected folders for remaining files." :
             job.full ? L"Full removal finished. Rocket League and its saves were left in place." :
                        L"Your settings, presets and backups were kept.";
         std::wstring details = text;
+        if (job.result == Result::Partial && !job.failure.empty()) details += L"\n\n" + job.failure;
         if (job.pending.retrying) details += L"\n\nWindows is still using a library. Cleanup will retry for two minutes. If files remain after restarting, check:\n" + job.pending.folder.wstring();
         if (job.pending.restart) details += L"\n\nRestart Windows to finish removing files that were still in use.";
         if (!job.pending.remaining.empty())

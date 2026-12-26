@@ -159,6 +159,8 @@ Close Rocket League, then choose **Settings → General → Maintenance → Unin
 - **Remove the app only** removes this copy's program files and the desktop shortcut if it points to this installation.
 - **Full removal** also removes shared RocketSwap data for this Windows account, including profiles and recovery data, and recognized program files from adjacent Setup backups. This affects other copies of RocketSwap.
 
+Both options remove **RocketSwap Local Root CA** from the current Windows account. Other copies may ask you to trust it again.
+
 Restore any custom textures or graphics settings you want to undo first. The uninstaller leaves Rocket League and its saves in place. A temporary batch file removes the uninstaller and itself after you close the results window.
 
 ## Graphics and FPS

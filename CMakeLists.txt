@@ -134,7 +134,7 @@ add_executable(RocketSwapUninstaller WIN32 tools/uninstaller/main.cpp tools/unin
 target_include_directories(RocketSwapUninstaller PRIVATE src tools/uninstaller "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(RocketSwapUninstaller PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(RocketSwapUninstaller PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
-target_link_libraries(RocketSwapUninstaller PRIVATE shell32 ole32 uuid comctl32 advapi32)
+target_link_libraries(RocketSwapUninstaller PRIVATE shell32 ole32 uuid comctl32 advapi32 crypt32)
 set_target_properties(RocketSwapUninstaller PROPERTIES OUTPUT_NAME "Uninstall")
 add_dependencies(RocketSwap RocketSwapUninstaller)
 
@@ -142,7 +142,7 @@ add_executable(RocketSwapUninstallContracts EXCLUDE_FROM_ALL tools/uninstall-tes
 target_include_directories(RocketSwapUninstallContracts PRIVATE src tools/uninstaller "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(RocketSwapUninstallContracts PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(RocketSwapUninstallContracts PRIVATE /utf-8)
-target_link_libraries(RocketSwapUninstallContracts PRIVATE shell32 ole32 uuid)
+target_link_libraries(RocketSwapUninstallContracts PRIVATE shell32 ole32 uuid crypt32)
 
 add_executable(RocketSwapControllerHost tools/controller-host.cpp)
 set_target_properties(RocketSwapControllerHost PROPERTIES OUTPUT_NAME "RocketSwap.ControllerHost")

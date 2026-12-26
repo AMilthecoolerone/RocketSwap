@@ -11,8 +11,47 @@ void Check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
+void CheckCertificateRemoval() {
+    HCERTSTORE store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
+    Check(store != nullptr, "Cannot create isolated store");
+    HCRYPTPROV provider = 0;
+    Check(CryptAcquireContextW(&provider, nullptr, nullptr, PROV_RSA_AES, CRYPT_VERIFYCONTEXT),
+          "Cannot create temporary provider");
+    HCRYPTKEY key = 0;
+    Check(CryptGenKey(provider, AT_SIGNATURE, 2048 << 16, &key), "Cannot create temporary key");
+    auto add = [&](const wchar_t* name) {
+        BYTE bytes[256];
+        CERT_NAME_BLOB subject{sizeof(bytes), bytes};
+        Check(CertStrToNameW(X509_ASN_ENCODING, name, CERT_X500_NAME_STR, nullptr,
+                             bytes, &subject.cbData, nullptr), "Invalid fixture subject");
+        CRYPT_KEY_PROV_INFO info{};
+        info.dwKeySpec = AT_SIGNATURE;
+        auto cert = CertCreateSelfSignCertificate(provider, &subject, CERT_CREATE_SELFSIGN_NO_KEY_INFO,
+                                                  &info, nullptr, nullptr, nullptr, nullptr);
+        Check(cert && CertAddCertificateContextToStore(store, cert, CERT_STORE_ADD_NEW, nullptr),
+              "Cannot create fixture root");
+        CertFreeCertificateContext(cert);
+    };
+    add(L"O=RocketSwap, CN=RocketSwap Local Root CA");
+    add(L"O=Example, CN=RocketSwap Local Root CA");
+    add(L"O=RocketSwap, CN=RocketSwap Local Root CA");
+    CryptDestroyKey(key);
+    CryptReleaseContext(provider, 0);
+    using rs::app::uninstall::RemoveRocketSwapRoots;
+    Check(RemoveRocketSwapRoots(store), "Cannot remove rotated roots");
+    Check(RemoveRocketSwapRoots(store), "Missing root should be harmless");
+    auto remaining = CertEnumCertificatesInStore(store, nullptr);
+    wchar_t org[64]{};
+    Check(remaining && CertGetNameStringW(remaining, CERT_NAME_ATTR_TYPE, 0,
+          const_cast<char*>(szOID_ORGANIZATION_NAME), org, ARRAYSIZE(org)) && !wcscmp(org, L"Example"),
+          "Unrelated root was removed");
+    Check(!CertEnumCertificatesInStore(store, remaining), "RocketSwap root remains");
+    Check(CertCloseStore(store, CERT_CLOSE_STORE_CHECK_FLAG), "Leaked certificate reference");
+}
+
 int main() {
     try {
+        CheckCertificateRemoval();
         const auto base = fs::temp_directory_path() /
             (L"RocketSwap-uninstall-test-" + std::to_wstring(GetCurrentProcessId()));
         Check(fs::create_directory(base), "Fixture must be new");
@@ -109,7 +148,7 @@ int main() {
         fs::remove(base / L"RocketSwapApp-backup");
         fs::remove(outside);
         fs::remove(base);
-        std::cout << "PASS: mapped DLL rollback and retry, runtime files, locks, file ownership, custom location and batch cleanup\n";
+        std::cout << "PASS: isolated root certificate cleanup, mapped DLL rollback and retry, runtime files, locks, file ownership, custom location and batch cleanup\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

@@ -246,6 +246,35 @@ bool FinishPending(PendingRemoval& pending) {
     if (pending.restart) MoveFileExW(folder.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
     return pending.remaining.empty();
 }
+bool RemoveRocketSwapRoots(HCERTSTORE store) {
+    // Match the complete self-issued name from CertificateAuthority.cs, including
+    // older roots left behind by rotation or a missing data directory.
+    constexpr wchar_t expected[] = L"CN=RocketSwap Local Root CA, O=RocketSwap";
+    bool ok = true;
+    PCCERT_CONTEXT cert = nullptr;
+    while ((cert = CertEnumCertificatesInStore(store, cert)) != nullptr) {
+        auto& info = *cert->pCertInfo;
+        wchar_t subject[256]{};
+        if (CertNameToStrW(X509_ASN_ENCODING, &info.Subject, CERT_X500_NAME_STR | CERT_NAME_STR_REVERSE_FLAG,
+                           subject, ARRAYSIZE(subject)) != ARRAYSIZE(expected) ||
+            wcscmp(subject, expected) != 0 ||
+            !CertCompareCertificateName(X509_ASN_ENCODING, &info.Subject, &info.Issuer)) continue;
+        // Deletion consumes its context. Keep the enumeration reference alive.
+        if (!CertDeleteCertificateFromStore(CertDuplicateCertificateContext(cert))) ok = false;
+    }
+    const DWORD error = GetLastError();
+    return ok && (error == CRYPT_E_NOT_FOUND || error == ERROR_NO_MORE_FILES);
+}
+
+bool RemoveUserRoots() {
+    // Open only the user's physical store, excluding inherited machine roots.
+    HCERTSTORE store = CertOpenStore(CERT_STORE_PROV_SYSTEM_REGISTRY_W, 0, 0,
+        CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG, L"Root");
+    if (!store) return GetLastError() == ERROR_FILE_NOT_FOUND;
+    const bool ok = RemoveRocketSwapRoots(store);
+    return CertCloseStore(store, 0) && ok;
+}
+
 bool Cleanup(const Plan& plan, bool full, PendingRemoval* pending) {
     const auto exe = plan.root / L"RocketSwap.exe";
     bool ok = RemoveShortcut(exe);

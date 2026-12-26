@@ -1,5 +1,7 @@
 #pragma once
 #include "app/Uninstall.h"
+#include <windows.h>
+#include <wincrypt.h>
 
 namespace rs::app::uninstall {
 struct PendingRemoval {
@@ -9,6 +11,8 @@ struct PendingRemoval {
     bool retrying = false;
     std::wstring remaining;
 };
+bool RemoveRocketSwapRoots(HCERTSTORE store);
+bool RemoveUserRoots();
 bool FinishPending(PendingRemoval& pending);
 bool RemoveFiles(const std::filesystem::path& executable, bool backup = false,
                  std::wstring* failure = nullptr, PendingRemoval* pending = nullptr);
