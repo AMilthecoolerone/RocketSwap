@@ -9,6 +9,7 @@
 #include "backend/EpicGameInstall.h"
 #include "backend/SaveHelperVersion.h"
 #include "app/HolidayEvent.h"
+#include "app/NewYear.h"
 #include "ui/ConsoleLog.h"
 #include <array>
 #include <cmath>
@@ -413,6 +414,10 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     const float repairWidth = ButtonWidth(repairLabel, action);
     const float fixWidth = ButtonWidth(fixLabel, action);
     const float fixHeight = height(fixHelp, fixWidth);
+    const char* uninstallHelp = game.running ? "Close Rocket League first." :
+        "Close RocketSwap and open Uninstall.exe.";
+    const float uninstallWidth = ButtonWidth("Uninstall", action);
+    const float uninstallHeight = height(uninstallHelp, uninstallWidth);
 
     // Snapshot & animate guided repair dropdown before laying out Maintenance panel
     std::vector<RepairStepData> repairStepsSnapshot;
@@ -504,7 +509,7 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     repairDropdownHeight_ += (targetDropH - repairDropdownHeight_) * (1.0f - std::exp(-12.0f * dt));
     if (std::fabs(targetDropH - repairDropdownHeight_) < 0.5f) repairDropdownHeight_ = targetDropH;
 
-    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight + repairDropdownHeight_);
+    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight + repairDropdownHeight_ + uninstallHeight);
     action.disabled = game.running || repairing_;
     if (Button("##repairLaunch", row(repairRows, m.rowHeight, "Repair RocketSwap", nullptr,
                                     repairWidth, ButtonHeight(action.size), false), repairLabel, action)) {
@@ -627,6 +632,18 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     draw::TextIn(dl, type::Role::BodyStrong,
                  row(repairRows, m.rowHeight, "RocketSwap playtime", nullptr, playtimeWidth, m.controlSm, true),
                  c.textSecondary, playtime.c_str(), draw::Align::Right);
+    auto remove = action;
+    remove.variant = ButtonVariant::Danger;
+    remove.disabled = game.running || repairing_ || backend::launchPreparing.load();
+    if (Button("##uninstallRocketSwap", row(repairRows, uninstallHeight, "Uninstall RocketSwap",
+               uninstallHelp, uninstallWidth, ButtonHeight(remove.size), true), "Uninstall", remove)) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(ExeRoot() / L"Uninstall.exe", ec))
+            context.state->settings.uninstallRequested = true;
+        else
+            PushToast(ToastTone::Error, "Uninstaller unavailable",
+                      "Check that Uninstall.exe is next to RocketSwap.exe.");
+    }
     note(itemsFixStatus_);
     SkipTop(area, m.x3l);
 
@@ -801,7 +818,7 @@ void SettingsPage::DrawHealth(ImRect& area, PageContext& context) {
         const auto tools = ExeRoot() / L"assets" / L"tools";
         bool helpers = true;
         for (const auto* file : {L"save-data/RocketSwap.SaveDataBridge.exe", L"rank/RocketSwap.RankSpoofBridge.exe",
-             L"rank/backend/rank_spoof.exe", L"rank/backend/items.json", L"rank/backend/texconv.exe",
+             L"rank/backend/rank_spoof.exe", L"rank/backend/texconv.exe",
              L"rocketswap-textures/RocketSwap.Textures.exe", L"custom-textures/runtime/rocketswap_custom_texture_injector.exe"})
             helpers &= std::filesystem::is_regular_file(tools / file, ec);
         const bool saveHelperCurrent = !helpers ||
@@ -964,8 +981,9 @@ void SettingsPage::DrawAbout(ImRect& area, PageContext& context) {
 
         const float mark = std::round(48.0f * scale);
         const ImRect markBox = LeftCenter(inner, ImVec2(mark, mark));
-        platform::Texture logo = app::HolidayEvent::IsChristmasBrandingActive()
-            ? context.Image("images/logo-christmas.png")
+        const auto seasonalLogo = app::HolidayEvent::AppBranding().logo;
+        platform::Texture logo = seasonalLogo
+            ? context.Image(seasonalLogo)
             : platform::Texture{};
         if (!logo.valid()) logo = context.Image("images/logo.png");
         if (logo.valid()) {
@@ -1068,6 +1086,94 @@ void SettingsPage::DrawLanguageSettings(ImRect& area, PageContext& context) {
     }
     SkipTop(area, m.x4l);
 }
+
+namespace {
+
+// Off / Intro only / Intro + lobby tiles for one branding season.
+void DrawBrandingTiles(ImRect& area, float width, float innerW, app::BrandingSeason season, PageContext& context) {
+    const auto& c = theme::C();
+    const auto& m = theme::M();
+    const float scale = theme::Active().scale();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const BrandingText& text = TextFor(season);
+    ImGui::PushID(text.name);
+    SectionHeading(TakeTop(area, SectionHeadingHeight(text.name, text.settings, width) + m.md),
+                   text.name, text.settings);
+
+    struct Option {
+        app::BrandingMode mode;
+        const char* id;
+        const char* title;
+        const char* subtitle;
+        uint32_t rgb;
+    };
+    const std::string lobbySubtitle = std::string("Intro branding + ") + text.arena;
+    const Option options[] = {
+        {app::BrandingMode::Off, "##brandingOff", "Off",
+         "Standard logos, start screen & lobby", 0x94A3B8u},
+        {app::BrandingMode::IntroOnly, "##brandingIntro", "Intro branding only",
+         text.introTile, 0x38BDF8u},
+        {app::BrandingMode::IntroAndLobby, "##brandingBoth", text.lobbyTile,
+         lobbySubtitle.c_str(), 0x22C55Eu},
+    };
+    const auto active = app::HolidayEvent::ActiveBranding(season);
+    const auto grid = ComputeGrid(innerW, 210.0f * scale, m.md, 1, 3);
+    const float tileH = std::round(64.0f * scale);
+    const int rows = (3 + grid.columns - 1) / grid.columns;
+    const float gridH = rows * tileH + std::max(0, rows - 1) * grid.gap;
+    const bool pickTemple = season == app::BrandingSeason::NewYear && active == app::BrandingMode::IntroAndLobby;
+    const float pickerH = pickTemple ? m.md + TempleLobbyPickerHeight() : 0.0f;
+    const ImRect panel = TakeTop(area, gridH + pickerH + m.xl * 2.0f);
+    Surface(panel);
+    const ImRect tiles = Inset(panel, m.xl, m.xl);
+    if (pickTemple && DrawTempleLobbyPicker(ImRect(tiles.Min.x, tiles.Min.y + gridH + m.md, tiles.Max.x, tiles.Max.y), context)) {
+        PushToast(ToastTone::Success, BrandingArena(season), "Your main menu changes in a few seconds, or the next time you start Rocket League.");
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        const auto& opt = options[i];
+        const float x = tiles.Min.x + (i % grid.columns) * (grid.cellWidth + grid.gap);
+        const float y = tiles.Min.y + (i / grid.columns) * (tileH + grid.gap);
+        const ImRect tile = Snap(ImRect(x, y, x + grid.cellWidth, y + tileH));
+        const auto hit = Interactive(opt.id, tile);
+        if (!hit.visible) continue;
+        const bool selected = active == opt.mode;
+        if (hit.pressed && !selected) {
+            ApplyBrandingChoice(season, opt.mode, context, true);
+            PushToast(ToastTone::Success, std::string(text.name) + " updated",
+                      opt.mode == app::BrandingMode::Off ? std::string("Standard RocketSwap branding restored.")
+                      : opt.mode == app::BrandingMode::IntroOnly
+                          ? std::string(text.introTile) + " enabled."
+                          : "Festive logos, start screen & " + BrandingArena(season) + " lobby enabled.");
+        }
+        const ImU32 swatch = theme::Hex(opt.rgb);
+        const ImU32 fill = selected
+            ? theme::Flatten(c.surface, theme::WithAlpha(swatch, 0.14f))
+            : theme::Mix(c.surfaceInset, c.surfaceHover, hit.hover);
+        const ImU32 border = selected ? swatch : theme::Mix(c.border, c.borderStrong, hit.hover);
+        draw::Panel(dl, tile, fill, border, m.radiusMd);
+        draw::FocusRing(dl, tile, m.radiusMd, hit.focus);
+
+        ImRect inner = Inset(tile, m.lg, m.sm);
+        if (selected) {
+            const ImRect check = TakeRight(inner, m.iconMd);
+            icons::DrawCentered(dl, icons::Icon::Check, check.GetCenter(), m.iconSm, swatch);
+            inner.Max.x -= m.xs;
+        }
+        const float titleH = type::LineHeight(type::Role::BodyStrong);
+        const float subH = type::LineHeight(type::Role::Caption);
+        const float textY = std::round(inner.GetCenter().y - (titleH + subH + m.xxs) * 0.5f);
+        draw::TextIn(dl, selected ? type::Role::BodyStrong : type::Role::Body,
+                     ImRect(inner.Min.x, textY, inner.Max.x, textY + titleH),
+                     selected ? c.textPrimary : c.textSecondary, opt.title, draw::Align::Left);
+        draw::TextIn(dl, type::Role::Caption,
+                     ImRect(inner.Min.x, textY + titleH + m.xxs, inner.Max.x, textY + titleH + m.xxs + subH),
+                     c.textTertiary, opt.subtitle, draw::Align::Left);
+    }
+    ImGui::PopID();
+}
+
+}  // namespace
 
 void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
     const auto& m = theme::M();
@@ -1180,77 +1286,11 @@ void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
     }
 
     SkipTop(area, m.x3l);
-    const char* xmasDesc =
-        "Toggle seasonal Christmas logos, taskbar icon, Rocket League start-screen branding, and the "
-        "Utopia Coliseum (Snowy) lobby. Auto-reverts on Jan 6 unless enabled here off-season.";
-    SectionHeading(TakeTop(area, SectionHeadingHeight("Christmas Branding", xmasDesc, width) + m.md),
-                   "Christmas Branding", xmasDesc);
-
-    struct XmasOption {
-        app::ChristmasBrandingMode mode;
-        const char* id;
-        const char* title;
-        const char* subtitle;
-        uint32_t rgb;
-    };
-    static constexpr XmasOption kXmasOptions[] = {
-        {app::ChristmasBrandingMode::Off, "##xmasModeOff", "Off",
-         "Standard logos, start screen & lobby", 0x94A3B8u},
-        {app::ChristmasBrandingMode::IntroOnly, "##xmasModeIntro", "Intro branding only",
-         "Christmas logos, snow & start screen", 0x38BDF8u},
-        {app::ChristmasBrandingMode::IntroAndLobby, "##xmasModeBoth", "Intro + Snowy lobby",
-         "Intro branding + Utopia Coliseum (Snowy)", 0x22C55Eu},
-    };
-    const auto activeXmas = app::HolidayEvent::ActiveChristmasBranding();
-    const auto xmasGrid = ComputeGrid(innerW, 210.0f * scale, m.md, 1, 3);
-    const float xmasTileH = std::round(64.0f * scale);
-    const int xmasRows = (3 + xmasGrid.columns - 1) / xmasGrid.columns;
-    const float xmasGridH = xmasRows * xmasTileH + std::max(0, xmasRows - 1) * xmasGrid.gap;
-    const ImRect xmasPanel = TakeTop(area, xmasGridH + m.xl * 2.0f);
-    Surface(xmasPanel);
-    const ImRect xmasTiles = Inset(xmasPanel, m.xl, m.xl);
-
-    for (int i = 0; i < 3; ++i) {
-        const auto& opt = kXmasOptions[i];
-        const float x = xmasTiles.Min.x + (i % xmasGrid.columns) * (xmasGrid.cellWidth + xmasGrid.gap);
-        const float y = xmasTiles.Min.y + (i / xmasGrid.columns) * (xmasTileH + xmasGrid.gap);
-        const ImRect tile = Snap(ImRect(x, y, x + xmasGrid.cellWidth, y + xmasTileH));
-        const auto hit = Interactive(opt.id, tile);
-        if (!hit.visible) continue;
-        const bool selected = activeXmas == opt.mode;
-        if (hit.pressed && !selected) {
-            ApplyChristmasBrandingChoice(opt.mode, context, true);
-            PushToast(ToastTone::Success, "Christmas Branding updated",
-                      opt.mode == app::ChristmasBrandingMode::Off
-                          ? "Standard RocketSwap branding restored."
-                          : (opt.mode == app::ChristmasBrandingMode::IntroOnly
-                              ? "Christmas logos & start screen enabled."
-                              : "Christmas logos, start screen & Utopia Coliseum (Snowy) lobby enabled."));
-        }
-        const ImU32 swatch = theme::Hex(opt.rgb);
-        const ImU32 fill = selected
-            ? theme::Flatten(c.surface, theme::WithAlpha(swatch, 0.14f))
-            : theme::Mix(c.surfaceInset, c.surfaceHover, hit.hover);
-        const ImU32 border = selected ? swatch : theme::Mix(c.border, c.borderStrong, hit.hover);
-        draw::Panel(dl, tile, fill, border, m.radiusMd);
-        draw::FocusRing(dl, tile, m.radiusMd, hit.focus);
-
-        ImRect inner = Inset(tile, m.lg, m.sm);
-        if (selected) {
-            const ImRect check = TakeRight(inner, m.iconMd);
-            icons::DrawCentered(dl, icons::Icon::Check, check.GetCenter(), m.iconSm, swatch);
-            inner.Max.x -= m.xs;
-        }
-        const float titleH = type::LineHeight(type::Role::BodyStrong);
-        const float subH = type::LineHeight(type::Role::Caption);
-        const float textY = std::round(inner.GetCenter().y - (titleH + subH + m.xxs) * 0.5f);
-        draw::TextIn(dl, selected ? type::Role::BodyStrong : type::Role::Body,
-                     ImRect(inner.Min.x, textY, inner.Max.x, textY + titleH),
-                     selected ? c.textPrimary : c.textSecondary, opt.title, draw::Align::Left);
-        draw::TextIn(dl, type::Role::Caption,
-                     ImRect(inner.Min.x, textY + titleH + m.xxs, inner.Max.x, textY + titleH + m.xxs + subH),
-                     c.textTertiary, opt.subtitle, draw::Align::Left);
+    if (app::NewYear::Now().year) {
+        DrawBrandingTiles(area, width, innerW, app::BrandingSeason::NewYear, context);
+        SkipTop(area, m.x3l);
     }
+    DrawBrandingTiles(area, width, innerW, app::BrandingSeason::Christmas, context);
 
     SkipTop(area, PageBottomPadding());
 }

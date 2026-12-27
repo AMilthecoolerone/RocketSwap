@@ -17,9 +17,11 @@ int main() {
         {"System.InvalidOperationException: Safe paint blocked: multiple swaps use Boost_Sparkles_SF.upk. A painted donor package cannot be shared.     at RocketSwapRedirect.RedirectEngine.BuildAuxiliaryFiles", "RS-I05"},
         {"Wheel camber skipped 1 car(s) whose game files are a version RocketSwap does not support yet: body_berry_SF.upk. [RS-P05]", "RS-P05"},
         {"Wheel camber was skipped because the game file TAGame.upk is a version RocketSwap does not support. [RS-P05]", "RS-P05"},
+        {"Live appearance changes were skipped because the game file MENU_Main_p.upk is a version RocketSwap does not support. [RS-P05]", "RS-P05"},
         {"Ambiguous [RS-S03] {private-user:secret}", "RS-S03"},
         {"Locked [RS-S04] C:\\private-user\\player.save", "RS-S04"},
         {"Pending [RS-S05] C:\\private-user\\backup.save", "RS-S05"},
+        {"Blocked [RS-S09] C:\\private-user\\player.save", "RS-S09"},
         {"Another app is using a required local port. Close other RocketSwap copies or game customization tools, then retry. [RS-H01]\nTechnical cause:\nSystem.InvalidOperationException: C:\\private-user\\proxy.cs", "RS-H01"},
         {"Windows blocked the required changes. Run RocketSwap as administrator and check your security app's blocked actions. [RS-H01]\nTechnical cause:\nSystem.UnauthorizedAccessException: private-user", "RS-H01"},
         // Report 33: a swap engine that cannot start names the Windows reason, not RS-P06.
@@ -88,6 +90,8 @@ int main() {
     // underglow/camber cases keep their own wording.
     const auto cars = rs::ui::PublicError("Wheel camber skipped 1 car(s): body_berry_SF.upk. [RS-P05]\nTechnical cause:\nx");
     const auto file = rs::ui::PublicError("Underglow was skipped because the game file TAGame.upk is a version RocketSwap does not support. [RS-P05]");
+    const auto menu = rs::ui::PublicError("Live appearance changes were skipped because the game file MENU_Main_p.upk is a version RocketSwap does not support. [RS-P05]");
+    if (menu.find("lobby backgrounds") == std::string::npos) throw std::runtime_error("Lobby menu RS-P05 message mapped incorrectly: " + menu);
     if (cars.find("Profile Pictures") != std::string::npos || file.find("Profile Pictures") != std::string::npos ||
         cars.find("cars whose game files") == std::string::npos || file.find("Verify game files") == std::string::npos ||
         cars.find("body_berry") != std::string::npos || file.find("TAGame") != std::string::npos)

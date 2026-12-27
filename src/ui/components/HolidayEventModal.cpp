@@ -9,6 +9,7 @@
 #include <iterator>
 #include <string>
 
+#include "backend/LobbyAppearanceChanged.h"
 #include "ui/components/Button.h"
 #include "ui/components/Modal.h"
 #include "ui/components/Panel.h"
@@ -16,6 +17,7 @@
 #include "ui/core/AnimatedBackground.h"
 #include "ui/core/Draw.h"
 #include "ui/core/Layout.h"
+#include "ui/core/Widget.h"
 #include "ui/theme/Theme.h"
 #include "ui/theme/Typography.h"
 
@@ -77,12 +79,129 @@ void DrawRoleIcon(ImDrawList* dl, PageContext& context, const char* path, const 
 
 }  // namespace
 
-void ApplyChristmasBrandingChoice(app::ChristmasBrandingMode mode, PageContext& context,
-                                  bool markPromptSeen) {
-    app::HolidayEvent::SaveChristmasBranding(mode, markPromptSeen);
-    if (context.state != nullptr) {
+const BrandingText& TextFor(app::BrandingSeason season) {
+    static constexpr BrandingText christmas{
+        "Christmas Branding",
+        "SEASONAL THEME  ·  DEC 1 - DEC 25  ·  REVERTS AUTOMATICALLY ON DEC 26",
+        "Celebrate the holidays with festive RocketSwap & Rocket League visuals! Pick your preferred "
+        "option below. You can toggle or change this anytime from the top banner or Settings -> Appearance "
+        "(and it automatically reverts to standard branding on December 26).",
+        "Switches the RocketSwap logo, taskbar/tray icon, snow background, and the Rocket League start "
+        "screen to the Christmas versions. Your in-game lobby stays untouched.",
+        "Includes everything in Intro branding only, plus sets your Rocket League main menu lobby to "
+        "Utopia Coliseum (Snowy) with zero extra launch time (switch to Intro only or Off anytime to pick "
+        "another lobby).",
+        "Toggle seasonal Christmas logos, taskbar icon, Rocket League start-screen branding, and the "
+        "Utopia Coliseum (Snowy) lobby. Auto-reverts on Dec 26 unless enabled here off-season.",
+        "Christmas logos, snow & start screen",
+        "Intro + Snowy lobby",
+        "MMBG_UtopiaSnow",
+        "Utopia Coliseum (Snowy)",
+        "images/holiday-banner.png",
+    };
+    static constexpr BrandingText newYear{
+        "New Year Branding",
+        "SEASONAL THEME  ·  DEC 26 - JAN 2  ·  REVERTS AUTOMATICALLY ON JAN 3",
+        "Ring in the New Year with festive RocketSwap & Rocket League visuals! You can change this "
+        "anytime from the top banner or Settings -> Appearance.",
+        "New Year RocketSwap logo, icon and Rocket League start screen. Your lobby stays untouched.",
+        "Everything in Intro branding only, plus the Forbidden Temple main menu lobby. Pick your version:",
+        "Toggle the New Year logos, taskbar icon, Rocket League start-screen branding, and the "
+        "Forbidden Temple lobby. Auto-reverts on Jan 3.",
+        "New Year logos & start screen",
+        "Intro + Forbidden Temple",
+        "MMBG_China",
+        "Forbidden Temple",
+        "images/new-year/branding.jpg",
+    };
+    return season == app::BrandingSeason::NewYear ? newYear : christmas;
+}
+
+namespace {
+constexpr const char* kTempleLobbyNames[] = {"Day", "Night", "Real time"};
+constexpr char kTempleLobbyNote[] =
+    "Real time picks Day (7 AM to 5 PM) or Night from your clock when you start Rocket League.";
+}  // namespace
+
+std::string BrandingArena(app::BrandingSeason season) {
+    const std::string arena = TextFor(season).arena;
+    if (season != app::BrandingSeason::NewYear) return arena;
+    return arena + " (" + kTempleLobbyNames[static_cast<int>(app::HolidayEvent::NewYearLobby())] + ")";
+}
+
+float TempleLobbyPickerHeight() {
+    return std::round(64.0f * theme::Active().scale()) + theme::M().xs + type::LineHeight(type::Role::Caption);
+}
+
+bool DrawTempleLobbyPicker(const ImRect& bounds, PageContext& context) {
+    const auto& c = theme::C();
+    const auto& m = theme::M();
+    const float scale = theme::Active().scale();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const platform::Texture day = context.Image("map-previews/chn_stadium_day_p.jpg");
+    const platform::Texture night = context.Image("map-previews/chn_stadium_p.jpg");
+    const auto current = app::HolidayEvent::NewYearLobby();
+    const float tileW = (bounds.GetWidth() - m.sm * 2.0f) / 3.0f;
+    const float tileH = std::round(64.0f * scale);
+    const float bandH = std::round(24.0f * scale);
+    bool changed = false;
+
+    for (int i = 0; i < 3; ++i) {
+        const auto lobby = static_cast<app::TempleLobby>(i);
+        const float x = bounds.Min.x + static_cast<float>(i) * (tileW + m.sm);
+        const ImRect tile = Snap(ImRect(x, bounds.Min.y, x + tileW, bounds.Min.y + tileH));
+        const std::string id = std::string("##templeLobby") + std::to_string(i);
+        const Interaction hit = Interactive(id.c_str(), tile);
+        if (hit.hovered) SetCursor(Cursor::Hand);
+        if (hit.pressed && current != lobby && app::HolidayEvent::SaveNewYearLobby(lobby)) {
+            backend::NotifyLobbyAppearanceChanged();  // An open game switches right away.
+            changed = true;
+        }
+        if (!hit.visible) continue;
+
+        const bool selected = current == lobby;
+        const int lum = static_cast<int>(170.0f + 85.0f * std::max(hit.hover, selected ? 1.0f : 0.0f));
+        const ImU32 tint = IM_COL32(lum, lum, lum, 255);
+        draw::Rect(dl, tile, c.surfaceInset, m.radiusMd);
+        const auto picture = [&](const platform::Texture& tex) {
+            if (tex.valid()) draw::ImageCover(dl, tex.id, tex.size, tile, m.radiusMd, tint);
+        };
+        picture(lobby == app::TempleLobby::Night ? night : day);
+        if (lobby == app::TempleLobby::RealTime) {
+            // Half day, half night.
+            const float mid = std::round(tile.GetCenter().x);
+            dl->PushClipRect(ImVec2(mid, tile.Min.y), tile.Max, true);
+            picture(night);
+            dl->PopClipRect();
+            dl->AddLine(ImVec2(mid, tile.Min.y), ImVec2(mid, tile.Max.y), IM_COL32(255, 255, 255, 150), 1.0f);
+        }
+
+        const ImRect band(tile.Min.x, tile.Max.y - bandH, tile.Max.x, tile.Max.y);
+        dl->AddRectFilled(band.Min, band.Max, IM_COL32(0, 0, 0, 175), m.radiusMd, ImDrawFlags_RoundCornersBottom);
+        ImRect label = Inset(band, m.md, 0.0f);
+        if (selected) {
+            const ImRect check = TakeRight(label, m.iconSm);
+            icons::DrawCentered(dl, icons::Icon::Check, check.GetCenter(), m.iconSm, HexCol(0x22C55Eu));
+        }
+        draw::TextIn(dl, type::Role::BodyStrong, label, IM_COL32(255, 255, 255, 240),
+                     kTempleLobbyNames[i], draw::Align::Left);
+        draw::RectOutline(dl, tile, selected ? HexCol(0x22C55Eu) : theme::Mix(c.border, c.borderStrong, hit.hover),
+                          m.radiusMd, selected ? 2.0f * scale : 1.0f);
+        draw::FocusRing(dl, tile, m.radiusMd, hit.focus);
+    }
+    draw::TextIn(dl, type::Role::Caption, ImRect(bounds.Min.x, bounds.Min.y + tileH + m.xs, bounds.Max.x, bounds.Max.y),
+                 c.textTertiary, kTempleLobbyNote, draw::Align::Left);
+    return changed;
+}
+
+void ApplyBrandingChoice(app::BrandingSeason season, app::BrandingMode mode, PageContext& context,
+                         bool markPromptSeen) {
+    app::HolidayEvent::SaveBranding(season, mode, markPromptSeen);
+    backend::NotifyLobbyAppearanceChanged();
+    // Snow comes with Christmas. New Year keeps the background the player picked.
+    if (context.state != nullptr && season == app::BrandingSeason::Christmas) {
         auto& bg = context.state->preferences.animatedBackground;
-        if (mode == app::ChristmasBrandingMode::Off) {
+        if (mode == app::BrandingMode::Off) {
             if (bg == kSnowBackground) bg = kOffBackground;
         } else {
             bg = kSnowBackground;
@@ -91,13 +210,15 @@ void ApplyChristmasBrandingChoice(app::ChristmasBrandingMode mode, PageContext& 
 }
 
 void DrawHolidayEventBanner(const ImRect& bounds, app::HolidayEvent& event,
-                            app::ChristmasBrandingPrompt& brandingPrompt, PageContext& context) {
+                            app::BrandingPrompt& brandingPrompt, PageContext& context) {
     const auto& m = theme::M();
     const float scale = theme::Active().scale();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const bool eventActive = app::HolidayEvent::IsActive();
-    const auto activeBranding = app::HolidayEvent::ActiveChristmasBranding();
-    const bool brandingOn = activeBranding != app::ChristmasBrandingMode::Off;
+    const auto activeBranding = app::HolidayEvent::ActiveBranding(app::BrandingSeason::Christmas);
+    const bool brandingOn = activeBranding != app::BrandingMode::Off;
+    // The event outlasts Christmas, so its last days have no Christmas switch.
+    const bool showBranding = brandingOn || app::HolidayEvent::IsChristmasSeason();
 
     ImRect inner = Inset(bounds, m.xl, m.sm);
 
@@ -116,10 +237,11 @@ void DrawHolidayEventBanner(const ImRect& bounds, app::HolidayEvent& event,
 
     char brandingLabel[64];
     std::snprintf(brandingLabel, sizeof(brandingLabel), "Christmas: %s",
-                  app::HolidayEvent::ChristmasBrandingShortLabel(activeBranding));
+                  app::HolidayEvent::BrandingShortLabel(activeBranding));
     const float brandingIconSz = 16.0f * scale;
-    const float brandingW = brandingIconSz + m.xs +
-                            type::Measure(type::Role::BodyStrong, brandingLabel).x + 22.0f * scale;
+    const float brandingW = showBranding
+        ? brandingIconSz + m.xs + type::Measure(type::Role::BodyStrong, brandingLabel).x + 22.0f * scale
+        : 0.0f;
     ImRect brandingSlot = TakeRight(inner, brandingW);
     const ImRect brandingRect(brandingSlot.Min.x, brandingSlot.GetCenter().y - pillH * 0.5f,
                               brandingSlot.Max.x, brandingSlot.GetCenter().y + pillH * 0.5f);
@@ -132,9 +254,13 @@ void DrawHolidayEventBanner(const ImRect& bounds, app::HolidayEvent& event,
     const bool bannerClickedRaw = ImGui::InvisibleButton("##holidayEventBanner", bounds.GetSize());
     const bool bannerHoveredRaw = ImGui::IsItemHovered();
 
-    ImGui::SetCursorScreenPos(brandingRect.Min);
-    const bool brandingClicked = ImGui::InvisibleButton("##christmasBrandingBannerBtn", brandingRect.GetSize());
-    const bool brandingHovered = ImGui::IsItemHovered();
+    bool brandingClicked = false;
+    bool brandingHovered = false;
+    if (showBranding) {
+        ImGui::SetCursorScreenPos(brandingRect.Min);
+        brandingClicked = ImGui::InvisibleButton("##christmasBrandingBannerBtn", brandingRect.GetSize());
+        brandingHovered = ImGui::IsItemHovered();
+    }
     const bool bannerHovered = bannerHoveredRaw && !brandingHovered;
     const bool bannerClicked = bannerClickedRaw && !brandingClicked && !brandingHovered;
     if (brandingHovered || bannerHovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -183,23 +309,25 @@ void DrawHolidayEventBanner(const ImRect& bounds, app::HolidayEvent& event,
         ? (inner.GetWidth() >= 480.0f * scale
             ? "Ongoing Event (Dec 18, 2026 - Jan 5, 2027)  |  Limited-time Roles, In-Game Titles & Reindeer Wheel"
             : "Ongoing Event: Dec 18 - Jan 5  |  Holiday '26 Roles & Reindeer Wheel")
-        : "Dec 1 - Jan 5  |  Toggle festive RocketSwap logos, start screen & Utopia Coliseum (Snowy) lobby";
+        : "Dec 1 - Dec 25  |  Toggle festive RocketSwap logos, start screen & Utopia Coliseum (Snowy) lobby";
     draw::TextIn(dl, type::Role::BodyStrong, inner, HexCol(0xFFF9EEu), headline, draw::Align::Left);
 
     // Draw Christmas Branding pill button
-    const ImU32 brandBg = brandingHovered
-        ? (brandingOn ? HexCol(0x9A1C28u) : HexCol(0x3B1A22u))
-        : (brandingOn ? HexCol(0x7F1D1Du) : HexCol(0x281319u, 225));
-    const ImU32 brandBorder = brandingOn ? HexCol(0xFACC15u, 200) : HexCol(0xFCA5A5u, 130);
-    draw::Rect(dl, brandingRect, brandBg, m.radiusMd);
-    draw::RectOutline(dl, brandingRect, brandBorder, m.radiusMd);
-    ImRect brandInner = Inset(brandingRect, 10.0f * scale, 0.0f);
-    ImRect bIconSlot = TakeLeft(brandInner, brandingIconSz);
-    const ImRect bIconBox(bIconSlot.Min.x, bIconSlot.GetCenter().y - brandingIconSz * 0.5f,
-                          bIconSlot.Max.x, bIconSlot.GetCenter().y + brandingIconSz * 0.5f);
-    DrawRoleIcon(dl, context, "images/logo-christmas.png", bIconBox);
-    brandInner.Min.x += m.xs;
-    draw::TextIn(dl, type::Role::BodyStrong, brandInner, HexCol(0xFFFDF5u), brandingLabel, draw::Align::Left);
+    if (showBranding) {
+        const ImU32 brandBg = brandingHovered
+            ? (brandingOn ? HexCol(0x9A1C28u) : HexCol(0x3B1A22u))
+            : (brandingOn ? HexCol(0x7F1D1Du) : HexCol(0x281319u, 225));
+        const ImU32 brandBorder = brandingOn ? HexCol(0xFACC15u, 200) : HexCol(0xFCA5A5u, 130);
+        draw::Rect(dl, brandingRect, brandBg, m.radiusMd);
+        draw::RectOutline(dl, brandingRect, brandBorder, m.radiusMd);
+        ImRect brandInner = Inset(brandingRect, 10.0f * scale, 0.0f);
+        ImRect bIconSlot = TakeLeft(brandInner, brandingIconSz);
+        const ImRect bIconBox(bIconSlot.Min.x, bIconSlot.GetCenter().y - brandingIconSz * 0.5f,
+                              bIconSlot.Max.x, bIconSlot.GetCenter().y + brandingIconSz * 0.5f);
+        DrawRoleIcon(dl, context, "images/logo-christmas.png", bIconBox);
+        brandInner.Min.x += m.xs;
+        draw::TextIn(dl, type::Role::BodyStrong, brandInner, HexCol(0xFFFDF5u), brandingLabel, draw::Align::Left);
+    }
 
     // Draw "View event" CTA pill (Dec 18 - Jan 5)
     if (eventActive) {
@@ -208,12 +336,8 @@ void DrawHolidayEventBanner(const ImRect& bounds, app::HolidayEvent& event,
         draw::TextIn(dl, type::Role::BodyStrong, ctaRect, HexCol(0xFFFFFFu), ctaText, draw::Align::Center);
     }
 
-    if (brandingClicked) {
-        brandingPrompt.OpenManually();
-    } else if (bannerClicked) {
-        if (eventActive) event.OpenManually();
-        else brandingPrompt.OpenManually();
-    }
+    if (bannerClicked && eventActive) event.OpenManually();
+    else if (brandingClicked || bannerClicked) brandingPrompt.OpenManually(app::BrandingSeason::Christmas);
 }
 
 bool DrawHolidayEventModal(app::HolidayEvent& event, PageContext& context, bool canPresent) {
@@ -447,9 +571,8 @@ bool DrawHolidayEventModal(app::HolidayEvent& event, PageContext& context, bool 
     return dismissed;
 }
 
-bool DrawChristmasBrandingModal(app::ChristmasBrandingPrompt& prompt, PageContext& context,
-                                bool canPresent) {
-    constexpr char id[] = "##christmasBrandingModal";
+bool DrawBrandingModal(app::BrandingPrompt& prompt, PageContext& context, bool canPresent) {
+    constexpr char id[] = "##brandingModal";
     const bool alreadyOpen = ImGui::IsPopupOpen(id);
     const bool otherPopup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 
@@ -468,45 +591,46 @@ bool DrawChristmasBrandingModal(app::ChristmasBrandingPrompt& prompt, PageContex
     const float width = std::min(680.0f * scale, ImGui::GetMainViewport()->Size.x - 40.0f * scale);
     const float innerW = width - m.xxl * 2.0f;
 
-    const char* intro =
-        "Celebrate the holidays with festive RocketSwap & Rocket League visuals! Pick your preferred "
-        "option below. You can toggle or change this anytime from the top banner or Settings -> Theme "
-        "(and it automatically reverts to standard branding on January 6).";
+    const auto season = prompt.season();
+    const BrandingText& text = TextFor(season);
+    const std::string name = text.name;
+    const std::string noThanksDescription =
+        "Keeps the standard RocketSwap app logo, normal Rocket League start screen, and your current lobby. "
+        "You can turn " + name + " on anytime later.";
 
     struct OptionInfo {
-        app::ChristmasBrandingMode mode;
+        app::BrandingMode mode;
         const char* title;
         const char* badge;
         const char* description;
         uint32_t accentRgb;
     };
-    static constexpr OptionInfo kOptions[] = {
+    const OptionInfo kOptions[] = {
         {
-            app::ChristmasBrandingMode::Off,
+            app::BrandingMode::Off,
             "No, thanks (Maybe later)",
             nullptr,
-            "Keeps the standard RocketSwap app logo, normal Rocket League start screen, and your current lobby. You can turn Christmas Branding on anytime later.",
+            noThanksDescription.c_str(),
             0x94A3B8u
         },
         {
-            app::ChristmasBrandingMode::IntroOnly,
+            app::BrandingMode::IntroOnly,
             "Intro branding only",
             nullptr,
-            "Switches the RocketSwap logo, taskbar/tray icon, snow background, and the Rocket League start screen to the Christmas versions. Your in-game lobby stays untouched.",
+            text.introOnly,
             0x38BDF8u
         },
         {
-            app::ChristmasBrandingMode::IntroAndLobby,
+            app::BrandingMode::IntroAndLobby,
             "Intro branding + Lobby",
             "RECOMMENDED",
-            "Includes everything in Intro branding only, plus sets your Rocket League main menu lobby to Utopia Coliseum (Snowy) with zero extra launch time (switch to Intro only or Off anytime to pick another lobby).",
+            text.introAndLobby,
             0x22C55Eu
         },
     };
 
-    const platform::Texture bannerTex = context.Image("images/holiday-banner.png");
-    const float bannerH = bannerTex.valid() ? std::round(112.0f * scale) : (3.0f * scale);
-    const float introH = draw::TextWrappedHeight(type::Role::Body, innerW, intro);
+    const platform::Texture bannerTex = context.Image(text.picture);
+    const float introH = draw::TextWrappedHeight(type::Role::Body, innerW, text.intro);
     const float titleLineH = type::LineHeight(type::Role::BodyStrong);
     const float cardPadX = m.lg;
     const float cardPadY = m.md;
@@ -515,6 +639,8 @@ bool DrawChristmasBrandingModal(app::ChristmasBrandingPrompt& prompt, PageContex
     for (int i = 0; i < 3; ++i) {
         const float descH = draw::TextWrappedHeight(type::Role::Caption, innerW - cardPadX * 2.0f, kOptions[i].description);
         cardHeights[i] = cardPadY * 2.0f + titleLineH + m.xxs + descH;
+        if (season == app::BrandingSeason::NewYear && kOptions[i].mode == app::BrandingMode::IntroAndLobby)
+            cardHeights[i] += m.sm + TempleLobbyPickerHeight();
         cardsTotalH += cardHeights[i] + (i > 0 ? m.sm : 0.0f);
     }
 
@@ -523,11 +649,17 @@ bool DrawChristmasBrandingModal(app::ChristmasBrandingPrompt& prompt, PageContex
     const float progressH = 6.0f * scale;
     const float countdownBlockH = locked ? (m.lg + countdownCaptionH + m.xs + progressH) : 0.0f;
 
-    const float bodyHeight = bannerH + m.md + introH + m.lg + cardsTotalH + countdownBlockH;
+    const float belowBannerH = m.md + introH + m.lg + cardsTotalH + countdownBlockH;
+    // A small window gets a shorter picture, so the buttons always stay on screen.
+    const float chromeH = 190.0f * scale;  // Title, buttons, spacing and a small margin.
+    const float bannerH = bannerTex.valid()
+        ? std::round(std::clamp(ImGui::GetMainViewport()->Size.y - chromeH - belowBannerH, 40.0f * scale, 112.0f * scale))
+        : (3.0f * scale);
+    const float bodyHeight = bannerH + belowBannerH;
 
     ModalOptions options;
-    options.title = "Christmas Branding";
-    options.description = "SEASONAL THEME  ·  DEC 1 - JAN 5  ·  REVERTS AUTOMATICALLY ON JAN 6";
+    options.title = text.name;
+    options.description = text.dates;
     options.icon = icons::Icon::Sparkle;
     options.width = width;
     options.showCloseButton = !locked;
@@ -539,7 +671,7 @@ bool DrawChristmasBrandingModal(app::ChristmasBrandingPrompt& prompt, PageContex
     prompt.Presented();
     const int remaining = prompt.Remaining();
     const bool unlocked = prompt.CanClose();
-    const auto currentMode = app::HolidayEvent::ActiveChristmasBranding();
+    const auto currentMode = app::HolidayEvent::ActiveBranding(season);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImRect body = frame.body;
@@ -561,7 +693,7 @@ bool DrawChristmasBrandingModal(app::ChristmasBrandingPrompt& prompt, PageContex
     SkipTop(body, m.md);
 
     SkipTop(body, draw::TextWrapped(dl, type::Role::Body, body.Min, body.GetWidth(),
-                                    c.textPrimary, intro));
+                                    c.textPrimary, text.intro));
     SkipTop(body, m.lg);
 
     // 3 explanatory option cards
@@ -588,6 +720,10 @@ bool DrawChristmasBrandingModal(app::ChristmasBrandingPrompt& prompt, PageContex
         SkipTop(inner, m.xxs);
         draw::TextWrapped(dl, type::Role::Caption, inner.Min, inner.GetWidth(),
                           c.textSecondary, kOptions[i].description);
+        if (season == app::BrandingSeason::NewYear && kOptions[i].mode == app::BrandingMode::IntroAndLobby) {
+            const float pickerH = TempleLobbyPickerHeight();
+            DrawTempleLobbyPicker(ImRect(inner.Min.x, inner.Max.y - pickerH, inner.Max.x, inner.Max.y), context);
+        }
     }
 
     if (locked) {
@@ -615,8 +751,8 @@ bool DrawChristmasBrandingModal(app::ChristmasBrandingPrompt& prompt, PageContex
 
     // Footer buttons: No thanks | Intro branding only | Intro branding + Lobby
     bool dismissed = false;
-    const auto choose = [&](app::ChristmasBrandingMode mode, const char* toastTitle, const char* toastBody) {
-        ApplyChristmasBrandingChoice(mode, context, true);
+    const auto choose = [&](app::BrandingMode mode, const std::string& toastTitle, const std::string& toastBody) {
+        ApplyBrandingChoice(season, mode, context, true);
         PushToast(ToastTone::Success, toastTitle, toastBody);
         prompt.Dismiss();
         CloseModal();
@@ -653,20 +789,17 @@ bool DrawChristmasBrandingModal(app::ChristmasBrandingPrompt& prompt, PageContex
     const ImRect introRect(bothRect.Min.x - m.sm - introOnlyW, frame.footer.Min.y,
                            bothRect.Min.x - m.sm, frame.footer.Max.y);
 
-    if (Button("##christmasBrandingNoThanks", noThanksRect, noThanksLabel, noThanks) && unlocked) {
-        choose(app::ChristmasBrandingMode::Off,
-               "Christmas Branding off",
-               "Standard RocketSwap branding kept. You can enable it anytime from the top bar or Settings -> Theme.");
+    if (Button("##brandingNoThanks", noThanksRect, noThanksLabel, noThanks) && unlocked) {
+        choose(app::BrandingMode::Off, name + " off",
+               "Standard RocketSwap branding kept. You can enable it anytime from the top bar or Settings -> Appearance.");
     }
-    if (Button("##christmasBrandingIntroOnly", introRect, introOnlyLabel, introOnly) && unlocked) {
-        choose(app::ChristmasBrandingMode::IntroOnly,
-               "Christmas Intro Branding enabled",
-               "Festive app logos, taskbar icon, snow background & Rocket League start screen enabled.");
+    if (Button("##brandingIntroOnly", introRect, introOnlyLabel, introOnly) && unlocked) {
+        choose(app::BrandingMode::IntroOnly, name + " enabled",
+               std::string(text.introTile) + " enabled.");
     }
-    if (Button("##christmasBrandingIntroAndLobby", bothRect, introAndLobbyLabel, introAndLobby) && unlocked) {
-        choose(app::ChristmasBrandingMode::IntroAndLobby,
-               "Christmas Branding + Snowy Lobby enabled",
-               "Festive logos, start screen & Utopia Coliseum (Snowy) lobby enabled.");
+    if (Button("##brandingIntroAndLobby", bothRect, introAndLobbyLabel, introAndLobby) && unlocked) {
+        choose(app::BrandingMode::IntroAndLobby, name + " + lobby enabled",
+               "Festive logos, start screen & " + BrandingArena(season) + " lobby enabled.");
     }
 
     EndModal(frame);

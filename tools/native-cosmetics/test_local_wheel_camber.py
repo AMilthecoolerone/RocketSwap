@@ -20,6 +20,7 @@ class VM:
         if op==0x28:return ('literal',False)
         if op==0x5e:return self.expr()
         if op==0x01:return ('field',self.p.resolve_object_path(self.ref()))
+        if op==0x20:return ('object',self.p.resolve_object_path(self.ref()))
         if op==0x2e:
             cls=self.p.resolve_object_path(self.ref());return ('cast',cls,self.expr())
         if op==0x21:

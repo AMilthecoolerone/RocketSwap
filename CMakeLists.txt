@@ -114,6 +114,36 @@ file(GLOB_RECURSE ROCKETSWAP_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h")
 
 add_executable(RocketSwap WIN32 ${ROCKETSWAP_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/assets/app.rc")
+# Embed the build's asset names so an edited file in the install directory
+# cannot tell the uninstaller to delete arbitrary paths.
+file(GLOB_RECURSE rs_assets CONFIGURE_DEPENDS LIST_DIRECTORIES false
+     RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
+list(FILTER rs_assets EXCLUDE REGEX "(^|/)(tracker-bridge|win-arm64|win-x86)/|\\.(rc|pdb)$")
+list(APPEND rs_assets "assets/tools/swapper/Resources/items.json" "assets/repair/helpers.zip")
+# These app-managed runtime files are populated after the first launch.
+list(APPEND rs_assets
+    "assets/tools/custom-textures/keys.txt" "assets/tools/rank/backend/keys.txt"
+    "assets/tools/swapper/keys.txt" "assets/tools/swapper/Resources/keys.txt"
+    "assets/tools/rocketswap-textures/assets/upk_keys.txt"
+    "assets/tools/rocketswap-textures/win-x64/assets/upk_keys.txt")
+list(REMOVE_DUPLICATES rs_assets)
+list(JOIN rs_assets "\",\nL\"" rs_asset_lines)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/RocketSwapAssets.inc"
+     CONTENT "L\"${rs_asset_lines}\",\n")
+add_executable(RocketSwapUninstaller WIN32 tools/uninstaller/main.cpp tools/uninstaller/uninstall.rc tools/uninstaller/Removal.cpp src/app/Uninstall.cpp src/app/InstanceHandoff.cpp)
+target_include_directories(RocketSwapUninstaller PRIVATE src tools/uninstaller "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(RocketSwapUninstaller PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(RocketSwapUninstaller PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+target_link_libraries(RocketSwapUninstaller PRIVATE shell32 ole32 uuid comctl32 advapi32 crypt32)
+set_target_properties(RocketSwapUninstaller PROPERTIES OUTPUT_NAME "Uninstall")
+add_dependencies(RocketSwap RocketSwapUninstaller)
+
+add_executable(RocketSwapUninstallContracts EXCLUDE_FROM_ALL tools/uninstall-test.cpp tools/uninstaller/Removal.cpp tools/uninstaller/uninstall.rc src/app/Uninstall.cpp)
+target_include_directories(RocketSwapUninstallContracts PRIVATE src tools/uninstaller "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(RocketSwapUninstallContracts PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(RocketSwapUninstallContracts PRIVATE /utf-8)
+target_link_libraries(RocketSwapUninstallContracts PRIVATE shell32 ole32 uuid crypt32)
+
 add_executable(RocketSwapControllerHost tools/controller-host.cpp)
 set_target_properties(RocketSwapControllerHost PROPERTIES OUTPUT_NAME "RocketSwap.ControllerHost")
 target_include_directories(RocketSwapControllerHost PRIVATE src)
@@ -338,7 +368,7 @@ endif()
 # Distribution. Feature code is being migrated into the native application;
 # runtime helper programs are removed as each native replacement is verified.
 # --------------------------------------------------------------------------
-install(TARGETS RocketSwap RocketSwapUpdateBootstrap RocketSwapLegacyLauncher RocketSwapControllerHost
+install(TARGETS RocketSwap RocketSwapUpdateBootstrap RocketSwapLegacyLauncher RocketSwapControllerHost RocketSwapUninstaller
         RUNTIME DESTINATION bin)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets" DESTINATION bin
         PATTERN "tracker-bridge" EXCLUDE

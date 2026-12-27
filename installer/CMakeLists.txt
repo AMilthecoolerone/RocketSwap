@@ -17,7 +17,7 @@ add_custom_command(TARGET RocketSwapInstaller POST_BUILD COMMAND ${CMAKE_COMMAND
 target_compile_definitions(RocketSwapInstaller PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(RocketSwapInstaller PRIVATE /W4 /utf-8 /EHsc)
 target_link_options(RocketSwapInstaller PRIVATE /MANIFEST:NO)
-target_link_libraries(RocketSwapInstaller PRIVATE miniz winhttp bcrypt rstrtmgr shell32 ole32 uuid comctl32 dwmapi uxtheme)
+target_link_libraries(RocketSwapInstaller PRIVATE miniz winhttp bcrypt rstrtmgr shell32 ole32 uuid comctl32 dwmapi uxtheme version)
 set(RS_INSTALLER_OUTPUT "${CMAKE_SOURCE_DIR}/dist" CACHE PATH "Installer output folder")
 set_target_properties(RocketSwapInstaller PROPERTIES OUTPUT_NAME "RocketSwap Setup" RUNTIME_OUTPUT_DIRECTORY "${RS_INSTALLER_OUTPUT}")
 

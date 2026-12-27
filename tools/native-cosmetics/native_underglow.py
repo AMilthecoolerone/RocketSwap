@@ -171,7 +171,11 @@ def prepare(args):
             if menu_sig is not None:
                 verified_stats['MENU_Main_p.upk'] = menu_sig
             if menu_revision not in lobby_menu.SUPPORTED and not lobby_menu.is_supported_file(menu_path, args.keys):
-                raise ValueError('Update RocketSwap for this lobby menu version.')
+                # Same as an unknown TAGame.upk above: leave the game files
+                # alone and say so instead of failing the launch (issue 158).
+                return ('Underglow and wheel camber were not prepared.'+
+                        compatibility_notice([(file_skip_sentence('Live appearance changes were','MENU_Main_p.upk'),
+                                               ['live_appearance'],[('MENU_Main_p.upk',menu_revision)])]))
             supported['TAGame.upk']=revision
             supported['MENU_Main_p.upk']=menu_revision
         skipped = []
@@ -220,6 +224,11 @@ def prepare(args):
             isolated_aliases={}
             ephemeral_links=[]
             if live_lobby:
+                import live_lobby as lobby_config
+                # Both New Year lobbies are prepared, so Day and Night can switch in the running game.
+                day_session = lobby_config.day_temple_session(state.parent) if lobby_menu.day_temple_installed(cooked) else {}
+                records.update(day_session)
+                day_slot = day_session.get('dayTempleSlot', '')
                 # Clean any leftover rs_lobby_*.upk hardlinks from an interrupted run.
                 for stale in cooked.glob('rs_lobby_*.upk'):
                     try: stale.unlink(missing_ok=True)
@@ -240,7 +249,7 @@ def prepare(args):
                     _prov = _editor.DecryptionProvider(str(args.keys))
                     _default_key = _editor.DEFAULT_KEY
                     _alias_cache = state / 'lobby-alias-cache'
-                    for lvl in lobby_menu.ISOLATED_LOBBY_MAPS:
+                    for lvl in lobby_menu.ISOLATED_LOBBY_MAPS + (lobby_menu.DAY_TEMPLE[:1] if day_slot else ()):
                         src_upk = cooked / (lvl + '.upk')
                         if not src_upk.is_file(): continue
                         alias_name = 'rs_lobby_' + lvl
@@ -272,12 +281,12 @@ def prepare(args):
                         ephemeral_links.append(dst_upk.name)
                 menu_cache = PreparedCache(state / 'lobby-menu-cache', dict(
                     source=menu_revision, keys=keys_hash,
-                    isolatedAliases=isolated_aliases, lobbyMenuRevision=2))
+                    isolatedAliases=isolated_aliases, daySlot=day_slot, lobbyMenuRevision=5))
                 menu_hashes = menu_cache.load_hashes(work, ['MENU_Main_p.upk'])
                 if menu_hashes:
                     report['files']['MENU_Main_p.upk'] = {'applied': menu_hashes['MENU_Main_p.upk']}
                 else:
-                    menu_record=lobby_menu.build(cooked/'MENU_Main_p.upk',work/'MENU_Main_p.upk',args.keys,work,isolated_aliases=isolated_aliases or None)
+                    menu_record=lobby_menu.build(cooked/'MENU_Main_p.upk',work/'MENU_Main_p.upk',args.keys,work,isolated_aliases=isolated_aliases or None,day_slot=day_slot)
                     report['files']['MENU_Main_p.upk']=menu_record
                     menu_cache.save(work, ['MENU_Main_p.upk'])
             if ephemeral_links:

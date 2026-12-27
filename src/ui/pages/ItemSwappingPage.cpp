@@ -1723,9 +1723,9 @@ void ItemSwappingPage::Draw(const ImRect& content, PageContext& context) {
             auto panel = TakeTop(area, 190.f * scale); Surface(panel);
             auto body = Inset(panel, m.xl, m.lg);
             auto* dl = ImGui::GetWindowDrawList();
-            draw::TextIn(dl,type::Role::SectionTitle,TakeTop(body,28.f*scale),c.textPrimary,"Credits");
+            draw::TextIn(dl,type::Role::SectionTitle,TakeTop(body,28.f*scale),c.textPrimary,"Credits (Experimental)");
             draw::TextIn(dl,type::Role::Caption,TakeTop(body,24.f*scale),c.textSecondary,
-                "Local display only. Saves for the next launch; credits cannot be spent.");
+                "Client-side balance for the Item Shop. Saves for the next launch.");
             SkipTop(body,m.sm);
             static std::string amount = std::to_string(credits.creditsAmount);
             TextFieldOptions field; field.placeholder = "Credit amount";
@@ -1735,23 +1735,108 @@ void ItemSwappingPage::Draw(const ImRect& content, PageContext& context) {
             if(valid) { try { const auto parsed=std::stoll(amount);valid=parsed<=2000000000; if(valid)value=static_cast<int>(parsed); } catch(...) {valid=false;} }
             SkipTop(body,m.md);
             auto actions=TakeTop(body,36.f*scale);
-            auto updateCredits=[&](bool enabled,int amount) {
+            auto updateCredits=[&](bool enabled,int nextAmount,bool acceptDisclaimer=false) {
                 if(updatingCredits_)return;
                 context.services.game->Refresh();
                 const bool live=context.services.game->Status().running;
                 auto* loadouts=context.services.loadouts;
                 updatingCredits_=true;
-                creditsTask_=std::async(std::launch::async,[loadouts,enabled,amount,live] {
-                    auto settings=backend::LoadAppearance();settings.creditsEnabled=enabled;settings.creditsAmount=enabled?amount:0;
+                creditsTask_=std::async(std::launch::async,[loadouts,enabled,nextAmount,live,acceptDisclaimer] {
+                    auto settings=backend::LoadAppearance();
+                    if(acceptDisclaimer)settings.fakeCreditsDisclaimerAccepted=true;
+                    settings.creditsEnabled=enabled;settings.creditsAmount=enabled?nextAmount:0;
+                    settings.fakeWalletRevision++;
                     std::string error;if(!backend::SaveAppearance(settings,error))return std::make_pair(false,error);
+                    backend::ResetFakeWalletBalance();
                     return std::make_pair(true,std::string(live?"Saved for the next launch through RocketSwap.":"Credits saved for the next launch through RocketSwap."));
                 });
             };
+            static int pendingItemCreditsKind = 0; // 1=credits, 2=tournament
+            static int pendingItemCreditsAmount = 0;
             ButtonOptions spawn;spawn.variant=ButtonVariant::Primary;spawn.disabled=!valid||updatingCredits_;
-            if(Button("##spawnCredits",TakeLeft(actions,160.f*scale),updatingCredits_?"Updating...":"Spawn credits",spawn))updateCredits(true,value);
+            if(Button("##spawnCredits",TakeLeft(actions,160.f*scale),updatingCredits_?"Updating...":"Spawn credits",spawn)){
+                if(!credits.fakeCreditsDisclaimerAccepted){pendingItemCreditsKind=1;pendingItemCreditsAmount=value;OpenModal("##itemFakeCreditsDisclaimer");}
+                else updateCredits(true,value);
+            }
             actions.Min.x+=m.md;
             ButtonOptions remove;remove.variant=ButtonVariant::Secondary;remove.disabled=updatingCredits_;
             if(Button("##deleteCredits",TakeLeft(actions,170.f*scale),"Delete credits",remove)){updateCredits(false,0);amount="0";}
+
+            SkipTop(area, m.lg);
+            auto tourPanel = TakeTop(area, 190.f * scale); Surface(tourPanel);
+            auto tourBody = Inset(tourPanel, m.xl, m.lg);
+            draw::TextIn(dl,type::Role::SectionTitle,TakeTop(tourBody,28.f*scale),c.textPrimary,"Tournament Credits (Experimental)");
+            draw::TextIn(dl,type::Role::Caption,TakeTop(tourBody,24.f*scale),c.textSecondary,
+                "Client-side balance for Tournament Cups. Saves for the next launch.");
+            SkipTop(tourBody,m.sm);
+            static std::string tourAmount = std::to_string(credits.tournamentCreditsAmount);
+            TextFieldOptions tourField; tourField.placeholder = "Tournament credit amount";
+            TextField("##cosmeticTournamentCreditsAmount",TakeTop(tourBody,36.f*scale),tourAmount,tourField);
+            int tourValue=0;bool tourValid=!tourAmount.empty() && tourAmount.size()<=10 &&
+                std::all_of(tourAmount.begin(),tourAmount.end(),[](unsigned char ch){return std::isdigit(ch)!=0;});
+            if(tourValid) { try { const auto parsed=std::stoll(tourAmount);tourValid=parsed<=2000000000; if(tourValid)tourValue=static_cast<int>(parsed); } catch(...) {tourValid=false;} }
+            SkipTop(tourBody,m.md);
+            auto tourActions=TakeTop(tourBody,36.f*scale);
+            auto updateTournamentCredits=[&](bool enabled,int nextAmount,bool acceptDisclaimer=false) {
+                if(updatingCredits_)return;
+                context.services.game->Refresh();
+                const bool live=context.services.game->Status().running;
+                auto* loadouts=context.services.loadouts;
+                updatingCredits_=true;
+                creditsTask_=std::async(std::launch::async,[loadouts,enabled,nextAmount,live,acceptDisclaimer] {
+                    auto settings=backend::LoadAppearance();
+                    if(acceptDisclaimer)settings.fakeCreditsDisclaimerAccepted=true;
+                    settings.tournamentCreditsEnabled=enabled;settings.tournamentCreditsAmount=enabled?nextAmount:0;
+                    settings.fakeWalletRevision++;
+                    std::string error;if(!backend::SaveAppearance(settings,error))return std::make_pair(false,error);
+                    backend::ResetFakeWalletBalance();
+                    return std::make_pair(true,std::string(live?"Saved for the next launch through RocketSwap.":"Tournament credits saved for the next launch through RocketSwap."));
+                });
+            };
+            ButtonOptions tourSpawn;tourSpawn.variant=ButtonVariant::Primary;tourSpawn.disabled=!tourValid||updatingCredits_;
+            if(Button("##spawnTournamentCredits",TakeLeft(tourActions,220.f*scale),updatingCredits_?"Updating...":"Spawn tournament credits",tourSpawn)){
+                if(!credits.fakeCreditsDisclaimerAccepted){pendingItemCreditsKind=2;pendingItemCreditsAmount=tourValue;OpenModal("##itemFakeCreditsDisclaimer");}
+                else updateTournamentCredits(true,tourValue);
+            }
+            tourActions.Min.x+=m.md;
+            ButtonOptions tourRemove;tourRemove.variant=ButtonVariant::Secondary;tourRemove.disabled=updatingCredits_;
+            if(Button("##deleteTournamentCredits",TakeLeft(tourActions,220.f*scale),"Delete tournament credits",tourRemove)){updateTournamentCredits(false,0);tourAmount="0";}
+
+            const char* disclaimerText =
+                "Fake credits are only visible to you, and purchases are meant to stay on your PC. "
+                "Real purchases (credits, Rocket Pass, blueprints) are blocked while this is on. "
+                "This feature is still being tested, and a bug could cause a real purchase. "
+                "We recommend using it on an account with no real credits. "
+                "RocketSwap isn't responsible for real credits spent and can't refund them.";
+            ModalOptions modalOpt;
+            modalOpt.title = "Experimental feature";
+            modalOpt.width = 480.f * scale;
+            const float bodyW = modalOpt.width - m.xl * 2.f;
+            const float bodyH = draw::TextWrappedHeight(type::Role::Body, bodyW, disclaimerText) + m.md;
+            const float footerH = ButtonHeight(ButtonSize::Medium);
+            if (const ModalFrame modal = BeginModal("##itemFakeCreditsDisclaimer", modalOpt, bodyH, footerH); modal.open) {
+                draw::TextWrapped(ImGui::GetWindowDrawList(), type::Role::Body, modal.body.Min,
+                                  modal.body.GetWidth(), c.textSecondary, disclaimerText);
+                ImRect footer = modal.footer;
+                ButtonOptions acceptBtn;
+                acceptBtn.variant = ButtonVariant::Primary;
+                const float acceptW = ButtonWidth("I understand, turn it on", acceptBtn);
+                if (Button("##acceptItemFakeCredits", TakeRight(footer, acceptW), "I understand, turn it on", acceptBtn)) {
+                    if (pendingItemCreditsKind == 1) updateCredits(true, pendingItemCreditsAmount, true);
+                    else if (pendingItemCreditsKind == 2) updateTournamentCredits(true, pendingItemCreditsAmount, true);
+                    pendingItemCreditsKind = 0;
+                    CloseModal();
+                }
+                footer.Max.x -= m.sm;
+                ButtonOptions cancelBtn;
+                cancelBtn.variant = ButtonVariant::Secondary;
+                const float cancelW = ButtonWidth("Cancel", cancelBtn);
+                if (Button("##cancelItemFakeCredits", TakeRight(footer, cancelW), "Cancel", cancelBtn)) {
+                    pendingItemCreditsKind = 0;
+                    CloseModal();
+                }
+                EndModal(modal);
+            }
         } else DrawGrid(area, context);
     }
 

@@ -51,6 +51,7 @@ inline std::string PublicError(const std::string& input) {
     if(lower.find("[rs-s03]")!=std::string::npos)return "RocketSwap could not identify the game save. Open Rocket League through your launcher once, close it, then retry. [RS-S03]";
     if(lower.find("[rs-s04]")!=std::string::npos)return "The game save is temporarily unavailable or changing. Wait for saving and cloud sync to finish, then retry. [RS-S04]";
     if(lower.find("[rs-s05]")!=std::string::npos)return "A managed game save still needs recovery. Close Rocket League and retry; keep the recovery backups. [RS-S05]";
+    if(lower.find("[rs-s09]")!=std::string::npos)return "Windows did not let RocketSwap create a file in your Rocket League save folder. In Windows Security, open Ransomware protection, choose Allow an app through Controlled folder access and add RocketSwap.SaveDataBridge.exe, then retry. If you use another antivirus, allow it there. [RS-S09]";
     if(lower.find("[rs-s06]")!=std::string::npos)return "RocketSwap found saves for a different launcher. Check the launcher selected in Launch. Open Rocket League through the launcher you use, reach the main menu, then close it. [RS-S06]";
     if(lower.find("[rs-l05]")!=std::string::npos)return kGameNotStarted;
     for(const char* message:backend::kNameHelperMessages)
@@ -73,6 +74,9 @@ inline std::string PublicError(const std::string& input) {
         // and hashes stay in the technical part for consented reports.
         if(lower.find("credits were skipped")!=std::string::npos)
             return "Credits were skipped for this launch because a game file is damaged or is a version RocketSwap does not support. No game files were changed and other features still work. Verify game files in your launcher, then launch again. [RS-P05]";
+        if(lower.find("live appearance changes were skipped")!=std::string::npos ||
+           lower.find("added lobby backgrounds were skipped")!=std::string::npos)
+            return "Underglow, wheel camber and the added lobby backgrounds were skipped for this launch because a game file is damaged or is a version RocketSwap does not support. No game files were changed and other features still work. Verify game files in your launcher, then launch again. [RS-P05]";
         if(lower.find("skipped because")!=std::string::npos)
             return "Underglow or wheel camber was skipped because a game file is a version RocketSwap does not support. No game files were changed and other features still work. Verify game files in your launcher, then retry. [RS-P05]";
         return "Wheel camber skipped cars whose game files RocketSwap does not support yet. Other cars and features still work. [RS-P05]";

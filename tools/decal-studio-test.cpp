@@ -184,6 +184,8 @@ void TestResizeAndExportDecalZip(const fs::path& scratch) {
     assert(pngOk && error.empty());
     assert(reloaded.width == 16 && reloaded.height == 16);
     assert(reloaded.pixels[3] == 255);  // opaque alpha enforced for Body.Diffuse
+    // Red and blue keep their places in the saved picture.
+    assert(reloaded.pixels[0] == 200 && reloaded.pixels[1] == 80 && reloaded.pixels[2] == 40);
 }
 
 void TestFileSha256Verification(const fs::path& scratch) {

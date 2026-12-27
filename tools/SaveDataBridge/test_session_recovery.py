@@ -369,6 +369,45 @@ class SessionRecoveryTests(unittest.TestCase):
                 kernel.CloseHandle(event)
 
 
+class BlockedSaveFolder(unittest.TestCase):
+    """Issue 179: Windows refuses new files in a save folder that does exist."""
+    def session(self, refuse):
+        import builtins
+        real_open = builtins.open
+        def guarded(file, mode='r', *args, **kwargs):
+            if refuse and 'w' in mode and str(file).startswith(str(self.saves)): raise refuse(file)
+            return real_open(file, mode, *args, **kwargs)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); data = root / 'RocketSwapRS'; data.mkdir()
+            self.saves = root / 'SaveData'; self.saves.mkdir()
+            save = self.saves / 'profile.save'; fixture(save, 123456, 987654); before = save.read_bytes()
+            (data / 'spawned-local-products.json').write_text(json.dumps([s.local_product_document(4284, 0, 123456, 1234)]))
+            with patch.dict(os.environ, {'LOCALAPPDATA': directory}), patch.object(recovery, 'game_running', return_value=False), \
+                 patch('builtins.open', guarded), patch('io.open', guarded):
+                try: return recovery.prepare_session(save)
+                finally:
+                    self.assertEqual(save.read_bytes(), before)
+                    self.assertEqual([p.name for p in self.saves.iterdir() if p.name != 'RocketSwap Backups'], ['profile.save'])
+
+    def test_a_refused_new_file_names_the_windows_setting(self):
+        for refuse in (lambda file: FileNotFoundError(2, 'No such file or directory', str(file)),
+                       lambda file: PermissionError(13, 'Permission denied', str(file))):
+            with self.assertRaises(ValueError) as caught: self.session(refuse)
+            self.assertEqual(caught.exception.outcome, 'write_blocked')
+            self.assertIn('[RS-S09]', str(caught.exception))
+            self.assertNotIn('SaveData\\', json.dumps(caught.exception.diagnostic()))
+
+    def test_other_errors_and_a_normal_session_are_unchanged(self):
+        with self.assertRaises(OSError) as caught: self.session(lambda file: OSError(28, 'No space left on device', str(file)))
+        self.assertEqual(caught.exception.errno, 28)
+        self.assertIs(self.session(None)['success'], True)
+        with tempfile.TemporaryDirectory() as directory:
+            for missing in (Path(directory) / 'gone' / 'new.save', Path(directory) / 'new.save'):
+                other = Path(directory) / 'gone' / 'source.save'
+                with self.assertRaises(FileNotFoundError), recovery.creating(missing):
+                    open(missing if missing.parent.name == 'gone' else other, 'wb' if missing.parent.name == 'gone' else 'rb')
+
+
 class NoSaveYet(unittest.TestCase):
     """Report 30: saved spawned items but no save anywhere must not block launch."""
     def test_missing_save_warns_and_keeps_items_for_next_launch(self):

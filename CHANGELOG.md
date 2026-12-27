@@ -1,9 +1,19 @@
 # Unreleased
 
 - Fixed RocketSwap closing before its window opened when its folder name has non-English letters, such as an accented, Cyrillic or Japanese user name.
+- Fixed custom textures failing every time with "Private No Decal files already exist" when an earlier texture had left a file in the game folder, and switching between Epic and Steam no longer loses the backup of a changed car.
+- Added a standalone Uninstall.exe. The Uninstall button in Settings closes RocketSwap and opens the same uninstaller. Both options remove RocketSwap Local Root CA for the current Windows user.
+- From December 26 to January 2, RocketSwap shows a Forbidden Temple New Year banner with lanterns, fireworks and a countdown to your local midnight, and the Holiday '26 event stays one click away.
+- Added opt-in **New Year Branding** (Dec 26 - Jan 2, auto-reverts Jan 3): choose the New Year app logo, icon and Rocket League start screen, with or without the Forbidden Temple lobby (Day, Night, or Real time, which picks day or night from your clock when you start Rocket League), from the one-time popup, the top banner or Settings -> Appearance.
+- Christmas Branding now runs from December 1 to December 25 and hands over to New Year Branding on December 26. The Holiday '26 event banner still stays until January 5.
 - Added graphics presets, individual controls, backup and restore, and a timed FPS comparison under Settings → Performance.
+- Fixed recovery stopping every launch (RS-R02) after the launcher had already put an official game file back.
+- An unsupported lobby menu file no longer stops the launch; Underglow, Wheel Camber and the added lobby backgrounds are skipped with a notice instead.
 - RocketSwap Setup now lets you choose an install folder and remembers it for future installations.
+- Fixed Decal Studio saving pictures and decals with red and blue swapped. Save decals made in earlier versions again to correct them.
+- Fixed the installation check asking to reinstall because of a file that is not part of RocketSwap (RS-D06).
 - Press Ctrl+K or click Search features in the title bar to jump to a page, plugin or settings tab.
+- When Windows blocks new files in the Rocket League save folder, RocketSwap now says so and names the setting to change (RS-S09) instead of reporting a missing file.
 
 # RocketSwap v2.8.4
 

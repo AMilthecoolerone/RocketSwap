@@ -10,7 +10,7 @@ class AppearanceTests(unittest.TestCase):
   for old in ({"rainbowCarEnabled":True,"rainbowCarPeriod":2,"rainbowCarMode":"both"},
               {"rainbowCarEnabled":"bad","rainbowCarPeriod":None,"rainbowCarMode":[]}):
    result=appearance.config(old|{"headlightsEnabled":True,"headlightsColor":"12abcd","creditsEnabled":True,"creditsAmount":123})
-   self.assertEqual(result,{"headlightsEnabled":True,"headlightsColor":"12ABCD","creditsEnabled":True,"creditsAmount":123})
+   self.assertEqual(result,{"headlightsEnabled":True,"headlightsColor":"12ABCD","creditsEnabled":True,"creditsAmount":123,"tournamentCreditsEnabled":False,"tournamentCreditsAmount":0})
  def test_rainbow_only_saved_profile_does_not_prepare_any_files(self):
   with tempfile.TemporaryDirectory() as folder,patch.object(appearance.avatar,'closed'),patch.object(appearance,'build_native_changes') as build:
    root=Path(folder);config=root/'settings.json';config.write_text(json.dumps({"rainbowCarEnabled":True,"rainbowCarPeriod":6,"rainbowCarMode":"both"}))

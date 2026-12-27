@@ -99,6 +99,23 @@ class CamberSkip(unittest.TestCase):
         self.assertEqual((self.cooked / 'GFx_GarageMenu_SF.upk').read_bytes(), b'other garage')
         self.assertFalse((self.state / 'session.json').exists())
 
+    def test_unknown_lobby_menu_is_skipped_not_fatal(self):
+        # Issue 158: this stopped every launch, even with all features off.
+        for name in ('MENU_Main_p.upk', 'Core.upk', 'Engine.upk'):
+            (self.cooked / name).write_bytes(b'unknown ' + name.encode())
+        self.config.write_text(json.dumps(dict(enabled=False, camberEnabled=False)))
+        message = underglow.prepare(SimpleNamespace(state=self.state, config=self.config, game=self.cooked.parent.parent,
+                                                    keys=Path('unused'), parent=os.getpid(), live_lobby=True))
+        public, technical = message.split('\nTechnical cause:\n')
+        self.assertTrue(public.startswith('Underglow and wheel camber were not prepared.\n'))
+        self.assertIn('Live appearance changes were skipped because the game file MENU_Main_p.upk', public)
+        self.assertIn('[RS-P05]', public)
+        self.assertIn('features=live_appearance skipped=1 package=MENU_Main_p.upk observed_sha256=' +
+                      sha(b'unknown MENU_Main_p.upk'), technical)
+        self.assertNothingChanged()
+        self.assertEqual((self.cooked / 'MENU_Main_p.upk').read_bytes(), b'unknown MENU_Main_p.upk')
+        self.assertEqual((self.cooked / 'TAGame.upk').read_bytes(), b'stock tagame')
+
     def test_notice_lists_every_skipped_car_by_name_and_hash(self):
         notice = underglow.camber_skip_notice([('a_SF.upk', 'a' * 64), ('b_SF.upk', 'b' * 64)])
         public, technical = notice.split('\nTechnical cause:\n')
