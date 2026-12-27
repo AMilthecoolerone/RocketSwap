@@ -198,11 +198,21 @@ package rocketswap.developer {
                 }
                 if(!watching && now-lastRequest<5000)return;
                 localId=normalize(getDefinitionByName("tagame.api::LocalPlayer")["PlayerID"]);
-                shell["CopyToClipboard"](SEND+localId+(watching ? ":watch" : ""));
+                shell["CopyToClipboard"](SEND+localId+(watching ? ":watch" : "")+";"+shown());
                 pending=true;pendingAt=lastRequest=now;
             } catch(ignored:Error) {
                 pending=false;watching=false;roster={};lastRequest=now;
             }
+        }
+        // The players on the scoreboard. The local helper lists them first, so a
+        // long title list never has to be read here.
+        private static function shown():String {
+            var ids:String="";
+            for(var item:Object in fields) {
+                var id:String=fields[item].id;
+                if(id.length>0 && ids.length<2400 && ids.indexOf(id)<0)ids+=(ids.length>0 ? "," : "")+id;
+            }
+            return ids;
         }
         private static function log(stage:String):void {
             try {getDefinitionByName("tagame.api::DevUtil")["Log"]("RocketSwapDeveloper",stage);}

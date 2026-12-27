@@ -85,14 +85,18 @@ inline bool ValidTitleText(const std::string& text) {
            std::all_of(text.begin(), text.end(), [](char c) { return c >= 0x20 && c <= 0x7E; });
 }
 
-inline constexpr size_t kMaxRosterPlayers = 256;
+inline constexpr size_t kMaxRosterPlayers = 256;  // Protocol 2.
+// Protocol 4. At least the server's own limit, or players are left out here.
+inline constexpr size_t kMaxTitleTextPlayers = 5000;
+// Protocol 4. How long an entry may last: the server lists a title for 8 minutes.
+inline constexpr int kMaxTitleSeconds = 600;
 
 // Protocol 4 sends each title's text, so a new title needs no app update. A bad
 // entry leaves out that player, and players past the limit are not shown.
 inline nlohmann::json ReadTitleTextRoster(const nlohmann::json& entries, long long nowMs) {
     auto roster = nlohmann::json::array();
     for (const auto& entry : entries) {
-        if (roster.size() >= kMaxRosterPlayers) break;
+        if (roster.size() >= kMaxTitleTextPlayers) break;
         try {
             const auto key = entry.at("titleKey").get<std::string>();
             const auto title = entry.at("title").get<std::string>();
@@ -100,7 +104,7 @@ inline nlohmann::json ReadTitleTextRoster(const nlohmann::json& entries, long lo
             const int ttl = entry.at("expiresInSeconds").get<int>();
             const auto color = entry.at("color").get<std::string>();
             const auto glow = entry.at("glowColor").get<std::string>();
-            if (primary.empty() || ttl <= 0 || ttl > 90 || !ValidTitleKey(key) || !ValidTitleText(title) ||
+            if (primary.empty() || ttl <= 0 || ttl > kMaxTitleSeconds || !ValidTitleKey(key) || !ValidTitleText(title) ||
                 !ValidHexColor(color) || !ValidHexColor(glow)) {
                 continue;
             }
@@ -143,6 +147,15 @@ inline std::optional<nlohmann::json> ReadSpecialTitleRoster(const nlohmann::json
         });
     }
     return roster;
+}
+
+// The title a saved list shows for one player. Empty when it shows none.
+inline std::string ListedTitleKey(const nlohmann::json& roster, const std::string& primaryId) {
+    const auto id = NormalizePrimaryId(primaryId);
+    for (const auto& entry : roster) {
+        if (!id.empty() && entry.value("primaryId", std::string{}) == id) return entry.value("titleKey", std::string{});
+    }
+    return {};
 }
 
 // The titles the player owns, as sent by the server. A bad one is left out.

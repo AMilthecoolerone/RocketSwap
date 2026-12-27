@@ -33,8 +33,15 @@ def run(runtime):
     entry=dict(primaryId=identity,expiresAtMs=190000,titleKey='added_later',title='ADDED LATER (#1)!',color='#123456',glowColor='#ABCDEF')
     bad=dict(entry,primaryId='Epic|'+'b'*32,title='BAD\tTEXT')
     (roster/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=100000,roster=[bad,entry])))
-    assert module.roster(roster,110000)=='RSDEV3\n35.0\t'+identity+'\t123456\tABCDEF\tADDED LATER (#1)!\n'
-    assert module.roster(roster,145001)=='RSDEV3\n'
+    assert module.roster(roster,110000)=='RSDEV3\n80.0\t'+identity+'\t123456\tABCDEF\tADDED LATER (#1)!\n'
+    assert module.roster(roster,190000)=='RSDEV3\n'
+    # Far more players than the game reads: the ones in the match are always served.
+    crowd=['Epic|%032x'%i for i in range(5000)]
+    (roster/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=100000,roster=[dict(entry,primaryId=who) for who in crowd])))
+    for start in range(0,5000,625):
+        match=crowd[start:start+8]
+        lines=module.roster(roster,110000,dict.fromkeys(match)).split('\n')[1:-1]
+        assert [line.split('\t')[1] for line in lines[:8]]==match and len(lines)==256
     assert (runtime.parent/'_internal/DeveloperTitle.abc').read_bytes()==(ROOT/'tools/native-cosmetics/DeveloperTitle.abc').read_bytes()
     print('PASS: actual frozen bridge serves bounded, finite title leases with and without title text; compiled ABC matches source',flush=True)
     assert not avatar.running(),'Close Rocket League before this isolated preparation test'

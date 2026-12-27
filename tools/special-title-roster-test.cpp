@@ -63,11 +63,19 @@ int main() {
         const Json kept{{"primaryId", steam}, {"expiresAtMs", 61000}, {"titleKey", "never_seen_before"}, {"title", text}, {"color", "#123456"}, {"glowColor", "#ABCDEF"}};
         check(sent && sent->size() == 1 && sent->front() == kept, "A title this version has never seen must show the text it came with.");
 
+        auto lasts = shown(steam, "qa", "RS QA TESTER");
+        lasts["expiresInSeconds"] = 480;
+        const auto listed = rs::app::ReadSpecialTitleRoster(texts({lasts}), 1000);
+        check(listed && listed->front().at("expiresAtMs") == 481000, "A title must last the whole time the server lists it.");
+        check(rs::app::ListedTitleKey(*listed, steam + "|0") == "qa", "The player's own title must be found in the list.");
+        check(rs::app::ListedTitleKey(*listed, other).empty() && rs::app::ListedTitleKey(*listed, "").empty() &&
+              rs::app::ListedTitleKey(Json::array(), steam).empty(), "A player who is not listed has no title.");
+
         std::vector<Json> entries{shown(steam, "qa", "RS QA TESTER")};
         const std::vector<std::pair<std::string, Json>> bad{
             {"title", ""}, {"title", "   "}, {"title", std::string(33, 'X')}, {"title", "TAB\tHERE"}, {"title", "LINE\nBREAK"},
             {"title", "CAF\xC3\x89"}, {"title", 5}, {"titleKey", "Bad Key"}, {"titleKey", nullptr}, {"primaryId", "name"},
-            {"expiresInSeconds", 0}, {"expiresInSeconds", 91}, {"color", "red"}, {"glowColor", nullptr}};
+            {"expiresInSeconds", 0}, {"expiresInSeconds", rs::app::kMaxTitleSeconds + 1}, {"color", "red"}, {"glowColor", nullptr}};
         for (const auto& [field, value] : bad) {
             auto broken = shown(epic, "supporter", "RS SUPPORTER");
             broken[field] = value;
@@ -79,8 +87,17 @@ int main() {
         const auto cleaned = rs::app::ReadSpecialTitleRoster(texts(entries), 1000);
         check(cleaned && cleaned->size() == 2 && (*cleaned)[0].at("primaryId") == steam && (*cleaned)[1].at("primaryId") == other,
             "A bad entry must leave out only that player.");
-        const auto capped = rs::app::ReadSpecialTitleRoster(texts(std::vector<Json>(300, shown(steam, "qa", "RS QA TESTER"))), 1000);
-        check(capped && capped->size() == 256, "Players past the limit are left out, not everyone.");
+        std::vector<Json> everyone;
+        for (int i = 0; i < 5050; ++i) {
+            auto id = std::to_string(i);
+            id.insert(0, 32 - id.size(), '0');
+            everyone.push_back(shown("Epic|" + id, "test_one", "TITLE " + std::to_string(i)));
+        }
+        const auto capped = rs::app::ReadSpecialTitleRoster(texts(everyone), 1000);
+        check(capped && capped->size() == rs::app::kMaxTitleTextPlayers, "Players past the limit are left out, not everyone.");
+        for (size_t i = 0; i < capped->size(); ++i)
+            check((*capped)[i].at("primaryId") == everyone[i].at("primaryId") && (*capped)[i].at("title") == everyone[i].at("title"),
+                "Every player up to the limit is kept, in order.");
         std::cout << "PASS: title text comes from the list; bad entries and extra players are skipped one by one\n";
 
         using rs::app::SpecialTitleChoice;

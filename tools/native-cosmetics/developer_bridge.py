@@ -65,16 +65,27 @@ TITLE_KEYS={
     'holiday26_dasher',
 }
 
-def title_text_lines(entries,fetched,now):
+# The game reads this list again every few seconds, so it stays this short no
+# matter how many players show a title. The players in the match come first.
+GAME_LIST_PLAYERS=256
+# Protocol 4: RocketSwap reads the server's list every 3 minutes and a title is
+# listed for 8, so one missed read changes nothing. The game takes 90 seconds at most.
+TITLE_LIST_MS=480000
+TITLE_LEASE_MS=600000
+GAME_LEASE_SECONDS=90
+
+def title_text_lines(entries,fetched,now,players=()):
     """Protocol 4 lines, with each title's own text. A bad entry leaves out only that player."""
+    if players and len(entries)>GAME_LIST_PLAYERS:
+        entries=sorted(entries,key=lambda entry:not isinstance(entry,dict) or str(entry.get('primaryId')) not in players)
     result=[];seen=set()
     for entry in entries:
-        if len(result)>=256:break
+        if len(result)>=GAME_LIST_PLAYERS:break
         try:
             primary=normalize(entry['primaryId']);expires=entry['expiresAtMs'];title=entry['title']
             colors=(entry['color'],entry['glowColor'])
-            ttl=min((expires-now)/1000,(fetched+45000-now)/1000)
-            if not primary or primary in seen or expires>fetched+90000 or ttl<=0:continue
+            ttl=min((expires-now)/1000,(fetched+TITLE_LIST_MS-now)/1000,GAME_LEASE_SECONDS)
+            if not primary or primary in seen or expires>fetched+TITLE_LEASE_MS or ttl<=0:continue
             if not all(re.fullmatch(r'#[0-9a-fA-F]{6}',c) for c in colors):continue
             if not re.fullmatch(r'[\x20-\x7e]{1,32}',title) or not title.strip():continue
         except (KeyError,TypeError):continue
@@ -82,18 +93,18 @@ def title_text_lines(entries,fetched,now):
         result.append('\t'.join((str(round(ttl,3)),primary,colors[0][1:],colors[1][1:],title)))
     return result
 
-def roster(root,now=None):
+def roster(root,now=None,players=()):
     now=time.time()*1000 if now is None else now
     # Continue serving the old format for old native-service files.
     header='RSDEV1'
     try:
         path=root/'roster.json'
-        if path.stat().st_size>131072:return header+'\n'
+        if path.stat().st_size>2097152:return header+'\n'
         document=json.loads(path.read_text('utf-8'));fetched=document['fetchedAtMs']
         protocol=document['protocol'];header={2:'RSDEV2',4:'RSDEV3'}.get(protocol,'RSDEV1')
-        if protocol not in (1,2,4) or fetched>now+1000 or now-fetched>45000:return header+'\n'
+        if protocol not in (1,2,4) or fetched>now+1000 or now-fetched>(TITLE_LIST_MS if protocol==4 else 45000):return header+'\n'
         entries=document['roster']
-        if protocol==4:return '\n'.join([header,*title_text_lines(entries if isinstance(entries,list) else [],fetched,now)])+'\n'
+        if protocol==4:return '\n'.join([header,*title_text_lines(entries if isinstance(entries,list) else [],fetched,now,players)])+'\n'
         if not isinstance(entries,list) or len(entries)>(256 if protocol==2 else 64):return header+'\n'
         result=[header];seen=set()
         for entry in entries:
@@ -221,7 +232,19 @@ def workshop_launch_wire(data_root,delivered):
 class Bridge:
     def __init__(self,root,peer=game_peer,port=PORT):
         self.root=root;self.peer=peer;self.port=port;self.server=None;self.thread=None;self.polls=0
-        self.lock=threading.Lock();self.observed=0;self.rejected=0;self.last_request=0;self.last_poll=0;self.identity=False;self.served_count=0;self.delivered_invites=set();self.delivered_names=set();self.delivered_freeplay=set()
+        self.lock=threading.Lock();self.observed=0;self.rejected=0;self.last_request=0;self.last_poll=0;self.identity=False;self.served_count=0;self.delivered_invites=set();self.delivered_names=set();self.delivered_freeplay=set();self.players={}
+    def remember_players(self,ids):
+        """Notes who the game's scoreboard shows. True when someone is new.
+
+        Several game menus share one request, so a reply must suit all of them:
+        a player counts until no menu has asked for 30 seconds."""
+        now=time.monotonic();ids=[i for i in map(normalize,ids) if i]
+        with self.lock:
+            known={i:at for i,at in self.players.items() if now-at<30}
+            new=any(i not in known for i in ids)
+            for i in ids:known.pop(i,None);known[i]=now
+            self.players=dict(list(known.items())[-128:])
+        return new
     def write_status(self):
         with self.lock:
             status=dict(listenerReady=True,transportProtocol=2,port=self.server.server_address[1] if self.server else self.port,observedAtMs=int(time.time()*1000),observedRequests=self.observed,
@@ -255,9 +278,13 @@ class Bridge:
                     account=self.headers.get('X-RSDeveloper-Account','')
                     prefix='RocketSwap.DeveloperTitles.v2:send:'
                     if account.startswith(prefix):account=account[len(prefix):]
+                    # The players on the game's scoreboard follow the account. They
+                    # only sort the list below and never leave this computer.
+                    account,_,players=account.partition(';')
                     watching=account.endswith(':watch')
                     if watching:account=account[:-6]
-                    if watching and owner.edit_event:
+                    new_player=owner.remember_players([account,*players.split(',')])
+                    if watching and not new_player and owner.edit_event:
                         event_api.WaitForSingleObject(owner.edit_event,4000)
                     identity=normalize(account or query.get('account',[''])[0])
                     if identity:
@@ -287,7 +314,7 @@ class Bridge:
                             inv=invite_wire(owner.root.parent,owner.delivered_invites)
                             lname=live_name_wire(owner.root.parent,owner.delivered_names)
                             lfreeplay=workshop_launch_wire(owner.root.parent,owner.delivered_freeplay)
-                        body=((('RSINS1\t'+inst+'\n') if inst else '')+(('RSLOBBY1\t'+arena+'\n') if arena else '')+(('RSLOOK3\t'+look+'\n') if look else '')+(('RSINV1\t'+inv+'\n') if inv else '')+(('RSNAME1\t'+lname+'\n') if lname else '')+(('RSFREEPLAY1\t'+lfreeplay+'\n') if lfreeplay else '')+roster(owner.root)).encode('utf-8')
+                        body=((('RSINS1\t'+inst+'\n') if inst else '')+(('RSLOBBY1\t'+arena+'\n') if arena else '')+(('RSLOOK3\t'+look+'\n') if look else '')+(('RSINV1\t'+inv+'\n') if inv else '')+(('RSNAME1\t'+lname+'\n') if lname else '')+(('RSFREEPLAY1\t'+lfreeplay+'\n') if lfreeplay else '')+roster(owner.root,players=owner.players)).encode('utf-8')
                     code=200
                     with owner.lock:
                         owner.polls+=1;owner.last_poll=int(time.time()*1000);owner.identity=bool(identity)

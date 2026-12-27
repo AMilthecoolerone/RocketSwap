@@ -75,14 +75,63 @@ class BridgeTests(unittest.TestCase):
             return bridge.roster(self.root,110000)
         entries=[good|dict(primaryId=ID)]+[good|dict(primaryId=ids[i])|change for i,change in enumerate(bad)]+[{},None,'x',good|dict(primaryId=ids[99])]
         line="\t123456\tABCDEF\tNEW TITLE (#1), IT'S-OK!\n"
-        self.assertEqual(save(entries),'RSDEV3\n35.0\t'+ID+line+'35.0\t'+ids[99]+line)
-        self.assertEqual(bridge.roster(self.root,145001),'RSDEV3\n')
+        self.assertEqual(save(entries),'RSDEV3\n80.0\t'+ID+line+'80.0\t'+ids[99]+line)
+        self.assertEqual(bridge.roster(self.root,190000),'RSDEV3\n')
         self.assertEqual(save('x'),'RSDEV3\n')
         longest=save([good|dict(primaryId='Epic|%032x'%i,title='X'*32) for i in range(300)])
         self.assertEqual(longest.count('\n'),257)
         self.assertLess(len(longest),32768)  # DeveloperTitle.as refuses anything longer.
+    def test_a_title_stays_between_two_reads_of_the_server_list(self):
+        entry=dict(primaryId=ID,expiresAtMs=580000,titleKey='qa',title='RS QA TESTER',color='#123456',glowColor='#ABCDEF')
+        (self.root/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=100000,roster=[entry])))
+        left=lambda now:[float(line.split('\t')[0]) for line in bridge.roster(self.root,now).split('\n')[1:-1]]
+        # The game refuses more than 90 seconds, and asks again long before that.
+        self.assertEqual([left(now) for now in (100000,280000,460000,550000,580000)],[[90],[90],[90],[30],[]])
+        entry['expiresAtMs']=700001
+        (self.root/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=100000,roster=[entry])))
+        self.assertEqual(left(110000),[])
+        entry['expiresAtMs']=700000
+        (self.root/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=100000,roster=[entry])))
+        self.assertEqual((left(579000),left(580001)),([1],[]))  # A list this old is not used.
+    def crowd(self,count,fetched):
+        ids=['Epic|%032x'%i for i in range(count)]
+        (self.root/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=fetched,roster=[dict(primaryId=who,
+            expiresAtMs=fetched+90000,titleKey='k'*64,title='"'*32,color='#123456',glowColor='#ABCDEF') for who in ids])))
+        return ids
+    def test_everyone_in_the_match_is_listed_however_long_the_list_is(self):
+        ids=self.crowd(5000,100000)
+        plain=bridge.roster(self.root,110000).split('\n')[1:-1]
+        self.assertEqual([line.split('\t')[1] for line in plain],ids[:256])
+        for start in range(0,5000,625):
+            match=ids[start:start+8]
+            text=bridge.roster(self.root,110000,{who:0 for who in [*match,'Steam|76561198000000000']})
+            shown=[line.split('\t')[1] for line in text.split('\n')[1:-1]]
+            self.assertEqual(shown[:8],match);self.assertEqual(len(set(shown)),256)
+            self.assertLess(len(text),32768)  # DeveloperTitle.as refuses anything longer.
+        self.assertEqual(bridge.roster(self.root,190000,{ids[4999]:0}),'RSDEV3\n')
+        mixed=[None,'x',{},dict(primaryId=[1])]*100+json.loads((self.root/'roster.json').read_text())['roster'][-1:]
+        self.assertEqual(len(bridge.title_text_lines(mixed,100000,110000,{ids[4999]:0})),1)
+    def test_game_names_its_players_and_every_menu_gets_them(self):
+        ids=self.crowd(2000,int(time.time()*1000));match=ids[1990:1998]
+        server=bridge.Bridge(self.root,peer=lambda port:12345,port=0);server.start();self.port=server.server.server_address[1];self.addCleanup(server.close)
+        def listed(players,watch=':watch'):
+            started=time.monotonic()
+            status,body=self.request('/rs-developers-v1',{'X-RSDeveloper-Account':'RocketSwap.DeveloperTitles.v2:send:'+ID+watch+players})
+            self.assertEqual(status,200)
+            return [line.split('\t')[1] for line in body.decode().split('\n') if line[:1].isdigit()],time.monotonic()-started
+        self.assertNotIn(match[0],listed('','')[0])  # An older game script names nobody.
+        shown,took=listed(';'+','.join([*match,'name','']))
+        self.assertEqual(shown[:8],match);self.assertEqual(len(shown),256)
+        self.assertLess(took,3)  # Someone new is answered at once, not after the 4-second wait.
+        self.assertEqual(listed(';','')[0][:8],match)  # Another menu without a scoreboard.
+        self.assertEqual(json.loads((self.root/'connected-game.json').read_text())['primaryId'],ID)
+        self.assertGreater(listed(';'+','.join(match))[1],3)  # Nobody new: wait for a change as before.
+        server.players={who:at-31 for who,at in server.players.items()}
+        self.assertNotIn(match[0],listed(';','')[0])
+        self.assertFalse(server.remember_players(['name','']))
+        self.assertTrue(server.remember_players(ids[:300]));self.assertEqual(list(server.players),ids[172:300])
     def request(self,path,headers=None):
-        connection=http.client.HTTPConnection('127.0.0.1',self.port,timeout=3)
+        connection=http.client.HTTPConnection('127.0.0.1',self.port,timeout=10)
         try:
             connection.request('GET',path,headers=headers or {});response=connection.getresponse()
             return response.status,response.read()
