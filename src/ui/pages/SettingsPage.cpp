@@ -802,7 +802,7 @@ void SettingsPage::DrawHealth(ImRect& area, PageContext& context) {
         const auto tools = ExeRoot() / L"assets" / L"tools";
         bool helpers = true;
         for (const auto* file : {L"save-data/RocketSwap.SaveDataBridge.exe", L"rank/RocketSwap.RankSpoofBridge.exe",
-             L"rank/backend/rank_spoof.exe", L"rank/backend/items.json", L"rank/backend/texconv.exe",
+             L"rank/backend/rank_spoof.exe", L"rank/backend/texconv.exe",
              L"rocketswap-textures/RocketSwap.Textures.exe", L"custom-textures/runtime/rocketswap_custom_texture_injector.exe"})
             helpers &= std::filesystem::is_regular_file(tools / file, ec);
         const bool saveHelperCurrent = !helpers ||
