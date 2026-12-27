@@ -8,6 +8,7 @@ import native_avatar as avatar
 from underglow_package import Code, Script, bytes_code, ref, integer, number, cat, call, native, context, value
 
 STOCK = '860325bd64cbbfd9094c21518f19ff20058a6d06544cb58f9b91353d0f88094d'
+LOCAL_DROP_INSTANCE_PREFIX = '525344524f500001'
 SUPPORTED_STOCK = frozenset({
     STOCK,
     '9f91e50889c3a069cb01fff3d3a537887c9272e29047cbac09cff11798238c24',
@@ -177,14 +178,16 @@ def changes(p, capability, shop_enabled=False):
         start.add(set_header(param,'PsyService','RocketSwap/InventoryAck 1'))
         start.add(set_header(param,'PsyInventoryToken',capability))
         start.add(bytes_code(b'\x04')+value(http_send(param)))
-    # Spawned Drop unlocks (non-Psyonix GUIDs) route through the local HTTP relay
-    # while real Psyonix Drops stay on the untouched official WebSocket.
+    # Spawned Drop unlocks (tagged with RocketSwap's dedicated drop instance
+    # prefix) route through the local HTTP relay while real Psyonix Drops
+    # (including modern 128-bit GUIDs with non-zero UpperBits) stay on the
+    # untouched official WebSocket.
     start.mark('check_unlock')
     start.unless(native(0xce,field('HttpMessenger'),bytes_code(b'\x2a')),'stock')
     service_hdr=context(header(param),call(-570,text('PsyService')),-1164)
     start.unless(native(0xcc,native(0x80,service_hdr,integer(24)),text('Products/UnlockContainer')),'stock')
     unlock_body=value(context(param,call(paths['PsyNetMessage_X.GetBodyText']),paths['PsyNetMessage_X.GetBodyText.ReturnValue']))
-    start.unless(native(0x9a,native(0xd1,unlock_body,text('0000000000000000'),bytes_code(b'\x28'),bytes_code(b'\x28'),integer(-1)),integer(-1)),'stock')
+    start.unless(native(0x9b,native(0xd1,unlock_body,text(LOCAL_DROP_INSTANCE_PREFIX),bytes_code(b'\x28'),bytes_code(b'\x27'),integer(-1)),integer(-1)),'stock')
     start.add(value(context(header(param),call(-567,field('Headers')))))
     start.add(value(context(header(param),call(-567,value(context(field('PsyNet'),ref(1,paths['PsyNet_X.Headers']),paths['PsyNet_X.Headers']))))))
     start.add(set_header(param,'PsyInventoryToken',capability))
