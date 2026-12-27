@@ -4,15 +4,21 @@ Never change canonical body textures, body SkinParameters or existing materials.
 Named shader staging is experimental. Production installation is blocked until
 the game-specific cipher/loading context is supported and verified in-game.
 """
+import ctypes
 import dataclasses
 import json
 import os
 import re
+import shutil
 import struct
+import uuid
+from ctypes import wintypes
 from pathlib import Path
 
 RECORD = 'no_decal_slot.json'
 MARKER = '; RocketSwap No Decal slot preload'
+# The texture cache every No Decal apply creates in the game folder.
+PRIVATE_CACHE = 'RSND_0000'
 # UE3 ULinkerLoad::CreateImport returns None for imports not already resident
 # when this flag is set. Shipping body packages set it because their original
 # cooked dependencies are resident; our private material is a new dependency.
@@ -417,7 +423,7 @@ def prepare_octane_stock(runtime, config, package, data, stage, texconv):
         if len(ch_matches) == 1:
             targets.append((ch_matches[0], chassis, 'RSND_ChassisDiffuse', chassis_mic.table_index))
 
-    cache_name = 'RSND_0000'
+    cache_name = PRIVATE_CACHE
     names = reserve_names(u, package, data, [cache_name] + [t[2] for t in targets])
     free = [e.table_index for e in package.exports if u.ParsedPackage.is_placeholder_export(package, e)]
     if len(free) < len(targets):
@@ -508,7 +514,7 @@ def prepare_stock(runtime, config, package, source, provider, data, mesh, slots_
         chassis_matches=list(dict.fromkeys(chassis_matches))
         if len(chassis_matches)!=1:raise ValueError('Default chassis texture is ambiguous.')
         slot,texid=chassis_matches[0];targets.append((texid,chassis,'RSND_ChassisDiffuse',slot))
-    cache_name='RSND_0000'
+    cache_name=PRIVATE_CACHE
     names=reserve_names(u,package,data,[cache_name]+[t[2] for t in targets]+['RSND_Material'+str(s) for s in set(t[3] for t in targets)])
     free=[e.table_index for e in package.exports if u.ParsedPackage.is_placeholder_export(package,e)]
     if len(free)<len(targets)+len(set(t[3] for t in targets)):raise ValueError('Not enough empty No Decal export slots.')
@@ -819,6 +825,11 @@ def restore(runtime,config):
     if not record_path.exists():return runtime.result(True,'No Decal material already restored.')
     record=json.loads(record_path.read_text(encoding='utf-8'))
     if not re.fullmatch(r'[A-Za-z0-9_]+\.upk',record.get('body','')):raise ValueError('Invalid body recovery path.')
+    # Every game install shares this one backup folder. Restore the install the
+    # record was made in: restoring the selected one instead would drop the
+    # record and leave the other install changed with no way back.
+    recorded=record.get('cookedDir')
+    if recorded and (Path(recorded)/record['body']).is_file():cooked=Path(recorded)
     body=cooked/record['body'];saved=backup/'no-decal-body-original.upk'
     if not saved.is_file() or runtime.sha256_bytes(saved.read_bytes())!=record['originalHash']:raise ValueError('The original body backup changed; recovery was stopped.')
     current=runtime.sha256_bytes(body.read_bytes())
@@ -861,6 +872,72 @@ def restore(runtime,config):
     return runtime.result(True,'Original No Decal material restored; owned decal templates were unchanged.')
 
 
+def _game_running():
+    kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+    class Entry(ctypes.Structure):
+        _fields_=[('size',wintypes.DWORD),('usage',wintypes.DWORD),('pid',wintypes.DWORD),('heap',ctypes.c_void_p),
+                  ('module',wintypes.DWORD),('threads',wintypes.DWORD),('parent',wintypes.DWORD),
+                  ('priority',wintypes.LONG),('flags',wintypes.DWORD),('name',wintypes.WCHAR*260)]
+    kernel.CreateToolhelp32Snapshot.restype=ctypes.c_void_p
+    kernel.Process32FirstW.argtypes=[ctypes.c_void_p,ctypes.POINTER(Entry)]
+    kernel.Process32NextW.argtypes=[ctypes.c_void_p,ctypes.POINTER(Entry)]
+    kernel.CloseHandle.argtypes=[ctypes.c_void_p]
+    handle=kernel.CreateToolhelp32Snapshot(2,0)
+    if handle in (None,ctypes.c_void_p(-1).value):return True
+    try:
+        entry=Entry();entry.size=ctypes.sizeof(entry)
+        more=kernel.Process32FirstW(handle,ctypes.byref(entry))
+        if not more:return True
+        while more:
+            if entry.name.lower()=='rocketleague.exe':return True
+            more=kernel.Process32NextW(handle,ctypes.byref(entry))
+        return False
+    finally:kernel.CloseHandle(handle)
+
+
+def _package_uses(u,package,provider,name):
+    """Whether a package's name table contains this lower-case name."""
+    with package.open('rb') as stream:
+        size=u.parse_file_summary(stream).total_header_size
+        stream.seek(0);header=stream.read(size)
+    if name in header.lower():return True
+    try:_,_,encrypted,key=u.find_valid_key(package,provider)
+    except ValueError as error:
+        # prepare() needs the same keys, so it cannot have changed this package.
+        if 'Unknown Decryption key' in str(error):return False
+        raise
+    return name in u.DecryptionProvider.decrypt_ecb(key,encrypted).lower()
+
+
+def _set_aside_leftover(runtime,config,body_name,body_bytes):
+    """Move a private cache that lost its recovery record to the backup folder.
+
+    restore() cannot remove it without the record, so it would block every later
+    apply. It only moves once nothing installed can still need it.
+    """
+    cooked,backup,_,keys,_=runtime.common_paths(config)
+    leftover=cooked/(PRIVATE_CACHE+'.tfc')
+    if not leftover.exists():return
+    if _game_running():raise ValueError('Close Rocket League before applying this custom texture.')
+    found='A file from an earlier custom texture is still in the game folder, '
+    verify=" Verify Rocket League's files in your launcher, then apply again."
+    if runtime.sha256_bytes(body_bytes).lower() not in _verified_stock_body_hashes(body_name):
+        raise ValueError(found+f'and RocketSwap could not confirm that {body_name} is the official game file.'+verify)
+    # Only Startup.upk and body packages are ever pointed at this cache.
+    provider=runtime.upk.DecryptionProvider(str(keys))
+    for package in sorted(cooked.iterdir()):
+        name=package.name.lower()
+        if name!='startup.upk' and not (name.startswith('body_') and name.endswith('.upk')):continue
+        try:used=_package_uses(runtime.upk,package,provider,PRIVATE_CACHE.lower().encode('ascii'))
+        except (OSError,EOFError,ValueError,struct.error) as error:
+            raise ValueError(found+f'and RocketSwap could not check {package.name}.'+verify) from error
+        if used:raise ValueError(found+f'and {package.name} still uses it.'+verify)
+    folder=backup/'Superseded';folder.mkdir(parents=True,exist_ok=True)
+    target=folder/leftover.name
+    if target.exists():target=folder/f'{leftover.stem}.{uuid.uuid4().hex}{leftover.suffix}'
+    shutil.move(leftover,target)
+
+
 def apply(runtime,config):
     if int(config.get('skinId',0))!=0:raise ValueError('The private No Decal route requires SkinID 0.')
     cooked,backup,*_=runtime.common_paths(config)
@@ -869,13 +946,14 @@ def apply(runtime,config):
     if record_path.exists():raise ValueError('Restore the previous No Decal material before applying.')
     target_pkg='Startup.upk' if _is_octane_body(config) else config['bodyPackage']
     original=(cooked/target_pkg).read_bytes()
+    _set_aside_leftover(runtime,config,target_pkg,original)
     output,generated,preload=prepare(runtime,config)
     carrier_output=None
     if any((cooked/p.name).exists() for p in generated):raise ValueError('Private No Decal files already exist; restore them before applying.')
     body=cooked/output.name;saved=backup/'no-decal-body-original.upk'
     if body.read_bytes()!=original:raise ValueError('The body package changed during preparation; no material was installed.')
     saved.write_bytes(original)
-    record=dict(body=body.name,originalHash=runtime.sha256_bytes(original),patchedHash=runtime.sha256_bytes(output.read_bytes()),generated=[dict(name=p.name,sha256=runtime.sha256_bytes(p.read_bytes())) for p in generated])
+    record=dict(cookedDir=str(cooked),body=body.name,originalHash=runtime.sha256_bytes(original),patchedHash=runtime.sha256_bytes(output.read_bytes()),generated=[dict(name=p.name,sha256=runtime.sha256_bytes(p.read_bytes())) for p in generated])
     if carrier_output:
         (backup/'no-decal-shader-original.upk').write_bytes(carrier_original)
         record['carrier']=dict(name=carrier_output.name,originalHash=runtime.sha256_bytes(carrier_original),patchedHash=runtime.sha256_bytes(carrier_output.read_bytes()))
@@ -885,7 +963,10 @@ def apply(runtime,config):
         encoding='utf-16-le' if before.startswith(b'\xff\xfe') else 'utf-16-be' if before.startswith(b'\xfe\xff') else 'utf-8'
         record['preload']=dict(path=str(path),blockHex=block.hex(),encoding=encoding)
         preload_data=(path,before+block)
-    record_path.write_text(json.dumps(record),encoding='utf-8')
+    # Write the whole record before any game file changes, and never leave a
+    # half-written one behind: restore() could not read it.
+    pending=record_path.with_suffix('.rocketswap-new')
+    pending.write_text(json.dumps(record),encoding='utf-8');os.replace(pending,record_path)
     temporary=[]
     def write_pending(path,payload):
         with path.open('xb') as stream:
