@@ -68,6 +68,11 @@ TITLE_KEYS={
 # The game reads this list again every few seconds, so it stays this short no
 # matter how many players show a title. The players in the match come first.
 GAME_LIST_PLAYERS=256
+# Protocol 4: RocketSwap reads the server's list every 3 minutes and a title is
+# listed for 8, so one missed read changes nothing. The game takes 90 seconds at most.
+TITLE_LIST_MS=480000
+TITLE_LEASE_MS=600000
+GAME_LEASE_SECONDS=90
 
 def title_text_lines(entries,fetched,now,players=()):
     """Protocol 4 lines, with each title's own text. A bad entry leaves out only that player."""
@@ -79,8 +84,8 @@ def title_text_lines(entries,fetched,now,players=()):
         try:
             primary=normalize(entry['primaryId']);expires=entry['expiresAtMs'];title=entry['title']
             colors=(entry['color'],entry['glowColor'])
-            ttl=min((expires-now)/1000,(fetched+45000-now)/1000)
-            if not primary or primary in seen or expires>fetched+90000 or ttl<=0:continue
+            ttl=min((expires-now)/1000,(fetched+TITLE_LIST_MS-now)/1000,GAME_LEASE_SECONDS)
+            if not primary or primary in seen or expires>fetched+TITLE_LEASE_MS or ttl<=0:continue
             if not all(re.fullmatch(r'#[0-9a-fA-F]{6}',c) for c in colors):continue
             if not re.fullmatch(r'[\x20-\x7e]{1,32}',title) or not title.strip():continue
         except (KeyError,TypeError):continue
@@ -97,7 +102,7 @@ def roster(root,now=None,players=()):
         if path.stat().st_size>2097152:return header+'\n'
         document=json.loads(path.read_text('utf-8'));fetched=document['fetchedAtMs']
         protocol=document['protocol'];header={2:'RSDEV2',4:'RSDEV3'}.get(protocol,'RSDEV1')
-        if protocol not in (1,2,4) or fetched>now+1000 or now-fetched>45000:return header+'\n'
+        if protocol not in (1,2,4) or fetched>now+1000 or now-fetched>(TITLE_LIST_MS if protocol==4 else 45000):return header+'\n'
         entries=document['roster']
         if protocol==4:return '\n'.join([header,*title_text_lines(entries if isinstance(entries,list) else [],fetched,now,players)])+'\n'
         if not isinstance(entries,list) or len(entries)>(256 if protocol==2 else 64):return header+'\n'

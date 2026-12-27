@@ -77,6 +77,13 @@ Json ReadJson(const std::filesystem::path& path) {
 // A full title list is about 1 MB, or 2 MB with the longest titles.
 constexpr size_t kMaxReplyBytes = 4 * 1024 * 1024;
 
+// Every open game asks the server, and every request is billed, so ask rarely.
+// The server lists a shown title for 8 minutes, which outlasts two of these.
+constexpr long long kListEveryMs = 3 * 60 * 1000;
+constexpr long long kRenewTitleEveryMs = 3 * 60 * 1000;
+constexpr long long kLookForWebsiteChoiceEveryMs = 5 * 60 * 1000;
+constexpr long long kRetryMs = 60 * 1000;
+
 std::wstring Utf8ToWide(const std::string& s) {
     if (s.empty()) return {};
     const int needed = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
@@ -307,23 +314,24 @@ std::string ConnectedGame() {
     }
 }
 
-bool ValidateAndSaveSignedRoster(const std::string& responseBody) {
+// The saved entries, or nothing when the list is refused.
+std::optional<Json> ValidateAndSaveSignedRoster(const std::string& responseBody) {
     const auto envelope = Json::parse(responseBody);
-    if (!envelope.value("success", false)) return false;
+    if (!envelope.value("success", false)) return std::nullopt;
     const auto payload = envelope.value("payload", std::string{});
     const auto signature = envelope.value("signature", std::string{});
-    if (payload.empty() || signature.empty()) return false;
+    if (payload.empty() || signature.empty()) return std::nullopt;
 
     const auto verification = update::VerifySignedBytes(
         update::kSpecialTitlesRosterFormat, payload, signature, update::EmbeddedRosterPublicKeys());
-    if (!verification.valid) return false;
+    if (!verification.valid) return std::nullopt;
 
     const auto fetched = NowMs();
     const auto document = Json::parse(payload);
     const auto roster = ReadSpecialTitleRoster(document, fetched);
-    if (!roster) return false;
+    if (!roster) return std::nullopt;
     WriteJson(Root() / L"roster.json", Json{{"protocol", document.at("protocol")}, {"fetchedAtMs", fetched}, {"roster", *roster}});
-    return true;
+    return roster;
 }
 
 }  // namespace
@@ -575,6 +583,8 @@ void SpecialTitles::Run() {
     std::string previousGame;
     bool published = false;
     std::string publishedToken;
+    std::string shownTitle;       // The player's own title as last sent to the server.
+    int ownTitleChecks = 0;       // How often to look again until the list agrees.
 
     for (;;) {
         bool stop = false, changed = false, refresh = false;
@@ -608,6 +618,8 @@ void SpecialTitles::Run() {
             previousGame = gameId;
             nextRosterTick = 0;
             nextSyncTick = 0;
+            shownTitle.clear();
+            ownTitleChecks = 0;
             if (gameId.empty()) clearRoster();
         }
 
@@ -638,10 +650,11 @@ void SpecialTitles::Run() {
                 req["refresh"] = refresh;
                 if (token.empty()) picked.reset();
                 if (picked) req["picked"] = *picked;
-                // A shown title lasts 90 seconds. While Off, only look now and
-                // then for a title chosen on the website.
-                nextSyncTick = tick + (wantPublish || picked ? 30000 : 120000);
+                // While Off, only look now and then for a title chosen on the website.
+                nextSyncTick = tick + (wantPublish ? kRenewTitleEveryMs : kLookForWebsiteChoiceEveryMs);
                 const auto res = HttpRequest(L"POST", L"/titles/sync", req.dump(), useToken);
+                // Not answered.
+                if (res.status == 0 || res.status == 429 || res.status >= 500) nextSyncTick = tick + kRetryMs;
                 if (res.status == 401) {
                     SaveProtectedToken({});
                     std::lock_guard lock(mutex_);
@@ -663,6 +676,13 @@ void SpecialTitles::Run() {
                     try {
                         const auto body = Json::parse(res.body);
                         if (body.value("success", false)) {
+                            // Read the list now only when the player's own title changed.
+                            const std::string shown = wantPublish && body.value("active", false) ? selected : std::string{};
+                            if (shown != shownTitle) {
+                                shownTitle = shown;
+                                ownTitleChecks = 2;
+                                nextRosterTick = 0;
+                            }
                             std::lock_guard lock(mutex_);
                             if (token_ == useToken) {
                                 status_.discordId = body.value("discordId", std::string{});
@@ -671,6 +691,7 @@ void SpecialTitles::Run() {
 
                                 const auto before = choice_;
                                 ApplyTitleReply(choice_, status_.titles, body, picked);
+                                if (choice_.picked) nextSyncTick = tick + kRetryMs;
                                 status_.selectedTitle = choice_.selected;
                                 if (choice_.selected != before.selected) {
                                     status_.active = false;
@@ -689,7 +710,6 @@ void SpecialTitles::Run() {
                                     status_.message = "Launch Rocket League through RocketSwap to display your special title.";
                                 }
                             }
-                            if (wantPublish) nextRosterTick = 0;  // Refresh roster immediately after publishing.
                         }
                     } catch (...) {}
                 }
@@ -700,13 +720,20 @@ void SpecialTitles::Run() {
 
         // 2. Always-on signed public roster fetch (while Rocket League is running).
         if (!gameId.empty() && tick >= nextRosterTick) {
-            nextRosterTick = tick + 20000;
-            auto res = HttpRequest(L"GET", L"/titles/roster/v4");
-            // A server without protocol 4 still has the older list.
-            if (res.status == 404) res = HttpRequest(L"GET", L"/titles/roster");
+            nextRosterTick = tick + kRetryMs;
+            const auto res = HttpRequest(L"GET", L"/titles/roster/v4");
             if (res.status == 200) {
                 try {
-                    ValidateAndSaveSignedRoster(res.body);
+                    if (const auto roster = ValidateAndSaveSignedRoster(res.body)) {
+                        nextRosterTick = tick + kListEveryMs;
+                        // The server may answer with a list that is a few seconds old.
+                        if (ownTitleChecks > 0 && ListedTitleKey(*roster, gameId) != shownTitle) {
+                            --ownTitleChecks;
+                            nextRosterTick = tick + 15000;
+                        } else {
+                            ownTitleChecks = 0;
+                        }
+                    }
                 } catch (...) {}
             }
         }

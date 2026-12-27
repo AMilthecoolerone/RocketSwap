@@ -75,12 +75,24 @@ class BridgeTests(unittest.TestCase):
             return bridge.roster(self.root,110000)
         entries=[good|dict(primaryId=ID)]+[good|dict(primaryId=ids[i])|change for i,change in enumerate(bad)]+[{},None,'x',good|dict(primaryId=ids[99])]
         line="\t123456\tABCDEF\tNEW TITLE (#1), IT'S-OK!\n"
-        self.assertEqual(save(entries),'RSDEV3\n35.0\t'+ID+line+'35.0\t'+ids[99]+line)
-        self.assertEqual(bridge.roster(self.root,145001),'RSDEV3\n')
+        self.assertEqual(save(entries),'RSDEV3\n80.0\t'+ID+line+'80.0\t'+ids[99]+line)
+        self.assertEqual(bridge.roster(self.root,190000),'RSDEV3\n')
         self.assertEqual(save('x'),'RSDEV3\n')
         longest=save([good|dict(primaryId='Epic|%032x'%i,title='X'*32) for i in range(300)])
         self.assertEqual(longest.count('\n'),257)
         self.assertLess(len(longest),32768)  # DeveloperTitle.as refuses anything longer.
+    def test_a_title_stays_between_two_reads_of_the_server_list(self):
+        entry=dict(primaryId=ID,expiresAtMs=580000,titleKey='qa',title='RS QA TESTER',color='#123456',glowColor='#ABCDEF')
+        (self.root/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=100000,roster=[entry])))
+        left=lambda now:[float(line.split('\t')[0]) for line in bridge.roster(self.root,now).split('\n')[1:-1]]
+        # The game refuses more than 90 seconds, and asks again long before that.
+        self.assertEqual([left(now) for now in (100000,280000,460000,550000,580000)],[[90],[90],[90],[30],[]])
+        entry['expiresAtMs']=700001
+        (self.root/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=100000,roster=[entry])))
+        self.assertEqual(left(110000),[])
+        entry['expiresAtMs']=700000
+        (self.root/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=100000,roster=[entry])))
+        self.assertEqual((left(579000),left(580001)),([1],[]))  # A list this old is not used.
     def crowd(self,count,fetched):
         ids=['Epic|%032x'%i for i in range(count)]
         (self.root/'roster.json').write_text(json.dumps(dict(protocol=4,fetchedAtMs=fetched,roster=[dict(primaryId=who,
@@ -96,7 +108,7 @@ class BridgeTests(unittest.TestCase):
             shown=[line.split('\t')[1] for line in text.split('\n')[1:-1]]
             self.assertEqual(shown[:8],match);self.assertEqual(len(set(shown)),256)
             self.assertLess(len(text),32768)  # DeveloperTitle.as refuses anything longer.
-        self.assertEqual(bridge.roster(self.root,145001,{ids[4999]:0}),'RSDEV3\n')
+        self.assertEqual(bridge.roster(self.root,190000,{ids[4999]:0}),'RSDEV3\n')
         mixed=[None,'x',{},dict(primaryId=[1])]*100+json.loads((self.root/'roster.json').read_text())['roster'][-1:]
         self.assertEqual(len(bridge.title_text_lines(mixed,100000,110000,{ids[4999]:0})),1)
     def test_game_names_its_players_and_every_menu_gets_them(self):
