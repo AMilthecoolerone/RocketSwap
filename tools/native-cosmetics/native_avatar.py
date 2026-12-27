@@ -326,11 +326,14 @@ def restore(state, token=None, game=None):
         # A launcher repair or game update can replace the file before an old
         # journal is removed. A verified stock revision needs no write, and its
         # record is resolved; the backup is kept. Unknown bytes stay unresolved.
+        # The recorded original may be missing from the tables: Startup.upk can
+        # start from RocketSwap's own No Decal patch, and the lobby menu is also
+        # accepted by its contents (issues 77 and 147).
         # The session may also have started from RocketSwap's own menu-ticker
         # shell over that original (report 27: the Nov 6 update replaced it).
         own_layer=record['before']==record['original'] or (
             name=='GFxShell_SF.upk' and SHELL_ORIGINALS.get(record['before'])==record['original'])
-        if own_layer and record['original'] in verified_stock(name) and current in verified_stock(name):
+        if own_layer and current in verified_stock(name):
             continue
         unresolved.append((name,record,current))
     # Restore every file this session still owns, even when another file is

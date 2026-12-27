@@ -144,12 +144,32 @@ class InProcess(unittest.TestCase):
         self.assertIn('recorded_before=', caught.exception.technical_reason)
         self.assertTrue(s.journal.exists())
 
-    def test_unverified_original_is_not_retired(self):
+    def test_unlisted_original_is_retired_once_an_official_file_is_back(self):
+        # Issues 77 and 147: the session started from a copy that no table lists
+        # (No Decal's Startup.upk, or a lobby menu accepted by its contents). An
+        # official file is in place now, so there is nothing left to undo.
         avatar.STOCK['TAGame.upk'] = sha(b'some other stock')
         s = self.session(self.new, self.garage)
+        backups = s.backups()
+        avatar.restore(s.state)
+        self.assertFalse(s.journal.exists())
+        self.assertEqual(s.live('TAGame.upk'), sha(self.new))
+        self.assertEqual(s.backups(), backups)
+
+    def test_unlisted_original_with_an_unknown_file_is_not_retired(self):
+        avatar.STOCK['TAGame.upk'] = sha(b'some other stock')
+        s = self.session(b'tagame from another tool', self.garage)
         with self.assertRaises(avatar.RecoveryError):
             avatar.restore(s.state)
         self.assertTrue(s.journal.exists())
+        self.assertEqual(s.live('TAGame.upk'), sha(b'tagame from another tool'))
+
+    def test_unlisted_original_is_restored_while_rocketswaps_copy_is_live(self):
+        avatar.STOCK['TAGame.upk'] = sha(b'some other stock')
+        s = self.session(b'tagame applied')
+        avatar.restore(s.state)
+        self.assertFalse(s.journal.exists())
+        self.assertEqual(s.live('TAGame.upk'), sha(self.old))
 
     def test_missing_backup_reports_stage_without_writing(self):
         s = self.session(self.old, b'garage applied')

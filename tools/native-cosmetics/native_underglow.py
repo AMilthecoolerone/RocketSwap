@@ -171,7 +171,11 @@ def prepare(args):
             if menu_sig is not None:
                 verified_stats['MENU_Main_p.upk'] = menu_sig
             if menu_revision not in lobby_menu.SUPPORTED and not lobby_menu.is_supported_file(menu_path, args.keys):
-                raise ValueError('Update RocketSwap for this lobby menu version.')
+                # Same as an unknown TAGame.upk above: leave the game files
+                # alone and say so instead of failing the launch (issue 158).
+                return ('Underglow and wheel camber were not prepared.'+
+                        compatibility_notice([(file_skip_sentence('Live appearance changes were','MENU_Main_p.upk'),
+                                               ['live_appearance'],[('MENU_Main_p.upk',menu_revision)])]))
             supported['TAGame.upk']=revision
             supported['MENU_Main_p.upk']=menu_revision
         skipped = []
