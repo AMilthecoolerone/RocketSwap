@@ -513,7 +513,7 @@ bool SpecialTitles::SelectTitle(const std::string& key) {
     try {
         SaveChoice(next);
     } catch (...) {
-        status_.message = "Could not save your special title choice.";
+        status_.message = "Could not save your title choice.";
         return false;
     }
     choice_ = std::move(next);
@@ -674,13 +674,13 @@ void SpecialTitles::Run() {
                                     try { SaveChoice(choice_); } catch (...) {}
                                 }
                                 if (status_.titles.empty()) {
-                                    status_.message = "You don't have a special title yet.";
+                                    status_.message = "You don't have any titles yet.";
                                 } else if (status_.selectedTitle.empty()) {
-                                    status_.message = "Special title is off. Your equipped game title is shown.";
+                                    status_.message = "Your title is off. Your equipped game title is shown.";
                                 } else if (status_.active) {
-                                    status_.message = "Your special title is active and visible to other RocketSwap users.";
+                                    status_.message = "Your title is on and visible to other RocketSwap users.";
                                 } else {
-                                    status_.message = "Launch Rocket League through RocketSwap to display your special title.";
+                                    status_.message = "Launch Rocket League through RocketSwap to show your title.";
                                 }
                             }
                             if (wantPublish) nextRosterTick = 0;  // Refresh roster immediately after publishing.

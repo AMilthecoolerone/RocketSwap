@@ -1,4 +1,6 @@
 # Unreleased
+- Added a **Crates** page and a one-time popup for the free crates on rocketswap.dev, and titles won there now have their own **Crates titles** tab next to Special titles.
+- Fixed the Holiday '26 window, banner and Donate page still describing wheel spins. They now show the current reindeer rewards.
 
 - Fixed RocketSwap closing before its window opened when its folder name has non-English letters, such as an accented, Cyrillic or Japanese user name.
 - Fixed custom textures failing every time with "Private No Decal files already exist" when an earlier texture had left a file in the game folder, and switching between Epic and Steam no longer loses the backup of a changed car.

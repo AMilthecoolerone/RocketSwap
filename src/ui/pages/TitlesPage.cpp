@@ -12,6 +12,7 @@
 
 #include "ui/components/Button.h"
 #include "ui/components/ColorWheel.h"
+#include "ui/components/CratesModal.h"
 #include "ui/components/Dropdown.h"
 #include "ui/components/EmptyState.h"
 #include "ui/components/Modal.h"
@@ -754,11 +755,12 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
     const auto& titles = context.services.titles->All();
     auto findTitle = [&](const std::string& id) -> const backend::Title* { for (const auto& title : titles) if (title.id == id) return &title; return nullptr; };
     const backend::Title* original = findTitle(s.targetTitleId); const backend::Title* replacement = findTitle(s.selectedTitleId);
-    const char* pageDescription = "Swap titles, create custom styled titles, or show a special title that other RocketSwap users can see.";
+    const char* pageDescription = "Swap titles, create custom styled titles, or show a special or crates title that other RocketSwap users can see.";
     PageHeader(TakeTop(area, PageHeaderHeight(pageDescription, width)), "Titles", pageDescription);
     std::vector<TabItem> pageTabs = {{"Title catalogue", static_cast<int>(titles.size()) - 1},
                                      {"Custom titles", -1},
-                                     {"Special titles", -1}};
+                                     {"Special titles", -1},
+                                     {"Crates titles", -1}};
     if (context.requestedSection >= 0) s.activeTab = context.requestedSection;
     if (Tabs("##titleModes", TakeTop(area, TabsHeight()), pageTabs, s.activeTab) ||
         context.requestedSection >= 0) {
@@ -766,9 +768,12 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
     }
     SkipTop(area, m.xl);
 
-    if (s.activeTab == 2) {
+    if (s.activeTab == 2 || s.activeTab == app::TitlesState::kCratesTab) {
+        // Both tabs share the Discord connection and the one title shown in-game.
+        const bool crates = s.activeTab == app::TitlesState::kCratesTab;
+        const char* tabName = crates ? "Crates titles" : "Special titles";
         ImGui::SetCursorScreenPos(area.Min);
-        if (BeginScrollArea("##specialTitlesTab", area.GetSize())) {
+        if (BeginScrollArea(crates ? "##cratesTitlesTab" : "##specialTitlesTab", area.GetSize())) {
             ImRect canvas = PageColumn(area.GetWidth(), 1040.0f * scale);
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const auto st = app::SpecialTitles::Instance().Status();
@@ -777,19 +782,30 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                 return false;
             };
             const app::SpecialTitleOption* activeOpt = nullptr;
+            const app::SpecialTitleOption* activeInOtherTab = nullptr;
             for (const auto& t : st.titles) {
-                if (t.key == st.selectedTitle) { activeOpt = &t; break; }
+                if (t.key == st.selectedTitle) { (t.earned == crates ? activeOpt : activeInOtherTab) = &t; break; }
             }
+            const auto ownedHere = std::count_if(st.titles.begin(), st.titles.end(),
+                                                 [&](const auto& t) { return t.earned == crates; });
 
-            // 1. Discord Sign-In & Special Title Selector Card
+            // 1. Discord sign-in and title selector card
             const float buttonHeight = ButtonHeight(ButtonSize::Medium);
             const float syncInnerW = std::max(120.0f, canvas.GetWidth() - m.x3l * 2.0f);
             const std::string syncHeading = st.synced && !st.username.empty()
                 ? ("Discord connected (" + st.username + ")")
                 : (st.synced ? "Discord connected" : "Connect Discord");
-            const std::string syncDesc = st.synced
-                ? (st.message.empty() ? "Choose which special title to display in-game for other RocketSwap users." : st.message)
-                : (st.syncing ? st.message : "Sign in with Discord (optional) to show a special title you own to other RocketSwap users.");
+            std::string syncDesc = st.synced
+                ? (st.message.empty() ? "Choose which title to display in-game for other RocketSwap users." : st.message)
+                : (st.syncing ? st.message
+                   : crates ? "Sign in with the Discord account you open crates with to equip the titles you won. All other RocketSwap users will see them."
+                            : "Sign in with Discord (optional) to show a special title you own to other RocketSwap users.");
+            if (st.synced && !st.titles.empty() && ownedHere == 0) {
+                syncDesc = crates ? "You don't have any crates titles yet." : "You don't have a special title yet.";
+            } else if (st.synced && activeInOtherTab != nullptr) {
+                syncDesc += " Right now that's " + activeInOtherTab->title + ", from " +
+                            (crates ? "Special titles." : "Crates titles.");
+            }
             const float syncDescH = draw::TextWrappedHeight(type::Role::Body, syncInnerW, syncDesc.c_str());
             const float bridgeWarnH = st.bridgeProblem.empty() ? 0.0f
                 : (m.md + draw::TextWrappedHeight(type::Role::Caption, syncInnerW, st.bridgeProblem.c_str()));
@@ -797,10 +813,11 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
             const char* publicNote = "While a title is on, your game account ID and title are on a public list, so other RocketSwap users can see it.";
             const float publicNoteH = m.md + draw::TextWrappedHeight(type::Role::Caption, syncInnerW, publicNote);
             // A long list gets a search box, and the buttons move above it.
-            const bool longList = st.titles.size() > 15;
+            const bool longList = ownedHere > 15;
             const std::string titleSearch = longList ? Lower(s.search) : std::string{};
             std::vector<const app::SpecialTitleOption*> shownTitles;
             for (const auto& title : st.titles) {
+                if (title.earned != crates) continue;
                 if (titleSearch.empty() || Lower(title.title).find(titleSearch) != std::string::npos) shownTitles.push_back(&title);
             }
             const int pillCount = static_cast<int>(shownTitles.size()) + 1;
@@ -810,7 +827,7 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
             const int pillRows = (pillCount + pillCols - 1) / pillCols;
             const float selectorGridH = pillRows * buttonHeight + (pillRows - 1) * pillGap;
             const float selectorSearchH = longList ? SearchFieldHeight() + m.md : 0.0f;
-            const float selectorH = (st.synced && !st.titles.empty()) ? (m.lg + selectorSearchH + selectorGridH) : 0.0f;
+            const float selectorH = (st.synced && ownedHere > 0) ? (m.lg + selectorSearchH + selectorGridH) : 0.0f;
             const float syncCardH = m.x3l * 2.0f + type::LineHeight(type::Role::SectionTitle) + m.sm +
                                     syncDescH + publicNoteH + bridgeWarnH + previewH + selectorH + m.lg + buttonHeight;
             ImRect syncCard = TakeTop(canvas, syncCardH);
@@ -847,7 +864,7 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                 SkipTop(si, m.lg);
                 actions = TakeTop(si, buttonHeight);
             }
-            if (st.synced && !st.titles.empty()) {
+            if (st.synced && ownedHere > 0) {
                 SkipTop(si, m.lg);
                 if (longList) {
                     SearchFieldOptions searchOptions;
@@ -888,7 +905,7 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                 if (Button("##syncDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + 210.0f * scale, actions.Max.y),
                            "Connect Discord", syncBtn)) {
                     if (!app::SpecialTitles::Instance().BeginDiscordSync()) {
-                        PushToast(ToastTone::Error, "Special titles", "Could not start the Discord sign-in.");
+                        PushToast(ToastTone::Error, tabName, "Could not start the Discord sign-in.");
                     }
                 }
             } else if (st.syncing) {
@@ -905,7 +922,7 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                 if (Button("##refreshDiscordRole", ImRect(actions.Min.x, actions.Min.y, actions.Min.x + bw, actions.Max.y),
                            "Refresh titles", refreshBtn)) {
                     app::SpecialTitles::Instance().RefreshRoles();
-                    PushToast(ToastTone::Info, "Special titles", "Checking your titles...");
+                    PushToast(ToastTone::Info, tabName, "Checking your titles...");
                 }
                 ButtonOptions disconnectBtn;
                 disconnectBtn.variant = ButtonVariant::Secondary;
@@ -913,12 +930,38 @@ void TitlesPage::Draw(const ImRect& content, PageContext& context) {
                            ImRect(actions.Min.x + bw + m.sm, actions.Min.y, actions.Min.x + bw * 2 + m.sm, actions.Max.y),
                            "Disconnect", disconnectBtn)) {
                     app::SpecialTitles::Instance().Disconnect();
-                    PushToast(ToastTone::Info, "Special titles", "Discord disconnected.");
+                    PushToast(ToastTone::Info, tabName, "Discord disconnected.");
                 }
             }
 
-            // 2. All Special Titles Showcase Card
             SkipTop(canvas, m.x3l);
+            if (crates) {
+                // 2. Where crates titles come from
+                const char* winDesc = "Crates are free on our website, with new keys every day. Equip any title you win and all "
+                                      "other RocketSwap users will see it. Won a new one? Press Refresh titles.";
+                const float winDescH = draw::TextWrappedHeight(type::Role::Body, syncInnerW, winDesc);
+                const ImRect winCard = TakeTop(canvas, m.x3l * 2.0f + type::LineHeight(type::Role::SectionTitle) + m.sm +
+                                                           winDescH + m.lg + buttonHeight);
+                draw::Shadow(dl, winCard, m.radiusXl, 10.0f * scale, 0.25f);
+                Surface(winCard, SurfaceLevel::Raised, m.radiusXl);
+                draw::RectOutline(dl, winCard, c.borderSubtle, m.radiusXl);
+                ImRect wi = Inset(winCard, m.x3l);
+                draw::TextIn(dl, type::Role::SectionTitle, TakeTop(wi, type::LineHeight(type::Role::SectionTitle)),
+                             c.textPrimary, "Win more titles", draw::Align::Left);
+                SkipTop(wi, m.sm);
+                draw::TextWrapped(dl, type::Role::Body, TakeTop(wi, winDescH).Min, syncInnerW, c.textSecondary, winDesc);
+                SkipTop(wi, m.lg);
+                ButtonOptions openCrates;
+                openCrates.variant = st.synced ? ButtonVariant::Primary : ButtonVariant::Secondary;
+                openCrates.trailingIcon = icons::Icon::ExternalLink;
+                if (Button("##openCratesFromTitles", TakeLeft(wi, 210.0f * scale), "Open crates", openCrates)) OpenCratesWebsite();
+                SkipTop(canvas, PageBottomPadding());
+                ReserveTo(canvas.Min.y);
+                EndScrollArea();
+                return;
+            }
+
+            // 2. All Special Titles Showcase Card
             struct SpecialRoleDisplay {
                 const char* key;
                 const char* title;

@@ -258,7 +258,7 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
         }
     };
     drawHolidayGrid("HOLIDAY '26 TIER ROLES", kHolidayTierRoles, tierCount, tierGridH);
-    drawHolidayGrid("REINDEER '26 WHEEL ROLES", kHolidayReindeerRoles, reindeerCount, reindeerGridH);
+    drawHolidayGrid("REINDEER '26 ROLES", kHolidayReindeerRoles, reindeerCount, reindeerGridH);
 
     // Shortcut card pointing to Titles -> Special titles
     SkipTop(area, m.x4l);

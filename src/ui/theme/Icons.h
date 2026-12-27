@@ -106,6 +106,7 @@ enum class Icon {
     Image,
     Layers,
     EyeOff,
+    Gift,  // Crates
     COUNT_
 };
 

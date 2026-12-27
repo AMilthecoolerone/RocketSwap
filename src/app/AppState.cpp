@@ -43,6 +43,7 @@ const char* PageTitle(PageId page) {
         case PageId::Presets: return Tr("Presets");
         case PageId::Updates: return Tr("Updates");
         case PageId::Donations: return Tr("Donate");
+        case PageId::Crates: return Tr("Crates");
         case PageId::Launch: return Tr("Launch");
         case PageId::Settings: return Tr("Settings");
         default: return "RocketSwap";
@@ -91,6 +92,8 @@ const char* PageDescription(PageId page) {
             return "Create, share and import complete RocketSwap configurations.";
         case PageId::Updates:
             return "Check your installed version and review available RocketSwap releases.";
+        case PageId::Crates:
+            return "Win free titles for Rocket League with daily keys and event crates.";
         case PageId::Launch:
             return Tr("Pick a platform and start Rocket League with your configuration.");
         case PageId::Settings:

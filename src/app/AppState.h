@@ -39,6 +39,7 @@ enum class PageId {
     Settings,
     SeasonRewards,
     Donations,
+    Crates,
     COUNT_
 };
 
@@ -106,6 +107,7 @@ struct EquipState {
 };
 
 struct TitlesState {
+    static constexpr int kCratesTab = 3;
     int activeTab = 0;
     std::string search;
     int sourceFilter = 0;

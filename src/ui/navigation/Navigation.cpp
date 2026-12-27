@@ -30,6 +30,7 @@ const std::vector<NavEntry>& NavEntries() {
         {PageId::Launch, "Launch", icons::Icon::Launch, nullptr, "Ctrl L"},
         {PageId::Console, "Console", icons::Icon::ConsoleNav, "Application", nullptr},
         {PageId::Updates, "Updates", icons::Icon::Download, nullptr, nullptr},
+        {PageId::Crates, "Crates", icons::Icon::Gift, nullptr, nullptr},
         {PageId::Donations, "Donate", icons::Icon::Heart, nullptr, nullptr},
         {PageId::Settings, "Settings", icons::Icon::Settings, nullptr, "Ctrl ,"},
     };
