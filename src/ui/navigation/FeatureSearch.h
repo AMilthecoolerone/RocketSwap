@@ -39,6 +39,7 @@ inline std::vector<Feature> FindFeatures(const std::string& query) {
         {Titles, "Title catalogue", "color glow", 0},
         {Titles, "Custom titles", "color glow", 1},
         {Titles, "Special titles", "developer", 2},
+        {Titles, "Crates titles", "free won keys website", app::TitlesState::kCratesTab},
         {RankSpoofing, "Ranks", "mmr rating spoof", 0},
         {RankSpoofing, "Season rewards", "wins", 1},
         {CustomTextures, "Decals", "import wraps", 0},

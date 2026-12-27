@@ -13,6 +13,7 @@
 #include <imgui_internal.h>
 
 #include "app/AppState.h"
+#include "app/CratesAnnouncement.h"
 #include "app/DonationReminder.h"
 #include "app/HolidayEvent.h"
 #include "app/platform/TextureStore.h"
@@ -46,6 +47,7 @@ private:
     app::DonationReminder donationReminder_;
     app::HolidayEvent holidayEvent_;
     app::BrandingPrompt brandingPrompt_;
+    app::CratesAnnouncement cratesAnnouncement_;
     double newYearShowStart_ = -1.0;
     const wchar_t* lastWindowIcon_ = nullptr;
     void DrawFeatureSearch(const ImRect& bar);
