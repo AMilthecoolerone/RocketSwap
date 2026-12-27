@@ -41,7 +41,8 @@ namespace Rocket_Swap
             this.log = log;
             injector = new ProductInjector(pendingPath, registryPath) {
                 ReportError = log,
-                SuppressInventoryInstance = instance => livePendingInstances.ContainsKey(instance)
+                SuppressInventoryInstance = instance => livePendingInstances.ContainsKey(instance),
+                IncludeProduct = ShouldIncludeLocalProduct
             };
             upstream = new HttpClient(new SocketsHttpHandler
             {
@@ -124,7 +125,8 @@ namespace Rocket_Swap
             if(service.StartsWith("RocketSwap/",StringComparison.OrdinalIgnoreCase)) {
                 await HandleInventoryHttpAsync(context,service,requestBody,token).ConfigureAwait(false);return;
             }
-            if (TryHandleLocalContainerUnlock(service, context.Request.Headers, requestBody, out int localStatus, out string localPsyTime, out string localPsySig, out byte[] localBody))
+            if (TryHandleLocalShopPurchase(service, context.Request.Headers, requestBody, out int localStatus, out string localPsyTime, out string localPsySig, out byte[] localBody) ||
+                TryHandleLocalContainerUnlock(service, context.Request.Headers, requestBody, out localStatus, out localPsyTime, out localPsySig, out localBody))
             {
                 context.Response.StatusCode = localStatus;
                 context.Response.ContentType = "application/json";
@@ -160,6 +162,7 @@ namespace Rocket_Swap
 
             if (service.Contains("Auth/AuthPlayer", StringComparison.OrdinalIgnoreCase))
             {
+                ResetSessionWalletLatchIfNewGame();
                 byte[] rewritten = RewriteWebSocketUrl(responseBody);
                 if (!ReferenceEquals(rewritten, responseBody)) { responseBody = rewritten; psySig = Sign(psyTime, responseBody); }
             }
@@ -167,6 +170,10 @@ namespace Rocket_Swap
             {
                 responseBody = mutated;
                 psySig = signature;
+            }
+            if (ObserveAndMutateShopResponse(service, context.Request.Headers, requestBody, psyTime, ref responseBody, ref psySig))
+            {
+                // Wallet balance or shop cache updated locally.
             }
 
             context.Response.StatusCode = (int)response.StatusCode;
@@ -232,6 +239,7 @@ namespace Rocket_Swap
                 byte[] payload = message.ToArray();
                 if (!clientToServer) PingConnectionObserver.Observe(payload);
                 if (clientToServer && ConsumeLiveReply(source, payload, session)) continue;
+                if (clientToServer && ShouldBlockClientWebSocketPurchase(payload)) continue;
                 if (clientToServer) injector.ObserveEnvelope(payload);
                 else if (injector.TryMutateEnvelope(payload, out byte[] mutated)) payload = mutated;
                 if (!clientToServer) {
@@ -322,6 +330,7 @@ namespace Rocket_Swap
             private readonly HashSet<string> localPlayerIds = new(StringComparer.OrdinalIgnoreCase);
             internal Action<string, bool> ReportError;
             internal Func<string, bool> SuppressInventoryInstance;
+            internal Func<JObject, bool> IncludeProduct;
 
             internal ProductInjector(string pendingPath, string registryPath)
             {
@@ -509,7 +518,8 @@ namespace Rocket_Swap
                 // Queued rewards must reach RewardResult before any inventory
                 // refresh can classify them as existing/seen products.
                 foreach (JObject record in registered.OfType<JObject>()
-                    .Where(record => record.Value<bool?>("DeliveryPending") != true))
+                    .Where(record => record.Value<bool?>("DeliveryPending") != true &&
+                                     (IncludeProduct == null || IncludeProduct(record))))
                     Add(products, record.ToObject<PendingProduct>());
                 bool pendingLoaded = false;
                 if (File.Exists(pendingPath))

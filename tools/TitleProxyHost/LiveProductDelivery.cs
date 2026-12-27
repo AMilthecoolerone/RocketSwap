@@ -105,10 +105,14 @@ internal sealed partial class ProductDeliveryRelay
             try {
                 lock (liveGate) if (!ReferenceEquals(liveSession, session)) return;
                 var products = LocalProductRegistry.Read(registryPath).OfType<JObject>()
-                    .Where(p => p.Value<int>("ProductID") > 0 &&
+                    .Where(p => ShouldIncludeLocalProduct(p) && p.Value<int>("ProductID") > 0 &&
                         Guid.TryParseExact(p.Value<string>("InstanceID"), "N", out _))
                     .GroupBy(p => p.Value<string>("InstanceID"), StringComparer.OrdinalIgnoreCase)
-                    .Select(group => group.First()).ToArray();
+                    .Select(group => {
+                        var copy = (JObject)group.First().DeepClone();
+                        copy.Remove("FakeShopPurchase");
+                        return copy;
+                    }).ToArray();
                 foreach (JObject product in products) {
                     int pid = product.Value<int?>("ProductID") ?? 0;
                     if (pid >= 5298 && pid <= 5303) product["SeriesID"] = 0;

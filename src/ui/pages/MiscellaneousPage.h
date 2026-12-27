@@ -36,6 +36,7 @@ protected:
     void DrawMatchMap(const ImRect& content, PageContext& context);
     void DrawMapMerge(const ImRect& content, PageContext& context);
     void DrawInputOverlay(const ImRect& content, PageContext& context);
+    void DrawFakeCredits(const ImRect& content, PageContext& context);
     void DrawFakeDrops(const ImRect& content, PageContext& context);
     CarColorsPage carColors_;
     PingDiagnosticsPage pingDiagnostics_;
@@ -66,6 +67,11 @@ protected:
     int overlayMode_ = 0;  // 0 Xbox, 1 PS4, 2 PS5, 3 Keyboard+Mouse
     std::string pluginSearch_;
     int pluginCategory_ = 0;  // 0 All, 1 Visuals, 2 Gameplay, 3 Utility
+    std::string fakeCreditsInput_;
+    std::string fakeTourCreditsInput_;
+    bool fakeCreditsLoaded_ = false;
+    int pendingFakeCreditsAction_ = 0;  // 1=credits toggle, 2=tour toggle, 3=credits save, 4=tour save
+    int pendingFakeCreditsAmount_ = 0;
     bool dropBusy_ = false;
     std::array<int, 6> dropQuantities_{1, 1, 1, 1, 1, 1};
     std::future<std::pair<bool, std::string>> dropTask_;

@@ -156,6 +156,7 @@ struct LaunchState {
 };
 
 struct SettingsState {
+    bool uninstallRequested = false;
     int sectionIndex = 0;
     bool folderSetupOpen = false;
     bool autoStartRepair = false;

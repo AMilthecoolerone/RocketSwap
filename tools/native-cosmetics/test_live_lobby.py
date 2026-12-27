@@ -145,8 +145,7 @@ class LobbyTests(unittest.TestCase):
         from datetime import datetime
         summer = datetime(2026, 7, 1)
         christmas = datetime(2026, 12, 25)
-        jan5 = datetime(2027, 1, 5)
-        jan6 = datetime(2027, 1, 6)
+        dec26 = datetime(2026, 12, 26)
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder); path=root/'title-swaps.json'
             branding=root/'christmas-branding.json'
@@ -156,13 +155,13 @@ class LobbyTests(unittest.TestCase):
             for value in ([],None, {}, {'MainMenuBackground':[]},
                           {'MainMenuBackground':{'Enabled':True,'ID':'MMBG_Unknown'}}):
                 path.write_text(json.dumps(value)); self.assertEqual(lobby.wire(root, now=summer),'')
-            # Opting into Intro + Lobby (mode=2) activates UtopiaSnow during Dec 1 - Jan 5,
-            # reverts automatically on Jan 6 unless enabledOffSeason=True.
+            # Opting into Intro + Lobby (mode=2) activates UtopiaSnow during Dec 1 - Dec 25,
+            # reverts automatically on Dec 26 unless enabledOffSeason=True.
             path.unlink()
             branding.write_text(json.dumps({'mode':2,'enabledOffSeason':False,'hadLobby':True}))
             self.assertEqual(lobby.wire(root, now=christmas), lobby.SEASONAL_CHRISTMAS_ARENA)
-            self.assertEqual(lobby.wire(root, now=jan5), lobby.SEASONAL_CHRISTMAS_ARENA)
-            self.assertEqual(lobby.wire(root, now=jan6), 'MMBG_Default')
+            self.assertEqual(lobby.wire(root, now=datetime(2026, 12, 1)), lobby.SEASONAL_CHRISTMAS_ARENA)
+            self.assertEqual(lobby.wire(root, now=dec26), 'MMBG_Default')
             self.assertEqual(lobby.wire(root, now=summer), 'MMBG_Default')
             branding.write_text(json.dumps({'mode':2,'enabledOffSeason':True,'hadLobby':True}))
             self.assertEqual(lobby.wire(root, now=summer), lobby.SEASONAL_CHRISTMAS_ARENA)
@@ -183,6 +182,75 @@ class LobbyTests(unittest.TestCase):
             branding.write_text(json.dumps({'mode':1,'enabledOffSeason':False,'hadLobby':True}))
             self.assertEqual(lobby.wire(root, now=christmas), 'MMBG_Beach')
             explicit.write_text('broken'); self.assertEqual(lobby.wire(root, now=christmas),'')
+
+    def test_new_year_lobby_dates_and_priority(self):
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder); branding=root/'christmas-branding.json'
+            def arena(*day, **state):
+                branding.write_text(json.dumps({'hadLobby':True, **state}))
+                return lobby.wire(root, now=datetime(*day))
+            both={'mode':2,'newYearMode':2}
+            self.assertEqual(arena(2026,12,25,23,59,59,**both),'MMBG_UtopiaSnow')
+            for day in ((2026,12,26),(2026,12,31,23,59,59),(2027,1,1),(2027,1,2,23,59,59)):
+                self.assertEqual(arena(*day,**both),'MMBG_China')
+            for day in ((2027,1,3),(2027,1,5),(2027,7,1)):
+                self.assertEqual(arena(*day,**both),'MMBG_Default')
+            # A Christmas choice alone never picks the New Year lobby, and Intro only leaves the lobby.
+            self.assertEqual(arena(2026,12,26,mode=2),'MMBG_Default')
+            self.assertEqual(arena(2026,12,26,mode=2,newYearMode=1),'MMBG_Default')
+            # New Year wins over an off-season Christmas choice, which resumes afterwards.
+            self.assertEqual(arena(2027,1,1,enabledOffSeason=True,**both),'MMBG_China')
+            self.assertEqual(arena(2027,1,3,enabledOffSeason=True,**both),'MMBG_UtopiaSnow')
+            (root/'Profiles').mkdir(); (root/'Profiles/lobby.json').write_text(json.dumps({'Enabled':True,'ID':'MMBG_Beach'}))
+            self.assertEqual(arena(2026,12,28,newYearMode=2),'MMBG_China')
+            self.assertEqual(arena(2027,1,3,newYearMode=2),'MMBG_Beach')
+
+    def test_new_year_day_or_night(self):
+        from datetime import datetime
+        import lobby_menu
+        day_slot,other_slot=lobby.DAY_TEMPLE_SLOTS; night='MMBG_China'
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder); branding=root/'christmas-branding.json'; session=root/'NativeUnderglow/session.json'
+            (root/'Profiles').mkdir(); session.parent.mkdir()
+            def save(**state): branding.write_text(json.dumps({'newYearMode':2,'hadLobby':True, **state}))
+            def saved(arena): (root/'Profiles/lobby.json').write_text(json.dumps({'Enabled':True,'ID':arena}))
+            def launch(*when):
+                record=lobby.day_temple_session(root, now=datetime(*when)); session.write_text(json.dumps({'files':{}, **record})); return record
+            def shown(*when): return lobby.wire(root, now=datetime(*when))
+            evening=(2026,12,26,18,20)
+            # One launch prepares both maps, then every choice works while the game is open.
+            save(); self.assertEqual(launch(*evening),{'dayTempleSlot':day_slot,'dayTime':False})
+            for choice,expected in ((lobby.TEMPLE_DAY,day_slot),(lobby.TEMPLE_NIGHT,night),(lobby.TEMPLE_REAL_TIME,night),(None,night),('day',night),(9,night)):
+                save(newYearLobby=choice); self.assertEqual(shown(*evening),expected,choice)
+            # Real time follows the hour of the launch and stays put until the next one.
+            save(newYearLobby=lobby.TEMPLE_REAL_TIME)
+            self.assertEqual([h for h in range(24) if launch(2026,12,28,h,59,59)['dayTime']],list(range(7,17)))
+            launch(2026,12,28,16,59); self.assertEqual(shown(2026,12,28,17,30),day_slot)
+            save(newYearLobby=lobby.TEMPLE_NIGHT); self.assertEqual(shown(2026,12,28,17,30),night)
+            # A menu without the day map (older launch, missing or damaged record) keeps the night map.
+            save(newYearLobby=lobby.TEMPLE_DAY)
+            for text in ('{}','broken','[]','{"dayTempleSlot":"MMBG_Beach"}'):
+                session.write_text(text); self.assertEqual(shown(*evening),night)
+            session.unlink(); self.assertEqual(shown(*evening),night)
+            # The player's own lobby never loses its slot, and a borrowed slot is never shown as that arena.
+            saved(day_slot); self.assertEqual(launch(*evening)['dayTempleSlot'],other_slot); self.assertEqual(shown(*evening),other_slot)
+            save(newYearMode=1,newYearLobby=lobby.TEMPLE_DAY); self.assertEqual(shown(*evening),day_slot)
+            saved(other_slot); self.assertEqual(shown(*evening),'')
+            saved('MMBG_Beach'); self.assertEqual(shown(*evening),'MMBG_Beach')
+            # Nothing is borrowed for Off, Intro only or any date outside the season.
+            for state in ({'newYearMode':0},{'newYearMode':1}): save(**state); self.assertEqual(launch(*evening),{})
+            save(mode=2,enabledOffSeason=True)
+            for when in ((2026,12,25,12),(2027,1,3,12)): self.assertEqual(launch(*when),{})
+            branding.write_text('broken'); self.assertEqual(launch(*evening),{})
+            # Only the borrowed slot changes.
+            self.assertIs(lobby_menu.lobby_maps(),lobby_menu.EXTRA)
+            changed=lobby_menu.lobby_maps(day_slot)
+            self.assertEqual({k for k in changed if changed[k]!=lobby_menu.EXTRA[k]},{day_slot})
+            self.assertEqual(changed[day_slot],(lobby_menu.EXTRA[day_slot][0],lobby_menu.DAY_TEMPLE))
+            self.assertFalse(lobby_menu.day_temple_installed(root))
+            for name in lobby_menu.DAY_TEMPLE: (root/(name+'.upk')).touch()
+            self.assertTrue(lobby_menu.day_temple_installed(root))
 
 
 if __name__ == '__main__': unittest.main()

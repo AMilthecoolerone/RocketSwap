@@ -29,7 +29,16 @@ def prepare(args):
     with tempfile.TemporaryDirectory(prefix='prepare-',dir=state) as folder:
         work=Path(folder);target=work/source.name
         developer=getattr(args,'developer_titles',False)
-        inventory_package.build(source,target,args.keys,capability,work,developer)
+        shop_enabled=False
+        try:
+            appearance_cfg=state.parent/'Appearance'/'settings.json'
+            if appearance_cfg.exists():
+                raw_cfg=json.loads(appearance_cfg.read_text('utf-8'))
+                accepted=bool(raw_cfg.get('fakeCreditsDisclaimerAccepted',False))
+                shop_enabled=accepted and bool(raw_cfg.get('creditsEnabled',False) or raw_cfg.get('tournamentCreditsEnabled',False))
+        except Exception:
+            shop_enabled=False
+        inventory_package.build(source,target,args.keys,capability,work,developer,shop_enabled=shop_enabled)
         records=dict(cooked=str(cooked.resolve()),token=uuid.uuid4().hex,capability=capability,developerBridge=2 if developer else 0,
             files={source.name:dict(before=expected,original=expected,applied=avatar.digest(target))})
         ready=state/('ready-'+uuid.uuid4().hex)

@@ -343,7 +343,8 @@ bool FallbackPrepareCar(const std::filesystem::path& cacheDir,
     auto maskPath = UModelExportTexture(umodelExe, packagesDir, pkgName,
                                         profile.value("Mask", std::string{}), texturesDir);
     if (maskPath.empty()) {
-        maskPath = texturesDir / std::filesystem::u8path(stem + "_fallback_mask.png");
+        // "2": earlier versions saved this mask with red and blue swapped.
+        maskPath = texturesDir / std::filesystem::u8path(stem + "_fallback_mask2.png");
         EnsureFallbackNeutralMask(diffusePath, maskPath);
     }
 
@@ -773,6 +774,13 @@ bool SaveRgbaPng(const std::filesystem::path& path, const RgbaImage& image,
                                            static_cast<UINT>(image.height));
     WICPixelFormatGUID format = GUID_WICPixelFormat32bppRGBA;
     if (SUCCEEDED(hr)) hr = frame->SetPixelFormat(&format);
+    // SetPixelFormat reports the closest format the encoder supports. For PNG
+    // that is BGRA, so the red and blue bytes have to change places.
+    if (SUCCEEDED(hr) && IsEqualGUID(format, GUID_WICPixelFormat32bppBGRA)) {
+        for (size_t i = 0; i + 3 < buffer.size(); i += 4) std::swap(buffer[i], buffer[i + 2]);
+    } else if (SUCCEEDED(hr) && !IsEqualGUID(format, GUID_WICPixelFormat32bppRGBA)) {
+        hr = WINCODEC_ERR_UNSUPPORTEDPIXELFORMAT;
+    }
     if (SUCCEEDED(hr)) {
         const UINT stride = static_cast<UINT>(image.width * 4);
         hr = frame->WritePixels(static_cast<UINT>(image.height), stride,

@@ -12,6 +12,8 @@ fs::path DefaultDestination();
 fs::path DestinationForFolder(const fs::path& folder);
 fs::path InitialDestination();
 bool RememberDestination(const fs::path& target);
+struct ExistingInstall { bool found=false; fs::path executable; std::wstring version; bool running=false; };
+ExistingInstall DetectExisting(const fs::path& destination);
 struct Result { fs::path executable; std::wstring warning; };
 Result Install(const fs::path& destination,bool shortcut,std::atomic_bool& cancel,const Report& report,const fs::path& localZip={});
 std::wstring ErrorText(const std::exception& error);

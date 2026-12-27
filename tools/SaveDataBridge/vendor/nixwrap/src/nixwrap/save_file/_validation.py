@@ -24,6 +24,7 @@ PUBLIC={
     'temporarily_unavailable':"The game save is temporarily unavailable or changing. Wait for saving and cloud sync to finish, then retry. [RS-S04]",
     'recovery_pending':"A managed game save still needs recovery. Close Rocket League and retry; keep the recovery backups. [RS-S05]",
     'launcher_save_mismatch':"RocketSwap found saves for a different launcher. Check the launcher selected in Launch. Open Rocket League through the launcher you use, reach the main menu, then close it. [RS-S06]",
+    'write_blocked':"Windows did not let RocketSwap create a file in your Rocket League save folder. In Windows Security, open Ransomware protection, choose Allow an app through Controlled folder access and add RocketSwap.SaveDataBridge.exe, then retry. If you use another antivirus, allow it there. [RS-S09]",
 }
 
 class SaveProblem(ValueError):

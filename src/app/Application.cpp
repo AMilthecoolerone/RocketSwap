@@ -16,6 +16,7 @@
 #include "backend/WorkshopSlots.h"
 #include "app/SpecialTitles.h"
 #include "app/HolidayEvent.h"
+#include "app/NewYear.h"
 #include "backend/RLBotService.h"
 #include "update/GameKeys.h"
 
@@ -43,6 +44,7 @@
 #include "ui/theme/Theme.h"
 #include "ui/theme/Typography.h"
 #include "app/GameFpsOverlay.h"
+#include "app/Uninstall.h"
 #include "app/WorkshopOverlay.h"
 #include "app/LegacyMigration.h"
 #include "app/Localization.h"
@@ -73,7 +75,7 @@ std::filesystem::path PreferencesPath() {
 void LoadPreferences(Preferences& p) {
     try {
         std::ifstream input(PreferencesPath(), std::ios::binary); nlohmann::json j; input >> j;
-        const int defaultBackground = HolidayEvent::IsChristmasSeason()
+        const int defaultBackground = HolidayEvent::IsChristmasSeason() || NewYear::Now().year
             ? ui::kSnowBackground : ui::kOffBackground;
         const int backgroundVersion = j.value("backgroundOptionsVersion", 0);
         if (backgroundVersion < 6) {
@@ -448,11 +450,11 @@ bool Application::Initialize() {
 
     platform::WindowConfig config;
     config.title = L"RocketSwap";
-    if (HolidayEvent::IsChristmasBrandingActive()) {
+    if (const auto icon = HolidayEvent::AppBranding().icon) {
         std::error_code icoEc;
-        const auto christmasIco = std::filesystem::u8path(assetsDir_) / L"images" / L"app-christmas.ico";
-        if (std::filesystem::is_regular_file(christmasIco, icoEc)) {
-            config.iconPath = christmasIco.wstring();
+        const auto seasonalIcon = std::filesystem::u8path(assetsDir_) / L"images" / icon;
+        if (std::filesystem::is_regular_file(seasonalIcon, icoEc)) {
+            config.iconPath = seasonalIcon.wstring();
         }
     }
     if (!window_.Create(config)) {
@@ -834,7 +836,15 @@ int Application::Run() {
     bool savedPresencePreference=state_.preferences.discordRichPresence;
     bool savedCertificatePreference=state_.preferences.automaticCertificateRemoval;
     auto nextBackgroundFrame = std::chrono::steady_clock::time_point{};
+    bool launchUninstaller = false;
     while (window_.PumpMessages()) {
+        if (state_.settings.uninstallRequested) {
+            state_.settings.uninstallRequested = false;
+            if (!backend::launchPreparing.load() && window_.onCloseRequested()) {
+                launchUninstaller = true;
+                break;
+            }
+        }
         // Error reports read the game folder from this copy, never from the UI state.
         if (backend_ && backend_->hub().game) backend::SetDiagnosticGameRoot(backend_->hub().game->Status().installPath);
         // Presence is a background service, not a drawing feature. Starting
@@ -942,7 +952,7 @@ int Application::Run() {
         RenderFrame();
     }
     Shutdown();
-    return 0;
+    return launchUninstaller ? uninstall::Requested : 0;
 }
 
 void Application::Shutdown() {

@@ -17,6 +17,9 @@ def config(raw):
     enabled=raw.get('creditsEnabled',False);amount=raw.get('creditsAmount',0)
     if type(enabled) is not bool or type(amount) is not int or not 0<=amount<=2000000000:raise ValueError('Invalid cosmetic credits amount.')
     result.update(creditsEnabled=enabled,creditsAmount=amount)
+    tour_enabled=raw.get('tournamentCreditsEnabled',False);tour_amount=raw.get('tournamentCreditsAmount',0)
+    if type(tour_enabled) is not bool or type(tour_amount) is not int or not 0<=tour_amount<=2000000000:raise ValueError('Invalid cosmetic tournament credits amount.')
+    result.update(tournamentCreditsEnabled=tour_enabled,tournamentCreditsAmount=tour_amount)
     # Retired rainbow-car keys are deliberately ignored, including stale values.
     return result
 
@@ -58,12 +61,12 @@ def build_native_changes(source,target,keys,work,settings):
         shutil.copyfile(target if target.exists() else source,credit_source)
         u.unpack_package(str(credit_source),str(plain),provider)
         p=u.parse_decrypted_package(plain);data=bytearray(p.file_bytes)
-        for index,raw in cosmetic_credits.build_changes(p,settings["creditsAmount"],settings["creditsEnabled"]).items():
+        for index,raw in cosmetic_credits.build_shop_ownership_changes(p,settings["creditsEnabled"]).items():
             e=p.exports[index-1];e.serial_offset=len(data);e.serial_size=len(raw);data+=raw
         data[p.summary.export_offset:p.summary.depends_offset]=b"".join(u.serialize_export_entry(e,p.summary) for e in p.exports)
         avatar.write_package(credit_source,target,data,provider)
         check=work/"credits.check";u.unpack_package(str(target),str(check),provider)
-        if check.read_bytes()!=data:raise ValueError("Cosmetic wallet failed roundtrip verification.")
+        if check.read_bytes()!=data:raise ValueError("Shop ownership helper failed roundtrip verification.")
     return {('TAGame.upk',0,source.stat().st_size):(source.read_bytes(),target.read_bytes())}
 
 # What reading or editing a damaged or unsupported package raises. Disk errors
@@ -73,7 +76,9 @@ UNREADABLE=(ValueError,LookupError,EOFError,OverflowError,struct.error,zlib.erro
 def skip_message(settings,source,error):
     """Leave the feature out and say why, like Underglow does (issue 128)."""
     from native_underglow import compatibility_notice,file_skip_sentence
-    features=[name for name in ('headlights','credits') if settings[name+'Enabled']]
+    features=[]
+    if settings['headlightsEnabled']:features.append('headlights')
+    if settings['creditsEnabled'] or settings['tournamentCreditsEnabled']:features.append('credits')
     notice=compatibility_notice([(file_skip_sentence(' and '.join(features).capitalize()+' were',source.name),
                                   features,[(source.name,avatar.digest(source))])])
     return ('Appearance was not prepared.'+notice+' reason='+type(error).__name__+
@@ -84,7 +89,7 @@ def prepare(args):
     if (state/'session.json').exists():avatar.restore_coordinated(state)
     settings=config(json.loads(args.config.read_text('utf-8')) if args.config.exists() else {})
     if getattr(args,'live_lobby',False):settings['headlightsEnabled']=False
-    if not any(settings[k] for k in ("headlightsEnabled","creditsEnabled")):return "Appearance is off."
+    if not settings["headlightsEnabled"] and not settings["creditsEnabled"]:return "Appearance is off."
     cooked=(args.game/'TAGame/CookedPCConsole').resolve();state.mkdir(parents=True,exist_ok=True)
     changes={}
     with tempfile.TemporaryDirectory(prefix='appearance-',dir=state) as folder:
@@ -92,7 +97,7 @@ def prepare(args):
         if True:
             source=cooked/'TAGame.upk';target=work/'TAGame.upk'
             if source.is_symlink():raise ValueError('Headlight package is redirected.')
-            native_settings={k:v for k,v in settings.items() if not k.startswith("sky")}
+            native_settings={k:v for k,v in settings.items() if k in ("headlightsEnabled","headlightsColor","creditsEnabled")}
             native_identity=appearance_results.inputs(cooked,args.keys,native_settings,False)
             def build_native():
                 return build_native_changes(source,target,args.keys,work,settings)
