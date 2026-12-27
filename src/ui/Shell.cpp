@@ -8,6 +8,7 @@
 #include "ui/components/Toast.h"
 #include "ui/components/DonationReminderModal.h"
 #include "ui/components/HolidayEventModal.h"
+#include "ui/components/NewYear.h"
 #include "backend/ArenaColors.h"
 #include "backend/CarColors.h"
 #include "ui/components/Button.h"
@@ -77,8 +78,8 @@ void Shell::Initialize(const backend::ServiceHub& services, app::AppState* state
     window_ = window;
     donationReminder_.Initialize();
     holidayEvent_.Initialize();
-    christmasBrandingPrompt_.Initialize();
-    lastWindowChristmasIcon_ = app::HolidayEvent::IsChristmasBrandingActive();
+    brandingPrompt_.Initialize();
+    lastWindowIcon_ = app::HolidayEvent::AppBranding().icon;
 
     using app::PageId;
     pages_[static_cast<size_t>(PageId::Dashboard)] = std::make_unique<DashboardPage>();
@@ -136,19 +137,19 @@ void Shell::Draw() {
     const ImRect sidebarRect = TakeLeft(layout, SidebarWidth(state));
     Sidebar(sidebarRect, context_);
 
+    const auto newYear = app::NewYear::Now();
     const int background = state.preferences.animatedBackground;
     if (background > 0)
         DrawAnimatedBackground(ImGui::GetWindowDrawList(), layout, ImGui::GetTime(),
                                background);
 
-    // Keep window/taskbar/tray icon in sync immediately when Christmas Branding is toggled.
-    const bool wantChristmasIcon = app::HolidayEvent::IsChristmasBrandingActive();
-    if (window_ != nullptr && wantChristmasIcon != lastWindowChristmasIcon_) {
-        lastWindowChristmasIcon_ = wantChristmasIcon;
+    const auto icon = app::HolidayEvent::AppBranding().icon;
+    if (window_ != nullptr && icon != lastWindowIcon_) {
+        lastWindowIcon_ = icon;
         std::wstring iconPath;
-        if (wantChristmasIcon) {
+        if (icon) {
             std::error_code icoEc;
-            const auto candidate = std::filesystem::u8path(context_.assetsDir) / L"images" / L"app-christmas.ico";
+            const auto candidate = std::filesystem::u8path(context_.assetsDir) / L"images" / icon;
             if (std::filesystem::is_regular_file(candidate, icoEc)) {
                 iconPath = candidate.wstring();
             }
@@ -156,9 +157,17 @@ void Shell::Draw() {
         window_->SetIconPath(iconPath);
     }
 
-    if (app::HolidayEvent::IsActive() || app::HolidayEvent::IsChristmasSeason()) {
+    // The big fireworks play at midnight, and once more when RocketSwap opens on January 1 or 2.
+    if (!newYear.celebrating()) newYearShowStart_ = -1.0;
+    else if (newYearShowStart_ < 0.0) newYearShowStart_ = ImGui::GetTime();
+    if (newYear.year) {
+        const ImRect banner = TakeTop(layout, std::round(kNewYearBannerHeight * theme::Active().scale()));
+        const auto action = DrawNewYearBanner(banner, newYear, newYearShowStart_, app::HolidayEvent::IsActive(), context_);
+        if (action == NewYearBannerAction::Event) holidayEvent_.OpenManually();
+        if (action == NewYearBannerAction::Branding) brandingPrompt_.OpenManually(app::BrandingSeason::NewYear);
+    } else if (app::HolidayEvent::IsActive() || app::HolidayEvent::IsChristmasSeason()) {
         const ImRect eventBanner = TakeTop(layout, std::round(48.0f * theme::Active().scale()));
-        DrawHolidayEventBanner(eventBanner, holidayEvent_, christmasBrandingPrompt_, context_);
+        DrawHolidayEventBanner(eventBanner, holidayEvent_, brandingPrompt_, context_);
     }
 
     if (!state.availableUpdateVersion.empty()) {
@@ -192,7 +201,7 @@ void Shell::Draw() {
     const bool canPresentOverlayModal = !context_.services.game->Status().running &&
         !backend::arenaColorsBusy.load() && !backend::carColorsBusy.load();
     DrawHolidayEventModal(holidayEvent_, context_, canPresentOverlayModal);
-    DrawChristmasBrandingModal(christmasBrandingPrompt_, context_, canPresentOverlayModal);
+    DrawBrandingModal(brandingPrompt_, context_, canPresentOverlayModal);
     DrawDonationReminderModal(donationReminder_, canPresentOverlayModal);
 
     if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
@@ -229,8 +238,8 @@ void Shell::DrawWindowChrome(const ImRect& bounds) {
 
     {
         float textX = bounds.Min.x + m.lg;
-        if (app::HolidayEvent::IsChristmasBrandingActive()) {
-            const platform::Texture seasonalLogo = context_.Image("images/logo-christmas.png");
+        if (const auto logo = app::HolidayEvent::AppBranding().titleLogo) {
+            const platform::Texture seasonalLogo = context_.Image(logo);
             if (seasonalLogo.valid()) {
                 const float iconSize = std::round(18.0f * scale);
                 const float iconY = std::round((bounds.Min.y + bounds.Max.y - iconSize) * 0.5f);

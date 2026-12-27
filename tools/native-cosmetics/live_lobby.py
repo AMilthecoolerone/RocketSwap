@@ -50,57 +50,116 @@ SUPPORTED_FUNCTION_HASHES = frozenset({
 
 
 SEASONAL_CHRISTMAS_ARENA = 'MMBG_UtopiaSnow'
+SEASONAL_NEW_YEAR_ARENA = 'MMBG_China'
 
 
-def is_christmas_season(now=None):
+# Keep both date ranges in step with HolidayEvent.h and NewYear.h.
+def is_christmas_season(now):
+    return now.month == 12 and now.day <= 25
+
+
+def is_new_year_season(now):
+    return (now.month == 12 and now.day >= 26) or (now.month == 1 and now.day <= 2)
+
+
+# The player's Forbidden Temple choice, in step with TempleLobby in HolidayEvent.h.
+TEMPLE_DAY, TEMPLE_NIGHT, TEMPLE_REAL_TIME = range(3)
+
+
+# The game has one Forbidden Temple slot, which shows the night map. During New Year's
+# Intro + Lobby the day map borrows the first of these that is not the player's own lobby,
+# so both maps are ready and the choice can change while the game is open.
+DAY_TEMPLE_SLOTS = ('MMBG_Halloween', 'MMBG_HauntedStation')
+
+
+def day_temple_session(root, now=None):
+    """What the menu preparation records for this game session, or {} without the New Year lobby.
+
+    Real time follows the clock at launch: day from 7:00 to 16:59, night otherwise.
+    """
     from datetime import datetime
-    current = datetime.now() if now is None else now
-    return current.month == 12 or (current.month == 1 and current.day <= 5)
+    now = datetime.now() if now is None else now
+    arena, had_lobby = _seasonal_lobby(root, now)
+    if arena != SEASONAL_NEW_YEAR_ARENA: return {}
+    saved = _saved_lobby(root, had_lobby)
+    return dict(dayTempleSlot=next(slot for slot in DAY_TEMPLE_SLOTS if slot != saved), dayTime=7 <= now.hour < 17)
 
 
-def _christmas_branding_state(root, now=None):
-    """Returns (lobby_active, had_lobby) from christmas-branding.json."""
+def _prepared_day_temple(root):
+    """(slot, launched in daytime) for the running game; ('', False) when its menu has no day map."""
     import json
+    try:
+        session = json.loads((root / 'NativeUnderglow/session.json').read_text('utf-8'))
+        slot = session.get('dayTempleSlot')
+        return (slot, session.get('dayTime') is True) if slot in DAY_TEMPLE_SLOTS else ('', False)
+    except (OSError, ValueError, AttributeError):
+        return '', False
+
+
+def _wants_day_temple(root, day_time):
+    import json
+    try:
+        choice = json.loads((root / 'christmas-branding.json').read_text('utf-8')).get('newYearLobby', TEMPLE_REAL_TIME)
+    except (OSError, ValueError, AttributeError):
+        return False
+    return day_time if choice == TEMPLE_REAL_TIME else choice == TEMPLE_DAY
+
+
+def _seasonal_lobby(root, now=None):
+    """Returns (arena or '', had_lobby) from christmas-branding.json."""
+    import json
+    from datetime import datetime
+    now = datetime.now() if now is None else now
     try:
         path = root / 'christmas-branding.json'
         if not path.exists() or path.stat().st_size > 65536:
-            return False, False
+            return '', False
         data = json.loads(path.read_text('utf-8'))
         if not isinstance(data, dict):
-            return False, False
-        mode = data.get('mode', 0)
-        enabled_off_season = bool(data.get('enabledOffSeason', False))
+            return '', False
         had_lobby = bool(data.get('hadLobby', False))
-        active = (mode == 2) and (is_christmas_season(now) or enabled_off_season)
-        return active, had_lobby
+        if data.get('newYearMode', 0) == 2 and is_new_year_season(now):
+            return SEASONAL_NEW_YEAR_ARENA, had_lobby
+        if data.get('mode', 0) == 2 and (is_christmas_season(now) or data.get('enabledOffSeason', False)):
+            return SEASONAL_CHRISTMAS_ARENA, had_lobby
+        return '', had_lobby
     except (OSError, ValueError, KeyError, TypeError):
-        return False, False
+        return '', False
 
 
 def wire(root, now=None):
     """A missing/malformed config is not a request to reset an open lobby.
 
-    When the user opts into Christmas Branding ("Intro branding + Lobby"),
-    Utopia Coliseum (Snowy) takes priority over saved lobby settings until
-    switched to Intro only / Off (or auto-reverted on Jan 6).
+    When the user opts into Christmas or New Year Branding ("Intro branding + Lobby"),
+    that season's arena takes priority over saved lobby settings until switched to
+    Intro only / Off (or auto-reverted when the season ends).
     """
+    seasonal_arena, had_seasonal_lobby = _seasonal_lobby(root, now)
+    day_slot, day_time = _prepared_day_temple(root)
+    if seasonal_arena == SEASONAL_NEW_YEAR_ARENA and day_slot and _wants_day_temple(root, day_time):
+        return day_slot
+    if seasonal_arena:
+        return seasonal_arena
+    arena = _saved_lobby(root, had_seasonal_lobby)
+    # A borrowed slot shows its own arena again after the next launch.
+    return '' if day_slot and arena == day_slot else arena
+
+
+def _saved_lobby(root, had_seasonal_lobby):
     import json
-    christmas_lobby, had_christmas_lobby = _christmas_branding_state(root, now)
-    if christmas_lobby:
-        return SEASONAL_CHRISTMAS_ARENA
     try:
         path = root / 'Profiles/lobby.json'
         separate = path.exists()
         if not separate:
             path = root / 'title-swaps.json'
             if not path.exists():
-                return 'MMBG_Default' if had_christmas_lobby else ''
+                return 'MMBG_Default' if had_seasonal_lobby else ''
         if path.stat().st_size > 2 * 1024 * 1024: return ''
         config = json.loads(path.read_text('utf-8'))
         if not isinstance(config, dict): return ''
         if not separate:
             if 'MainMenuBackground' not in config:
-                return 'MMBG_Default' if had_christmas_lobby else ''
+                return 'MMBG_Default' if had_seasonal_lobby else ''
             config = config['MainMenuBackground']
         if not isinstance(config, dict): return ''
         if not isinstance(config.get('Enabled'), bool): return ''

@@ -16,6 +16,7 @@
 #include "backend/WorkshopSlots.h"
 #include "app/SpecialTitles.h"
 #include "app/HolidayEvent.h"
+#include "app/NewYear.h"
 #include "backend/RLBotService.h"
 #include "update/GameKeys.h"
 
@@ -74,7 +75,7 @@ std::filesystem::path PreferencesPath() {
 void LoadPreferences(Preferences& p) {
     try {
         std::ifstream input(PreferencesPath(), std::ios::binary); nlohmann::json j; input >> j;
-        const int defaultBackground = HolidayEvent::IsChristmasSeason()
+        const int defaultBackground = HolidayEvent::IsChristmasSeason() || NewYear::Now().year
             ? ui::kSnowBackground : ui::kOffBackground;
         const int backgroundVersion = j.value("backgroundOptionsVersion", 0);
         if (backgroundVersion < 6) {
@@ -449,11 +450,11 @@ bool Application::Initialize() {
 
     platform::WindowConfig config;
     config.title = L"RocketSwap";
-    if (HolidayEvent::IsChristmasBrandingActive()) {
+    if (const auto icon = HolidayEvent::AppBranding().icon) {
         std::error_code icoEc;
-        const auto christmasIco = std::filesystem::u8path(assetsDir_) / L"images" / L"app-christmas.ico";
-        if (std::filesystem::is_regular_file(christmasIco, icoEc)) {
-            config.iconPath = christmasIco.wstring();
+        const auto seasonalIcon = std::filesystem::u8path(assetsDir_) / L"images" / icon;
+        if (std::filesystem::is_regular_file(seasonalIcon, icoEc)) {
+            config.iconPath = seasonalIcon.wstring();
         }
     }
     if (!window_.Create(config)) {
