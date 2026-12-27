@@ -54,6 +54,7 @@ internal sealed partial class ProductDeliveryRelay
                 }
                 httpInventory=new HttpInventorySocket();httpInventoryGame=game;httpInventoryCapability=expected;
                 inventoryPolls=inventoryAcknowledgements=0;
+                ResetSessionWalletLatch();
                 liveSession=new LiveSession(httpInventory);
                 // The official startup inventory can replace the prepared save.
                 // Restore through the same acknowledged reward path as live
@@ -70,6 +71,12 @@ internal sealed partial class ProductDeliveryRelay
                 if(!ConsumeLiveReply(httpInventory,prefix.Concat(body).ToArray(),liveSession))
                     throw new InvalidDataException("The local item reply was not recognized.");
                 inventoryAcknowledgements++;ReportInventoryStatus();
+                return Array.Empty<byte>();
+            }
+            if(service.Equals("RocketSwap/ShopCache 1",StringComparison.OrdinalIgnoreCase)) {
+                CacheShopCatalogueResponse(body);
+                CacheCrateShopResponse(body);
+                ReapplySessionWalletDeductions(body);
                 return Array.Empty<byte>();
             }
             if(!service.Equals("RocketSwap/InventoryPoll 1",StringComparison.OrdinalIgnoreCase))

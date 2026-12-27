@@ -4,8 +4,10 @@
 #include <utility>
 namespace rs::backend {
 struct AppearanceSettings{
-    bool headlightsEnabled=false,creditsEnabled=false;
-    int creditsAmount=0;
+    bool headlightsEnabled=false,creditsEnabled=false,tournamentCreditsEnabled=false;
+    bool fakeCreditsDisclaimerAccepted=false;
+    int creditsAmount=0,tournamentCreditsAmount=0;
+    long long fakeWalletRevision=0;
     std::string headlightsColor="5599FF";
     bool flipResetEnabled=false;
     std::string flipResetColor="C7CAFF";
@@ -22,6 +24,7 @@ struct AppearanceSettings{
 };
 AppearanceSettings LoadAppearance();
 bool SaveAppearance(const AppearanceSettings&,std::string&);
+void ResetFakeWalletBalance();
 std::pair<bool,std::string> PrepareAppearance(const std::filesystem::path&,const std::filesystem::path&);
 std::pair<bool,std::string> RestoreAppearance(const std::filesystem::path&);
 }

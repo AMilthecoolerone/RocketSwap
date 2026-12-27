@@ -191,6 +191,19 @@ def prepare_session(selected_save=None):
     with registry.locked(root / 'session-cleanup.lock'):
         records = registry.update(root / 'spawned-local-products.json')
         if not records: return {'success': True, 'prepared': 0}
+        fake_credits_active = False
+        try:
+            appearance_cfg = root / 'Appearance' / 'settings.json'
+            if appearance_cfg.exists():
+                raw_cfg = json.loads(appearance_cfg.read_text('utf-8'))
+                fake_credits_active = bool(raw_cfg.get('fakeCreditsDisclaimerAccepted', False)) and bool(
+                    raw_cfg.get('creditsEnabled', False) or raw_cfg.get('tournamentCreditsEnabled', False)
+                )
+        except Exception:
+            fake_credits_active = False
+        if not fake_credits_active:
+            records = [r for r in records if r.get('FakeShopPurchase') is not True]
+            if not records: return {'success': True, 'prepared': 0}
         # New offline selections must first arrive as acknowledged rewards.
         # Pre-inserting them in the save makes RewardResult see duplicates and
         # suppresses the NEW ITEM reveal. Keep confirmed items cached for presets.

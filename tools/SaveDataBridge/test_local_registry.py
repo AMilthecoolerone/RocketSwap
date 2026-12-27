@@ -41,6 +41,44 @@ class LocalRegistryTests(unittest.TestCase):
                 registry.update(file, lambda records: [])
             self.assertEqual(file.read_text(), '[')
 
+    def test_variant_key_matches_text_paint_and_extra_quality_attributes(self):
+        import save_recovery_targets as targets
+
+        ident = 0x11223344556677889900aabbccddeeff
+        inst_hex = f'{ident:032x}'
+        shop_record = {
+            'ProductID': 23,
+            'InstanceID': inst_hex,
+            'FakeShopPurchase': True,
+            'Attributes': [
+                {'Key': 'Painted', 'Value': '12'},
+                {'Key': 'Quality', 'Value': '4'},
+            ],
+        }
+        save_doc = spawn_item.local_product_document(23, 12, ident, 1000)
+        self.assertEqual(spawn_item.product_variant_key(shop_record), spawn_item.product_variant_key(save_doc))
+
+        parsed = {
+            'properties': {'OnlineProducts': [0]},
+            'objects': [
+                {
+                    '__type': 'TAGame.OnlineProduct_TA',
+                    'ProductID': 23,
+                    'InstanceID': {
+                        'UpperBits': ident >> 64,
+                        'LowerBits': ident & 0xFFFFFFFFFFFFFFFF,
+                    },
+                    'Attributes': [1],
+                },
+                {
+                    '__type': 'TAGame.ProductAttribute_Painted_TA',
+                    'PaintID': 12,
+                },
+            ],
+        }
+        matched = targets.matching(parsed, [shop_record], required=True)
+        self.assertIn(inst_hex, matched)
+
 
 if __name__ == '__main__':
     unittest.main()

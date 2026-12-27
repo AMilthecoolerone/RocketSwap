@@ -931,11 +931,23 @@ def product_variant_key(document: dict) -> tuple:
         product_id = int(document.get("ProductID", 0))
     except (TypeError, ValueError):
         product_id = 0
+    paint_id = 0
+    title_id = ""
     attributes = document.get("Attributes", [])
-    if not isinstance(attributes, list):
-        attributes = []
-    normalized = json.dumps(attributes, sort_keys=True, separators=(",", ":"))
-    return product_id, normalized
+    if isinstance(attributes, list):
+        for attr in attributes:
+            if not isinstance(attr, dict):
+                continue
+            key = attr.get("Key")
+            value = attr.get("Value")
+            if key == "Painted":
+                try:
+                    paint_id = int(value)
+                except (TypeError, ValueError):
+                    paint_id = 0
+            elif key == "TitleId" and value is not None:
+                title_id = str(value)
+    return product_id, paint_id, title_id
 
 
 def write_local_product_state(product_id: int, paint_id: int, ident: int,

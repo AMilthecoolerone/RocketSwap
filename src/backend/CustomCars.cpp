@@ -127,6 +127,9 @@ AppearanceSettings LoadAppearance(){
     AppearanceSettings settings;
     try{Json j;std::ifstream(Folder().parent_path()/L"Appearance/settings.json")>>j;
         settings.creditsEnabled=j.value("creditsEnabled",false);settings.creditsAmount=std::clamp(j.value("creditsAmount",0),0,2000000000);
+        settings.tournamentCreditsEnabled=j.value("tournamentCreditsEnabled",false);settings.tournamentCreditsAmount=std::clamp(j.value("tournamentCreditsAmount",0),0,2000000000);
+        settings.fakeCreditsDisclaimerAccepted=j.value("fakeCreditsDisclaimerAccepted",false);
+        settings.fakeWalletRevision=j.value("fakeWalletRevision",0LL);
         settings.headlightsEnabled=j.value("headlightsEnabled",false);
         settings.headlightsColor=j.value("headlightsColor",std::string("5599FF"));
         settings.flipResetEnabled=j.value("flipResetEnabled",false);
@@ -145,19 +148,26 @@ AppearanceSettings LoadAppearance(){
 }
 bool SaveAppearance(const AppearanceSettings& settings,std::string& error)try{
     if(settings.creditsAmount<0||settings.creditsAmount>2000000000){error="Invalid cosmetic credit amount.";return false;}
+    if(settings.tournamentCreditsAmount<0||settings.tournamentCreditsAmount>2000000000){error="Invalid cosmetic tournament credit amount.";return false;}
     for(const auto* color:{&settings.headlightsColor,&settings.flipResetColor,&settings.carTrimColor,&settings.boostColor})
         if(color->size()!=6||!std::all_of(color->begin(),color->end(),[](unsigned char c){return std::isxdigit(c)!=0;})){error="Choose a valid color.";return false;}
     const auto folder=Folder().parent_path()/L"Appearance";std::filesystem::create_directories(folder);
     const auto temp=folder/L"settings.tmp";const auto path=folder/L"settings.json";
-    std::ofstream out(temp);out<<Json{{"creditsEnabled",settings.creditsEnabled},{"creditsAmount",settings.creditsAmount},{"headlightsEnabled",settings.headlightsEnabled},{"headlightsColor",settings.headlightsColor},{"flipResetEnabled",settings.flipResetEnabled},{"flipResetColor",settings.flipResetColor},{"hideDemoSmoke",settings.hideDemoSmoke},{"hideDemoBoomText",settings.hideDemoBoomText},{"carTrimEnabled",settings.carTrimEnabled},{"carTrimRainbow",settings.carTrimRainbow},{"carTrimColor",settings.carTrimColor},{"carTrimPeriod",std::clamp(settings.carTrimPeriod,1.f,30.f)},{"boostColorEnabled",settings.boostColorEnabled},{"boostColorRainbow",settings.boostColorRainbow},{"boostColor",settings.boostColor},{"boostColorPeriod",std::clamp(settings.boostColorPeriod,1.f,30.f)}}.dump(2);out.close();
+    std::ofstream out(temp);out<<Json{{"creditsEnabled",settings.creditsEnabled},{"creditsAmount",settings.creditsAmount},{"tournamentCreditsEnabled",settings.tournamentCreditsEnabled},{"tournamentCreditsAmount",settings.tournamentCreditsAmount},{"fakeCreditsDisclaimerAccepted",settings.fakeCreditsDisclaimerAccepted},{"fakeWalletRevision",settings.fakeWalletRevision},{"headlightsEnabled",settings.headlightsEnabled},{"headlightsColor",settings.headlightsColor},{"flipResetEnabled",settings.flipResetEnabled},{"flipResetColor",settings.flipResetColor},{"hideDemoSmoke",settings.hideDemoSmoke},{"hideDemoBoomText",settings.hideDemoBoomText},{"carTrimEnabled",settings.carTrimEnabled},{"carTrimRainbow",settings.carTrimRainbow},{"carTrimColor",settings.carTrimColor},{"carTrimPeriod",std::clamp(settings.carTrimPeriod,1.f,30.f)},{"boostColorEnabled",settings.boostColorEnabled},{"boostColorRainbow",settings.boostColorRainbow},{"boostColor",settings.boostColor},{"boostColorPeriod",std::clamp(settings.boostColorPeriod,1.f,30.f)}}.dump(2);out.close();
     if(!out||!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){error="Appearance settings could not be saved.";return false;}NotifyLobbyAppearanceChanged();return true;
 }catch(...){error="Appearance settings could not be saved.";return false;}
+void ResetFakeWalletBalance(){
+    std::error_code ec;
+    const auto path=Folder().parent_path()/L"Appearance"/L"fake-wallet-balance.json";
+    std::filesystem::remove(path,ec);
+}
 std::pair<bool,std::string> PrepareAppearance(const std::filesystem::path& game,const std::filesystem::path& assets){
     const auto s=LoadAppearance();
+    const bool fakeCreditsActive=s.fakeCreditsDisclaimerAccepted&&(s.creditsEnabled||s.tournamentCreditsEnabled);
 #if ROCKETSWAP_LIVE_GAME_BRIDGE
-    if(!s.creditsEnabled)return {true,""};
+    if(!fakeCreditsActive)return {true,""};
 #else
-    if(!s.headlightsEnabled&&!s.creditsEnabled)return {true,""};
+    if(!s.headlightsEnabled&&!fakeCreditsActive)return {true,""};
 #endif
     auto result=Run(assets,game,{},false,false,true);
     // Credits are cosmetic: say they were left out and let the launch continue.
