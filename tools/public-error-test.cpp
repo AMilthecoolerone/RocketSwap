@@ -21,6 +21,7 @@ int main() {
         {"Ambiguous [RS-S03] {private-user:secret}", "RS-S03"},
         {"Locked [RS-S04] C:\\private-user\\player.save", "RS-S04"},
         {"Pending [RS-S05] C:\\private-user\\backup.save", "RS-S05"},
+        {"Blocked [RS-S09] C:\\private-user\\player.save", "RS-S09"},
         {"Another app is using a required local port. Close other RocketSwap copies or game customization tools, then retry. [RS-H01]\nTechnical cause:\nSystem.InvalidOperationException: C:\\private-user\\proxy.cs", "RS-H01"},
         {"Windows blocked the required changes. Run RocketSwap as administrator and check your security app's blocked actions. [RS-H01]\nTechnical cause:\nSystem.UnauthorizedAccessException: private-user", "RS-H01"},
         // Report 33: a swap engine that cannot start names the Windows reason, not RS-P06.
