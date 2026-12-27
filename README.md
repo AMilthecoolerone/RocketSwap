@@ -150,6 +150,19 @@ Get it at **[rocketswap.dev](https://rocketswap.dev/)**.
   </tr>
 </table>
 
+## Uninstalling RocketSwap
+
+![RocketSwap uninstall options](.github/readme/screens/uninstall.png)
+
+Close Rocket League, then choose **Settings → General → Maintenance → Uninstall**. RocketSwap closes and opens **Uninstall.exe**. You can also run it directly from the installation folder. Choose a removal option and review the confirmation before proceeding.
+
+- **Remove the app only** removes this copy's program files and the desktop shortcut if it points to this installation.
+- **Full removal** also removes shared RocketSwap data for this Windows account, including profiles and recovery data, and recognized program files from adjacent Setup backups. This affects other copies of RocketSwap.
+
+Both options remove **RocketSwap Local Root CA** from the current Windows account. Other copies may ask you to trust it again.
+
+Restore any custom textures or graphics settings you want to undo first. The uninstaller leaves Rocket League and its saves in place. A temporary batch file removes the uninstaller and itself after you close the results window.
+
 ## Graphics and FPS
 
 Open **Settings → Performance** to try Potato, Competitive, Balanced or Ultra, or adjust individual settings. With Rocket League closed, select **Apply**. The first change saves a backup next to `TASystemSettings.ini`. **Restore** resets the graphics options managed by RocketSwap.

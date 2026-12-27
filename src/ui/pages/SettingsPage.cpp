@@ -414,6 +414,10 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     const float repairWidth = ButtonWidth(repairLabel, action);
     const float fixWidth = ButtonWidth(fixLabel, action);
     const float fixHeight = height(fixHelp, fixWidth);
+    const char* uninstallHelp = game.running ? "Close Rocket League first." :
+        "Close RocketSwap and open Uninstall.exe.";
+    const float uninstallWidth = ButtonWidth("Uninstall", action);
+    const float uninstallHeight = height(uninstallHelp, uninstallWidth);
 
     // Snapshot & animate guided repair dropdown before laying out Maintenance panel
     std::vector<RepairStepData> repairStepsSnapshot;
@@ -505,7 +509,7 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     repairDropdownHeight_ += (targetDropH - repairDropdownHeight_) * (1.0f - std::exp(-12.0f * dt));
     if (std::fabs(targetDropH - repairDropdownHeight_) < 0.5f) repairDropdownHeight_ = targetDropH;
 
-    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight + repairDropdownHeight_);
+    auto repairRows = BeginSettingsPanel(area, m.rowHeight * 2.0f + fixHeight + repairDropdownHeight_ + uninstallHeight);
     action.disabled = game.running || repairing_;
     if (Button("##repairLaunch", row(repairRows, m.rowHeight, "Repair RocketSwap", nullptr,
                                     repairWidth, ButtonHeight(action.size), false), repairLabel, action)) {
@@ -628,6 +632,18 @@ void SettingsPage::DrawSettings(ImRect& area, PageContext& context) {
     draw::TextIn(dl, type::Role::BodyStrong,
                  row(repairRows, m.rowHeight, "RocketSwap playtime", nullptr, playtimeWidth, m.controlSm, true),
                  c.textSecondary, playtime.c_str(), draw::Align::Right);
+    auto remove = action;
+    remove.variant = ButtonVariant::Danger;
+    remove.disabled = game.running || repairing_ || backend::launchPreparing.load();
+    if (Button("##uninstallRocketSwap", row(repairRows, uninstallHeight, "Uninstall RocketSwap",
+               uninstallHelp, uninstallWidth, ButtonHeight(remove.size), true), "Uninstall", remove)) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(ExeRoot() / L"Uninstall.exe", ec))
+            context.state->settings.uninstallRequested = true;
+        else
+            PushToast(ToastTone::Error, "Uninstaller unavailable",
+                      "Check that Uninstall.exe is next to RocketSwap.exe.");
+    }
     note(itemsFixStatus_);
     SkipTop(area, m.x3l);
 
