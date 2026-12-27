@@ -12,6 +12,7 @@ if (args.Length == 2 && args[0] == "--registry-writer") {
 }
 await LiveCreditTests.Run();
 LocalShopSafetyTests.Run();
+LocalDropSafetyTests.Run();
 string folder = Path.Combine(Path.GetTempPath(), "rs-live-test-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(folder);
 string registry = Path.Combine(folder, "registry.json");

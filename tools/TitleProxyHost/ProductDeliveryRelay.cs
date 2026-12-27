@@ -125,7 +125,8 @@ namespace Rocket_Swap
             if(service.StartsWith("RocketSwap/",StringComparison.OrdinalIgnoreCase)) {
                 await HandleInventoryHttpAsync(context,service,requestBody,token).ConfigureAwait(false);return;
             }
-            if (TryHandleLocalShopPurchase(service, context.Request.Headers, requestBody, out int localStatus, out string localPsyTime, out string localPsySig, out byte[] localBody))
+            if (TryHandleLocalShopPurchase(service, context.Request.Headers, requestBody, out int localStatus, out string localPsyTime, out string localPsySig, out byte[] localBody) ||
+                TryHandleLocalContainerUnlock(service, context.Request.Headers, requestBody, out localStatus, out localPsyTime, out localPsySig, out localBody))
             {
                 context.Response.StatusCode = localStatus;
                 context.Response.ContentType = "application/json";

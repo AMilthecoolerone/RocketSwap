@@ -113,6 +113,10 @@ internal sealed partial class ProductDeliveryRelay
                         copy.Remove("FakeShopPurchase");
                         return copy;
                     }).ToArray();
+                foreach (JObject product in products) {
+                    int pid = product.Value<int?>("ProductID") ?? 0;
+                    if (pid >= 5298 && pid <= 5303) product["SeriesID"] = 0;
+                }
                 // As with an explicit spawn, an inventory refresh must not
                 // pre-insert rewards before the game's NEW ITEM event.
                 foreach (JObject product in products) livePendingInstances[product.Value<string>("InstanceID")] = 0;
@@ -251,7 +255,8 @@ internal sealed partial class ProductDeliveryRelay
                 title.Any(char.IsControl)) : title.Length != 0)
                 throw new ArgumentException("Select a valid catalogue title; titles cannot use paint variants.");
             var variant = (product, paint, title);
-            if (seen.Add(variant)) requested.Add(variant);
+            bool stackableDrop = product >= 5298 && product <= 5303 && paint == 0 && title.Length == 0;
+            if (stackableDrop || seen.Add(variant)) requested.Add(variant);
         }
         await spawnGate.WaitAsync(cancellation.Token).ConfigureAwait(false);
         try {
@@ -270,15 +275,19 @@ internal sealed partial class ProductDeliveryRelay
             int added = 0, skipped = 0;
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             foreach (var variant in requested) {
-                if (!byVariant.TryGetValue(variant, out JObject product)) {
+                bool stackableDrop = variant.Product >= 5298 && variant.Product <= 5303 && variant.Paint == 0 && variant.Title.Length == 0;
+                JObject product = null;
+                if (stackableDrop || !byVariant.TryGetValue(variant, out product)) {
                     product = new JObject {
                         ["ProductID"] = variant.Product, ["InstanceID"] = Guid.NewGuid().ToString("N"),
-                        ["SeriesID"] = 1, ["AddedTimestamp"] = now, ["UpdatedTimestamp"] = now,
+                        ["SeriesID"] = stackableDrop ? 0 : 1, ["AddedTimestamp"] = now, ["UpdatedTimestamp"] = now,
                         ["Attributes"] = variant.Title.Length > 0
                             ? new JArray(new JObject { ["Key"] = "TitleId", ["Value"] = variant.Title })
                             : variant.Paint == 0 ? new JArray() : new JArray(new JObject { ["Key"] = "Painted", ["Value"] = variant.Paint })
                     };
-                    registry.Add(product); byVariant.Add(variant, product); added++;
+                    registry.Add(product);
+                    if (!stackableDrop) byVariant.Add(variant, product);
+                    added++;
                 } else skipped++;
                 if (!session.Delivered.Contains(product.Value<string>("InstanceID"))) deliver.Add(product);
             }

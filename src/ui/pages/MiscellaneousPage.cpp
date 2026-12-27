@@ -224,11 +224,12 @@ void MiscellaneousPage::Draw(const ImRect& content, PageContext& context) {
         Tool{"Map Merge", "Play one arena's field inside another arena's surroundings.", ToolCategory::Gameplay},
         Tool{"Aerial Trainer", "Match approaching ghost cars mid-air in Freeplay.", ToolCategory::Gameplay},
         Tool{"Fake Credits", "Experimental: toggle client-side Credits and Tournament Credits for Item Shop and Tournament Cups.", ToolCategory::Utility},
+        Tool{"Fake Drops", "Spawn and remove client-side Drops that can be opened in-game.", ToolCategory::Utility},
     };
     // Flat display order without section headers (index 5 / Underglow removed).
     static constexpr std::array order{
         0, 1, 20, 21, 3, 10, 12, 13, 14, 16,
-        2, 4, 6, 15, 22, 23, 17, 18, 19, 7, 8, 9, 11, 24
+        2, 4, 6, 15, 22, 23, 17, 18, 19, 7, 8, 9, 11, 24, 25
     };
     if (selectedTab_ == 5) selectedTab_ = 0;
 
@@ -349,6 +350,7 @@ void MiscellaneousPage::Draw(const ImRect& content, PageContext& context) {
     else if (selectedTab_ == 22) DrawMapMerge(area, context);
     else if (selectedTab_ == 23) DrawAerialTrainer(area, context);
     else if (selectedTab_ == 24) DrawFakeCredits(area, context);
+    else if (selectedTab_ == 25) DrawFakeDrops(area, context);
 
 }
 
@@ -2353,6 +2355,237 @@ void MiscellaneousPage::DrawFakeCredits(const ImRect& content, PageContext&) {
             CloseModal();
         }
         EndModal(modal);
+    }
+
+    ReserveTo(area.Min.y + PageBottomPadding());
+    EndScrollArea();
+}
+
+void MiscellaneousPage::DrawFakeDrops(const ImRect& content, PageContext& context) {
+    const auto& m = theme::M();
+    const auto& c = theme::C();
+    const float scale = theme::Active().scale();
+
+    if (dropBusy_ && dropTask_.valid() &&
+        dropTask_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const auto result = dropTask_.get();
+        dropBusy_ = false;
+        if (context.services.loadouts) context.services.loadouts->RefreshSpawnedItems();
+        PushToast(result.first ? ToastTone::Success : ToastTone::Error,
+                  "Fake Drops", result.second.c_str());
+    }
+
+    ImGui::SetCursorScreenPos(content.Min);
+    if (!BeginScrollArea("##miscFakeDrops", content.GetSize())) { EndScrollArea(); return; }
+    ImRect area = MiscToolColumn(content.GetWidth());
+    auto* dl = ImGui::GetWindowDrawList();
+
+    struct DropDef {
+        int productId;
+        const char* name;
+        const char* rarity;
+    };
+    static constexpr std::array<DropDef, 6> kDrops{{
+        {5302, "Sport Drop", "Uncommon"},
+        {5301, "Special Drop", "Rare"},
+        {5303, "Deluxe Drop", "Very Rare"},
+        {5300, "Import Drop", "Import"},
+        {5299, "Exotic Drop", "Exotic"},
+        {5298, "Black Market Drop", "Black Market"},
+    }};
+
+    auto* loadouts = context.services.loadouts;
+    auto* catalog = context.services.items;
+    std::array<int, 6> counts{};
+    int totalDrops = 0;
+    if (loadouts) {
+        for (const auto& spawned : loadouts->SpawnedItems()) {
+            for (size_t i = 0; i < kDrops.size(); ++i) {
+                if (spawned.productId == kDrops[i].productId) {
+                    counts[i]++;
+                    totalDrops++;
+                    break;
+                }
+            }
+        }
+    }
+
+    auto findDropItem = [&](int productId, const char* fallbackName) -> backend::Item {
+        if (catalog) {
+            for (const auto& item : catalog->All()) {
+                if (item.productId == productId) return item;
+            }
+        }
+        backend::Item fallback;
+        fallback.id = std::to_string(productId);
+        fallback.productId = productId;
+        fallback.name = fallbackName;
+        fallback.category = backend::ItemCategory::Other;
+        return fallback;
+    };
+
+    static constexpr int kMaxDropBatch = 25;
+    static constexpr int kMaxTotalFakeDrops = 100;
+
+    // Summary & bulk actions bar
+    const ImRect summaryPanel = TakeTop(area, 76.f * scale);
+    Surface(summaryPanel);
+    ImRect summaryBody = Inset(summaryPanel, m.xl, m.md);
+    const std::string summaryText = std::to_string(totalDrops) + " / " + std::to_string(kMaxTotalFakeDrops) + " fake drops spawned";
+    const ImRect delAllBox = TakeRight(summaryBody, 185.f * scale);
+    summaryBody.Max.x -= m.md;
+    const ImRect refreshBox = TakeRight(summaryBody, 100.f * scale);
+    summaryBody.Max.x -= m.md;
+    draw::TextIn(dl, type::Role::Body, TakeTop(summaryBody, 24.f * scale), c.textPrimary, summaryText.c_str());
+    draw::TextIn(dl, type::Role::Caption, TakeTop(summaryBody, 20.f * scale), c.textSecondary,
+                 "Open spawned Drops in Garage > Manage Inventory > Reward Items. Max 25 per click, 100 total.");
+
+    ButtonOptions refreshBtn;
+    refreshBtn.variant = ButtonVariant::Secondary;
+    refreshBtn.disabled = dropBusy_ || !loadouts;
+    if (Button("##refreshFakeDrops",
+               ImRect(refreshBox.Min.x, refreshBox.Min.y + 6.f * scale, refreshBox.Max.x, refreshBox.Min.y + 42.f * scale),
+               "Refresh", refreshBtn)) {
+        loadouts->RefreshSpawnedItems();
+    }
+
+    ButtonOptions delAllBtn;
+    delAllBtn.variant = ButtonVariant::Secondary;
+    delAllBtn.disabled = dropBusy_ || !loadouts || totalDrops == 0;
+    if (Button("##deleteAllFakeDrops",
+               ImRect(delAllBox.Min.x, delAllBox.Min.y + 6.f * scale, delAllBox.Max.x, delAllBox.Min.y + 42.f * scale),
+               dropBusy_ ? "Working..." : "Delete all fake drops", delAllBtn)) {
+        dropBusy_ = true;
+        dropTask_ = std::async(std::launch::async, [loadouts] {
+            std::size_t removed = 0;
+            loadouts->RefreshSpawnedItems();
+            const auto snapshot = loadouts->SpawnedItems();
+            for (const auto& item : snapshot) {
+                if (item.productId >= 5298 && item.productId <= 5303) {
+                    if (loadouts->RemoveSpawned(item)) removed++;
+                }
+            }
+            return std::make_pair(true, "Removed " + std::to_string(removed) + " fake drop" + (removed == 1 ? "." : "s."));
+        });
+    }
+
+    SkipTop(area, m.lg);
+
+    // Individual Drop rows
+    const float rowH = 68.f * scale;
+    const ImRect listPanel = TakeTop(area, rowH * static_cast<float>(kDrops.size()) + m.md * 2.f);
+    Surface(listPanel);
+    ImRect listBody = Inset(listPanel, m.xl, m.md);
+
+    for (size_t i = 0; i < kDrops.size(); ++i) {
+        const auto& def = kDrops[i];
+        ImRect row = TakeTop(listBody, rowH);
+        if (i + 1 < kDrops.size()) {
+            dl->AddLine(ImVec2(row.Min.x, row.Max.y), ImVec2(row.Max.x, row.Max.y), c.borderSubtle, 1.0f);
+        }
+
+        const ImRect delBox = TakeRight(row, 84.f * scale);
+        row.Max.x -= m.sm;
+        const ImRect spawnBox = TakeRight(row, 96.f * scale);
+        row.Max.x -= m.md;
+        const ImRect plusBox = TakeRight(row, 34.f * scale);
+        row.Max.x -= 4.f * scale;
+        const ImRect qtyBox = TakeRight(row, 38.f * scale);
+        row.Max.x -= 4.f * scale;
+        const ImRect minusBox = TakeRight(row, 34.f * scale);
+        row.Max.x -= m.md;
+
+        ImRect textCol = Inset(row, 0.f, 10.f * scale);
+        draw::TextIn(dl, type::Role::Body, TakeTop(textCol, 24.f * scale), c.textPrimary, def.name);
+        const std::string sub = std::string(def.rarity) + "  |  " + std::to_string(counts[i]) + " spawned";
+        draw::TextIn(dl, type::Role::Caption, TakeTop(textCol, 20.f * scale), c.textSecondary, sub.c_str());
+
+        const float btnY = row.Min.y + (row.GetHeight() - 34.f * scale) * 0.5f;
+        int& qty = dropQuantities_[i];
+        qty = std::clamp(qty, 1, kMaxDropBatch);
+
+        auto drawStepper = [&](const std::string& id, const ImRect& rect, const char* symbol, bool enabled) -> bool {
+            const auto hit = Interactive(id.c_str(), rect, !enabled);
+            const ImU32 bg = !enabled ? c.surface
+                : hit.held ? c.surfaceActive
+                : hit.hover > 0.01f ? c.surfaceHover : c.surfaceRaised;
+            draw::Rect(dl, rect, bg, m.radiusSm);
+            draw::RectOutline(dl, rect, c.borderSubtle, m.radiusSm);
+            draw::TextIn(dl, type::Role::SectionTitle, rect, enabled ? c.textPrimary : c.textDisabled, symbol, draw::Align::Center);
+            return enabled && hit.pressed;
+        };
+
+        if (drawStepper("##dropMinus_" + std::to_string(def.productId),
+                        ImRect(minusBox.Min.x, btnY, minusBox.Max.x, btnY + 34.f * scale),
+                        "-", !dropBusy_ && qty > 1)) {
+            qty = std::max(1, qty - 1);
+        }
+
+        const ImRect qtyRect(qtyBox.Min.x, btnY, qtyBox.Max.x, btnY + 34.f * scale);
+        draw::Rect(dl, qtyRect, c.surfaceRaised, m.radiusSm);
+        draw::RectOutline(dl, qtyRect, c.borderSubtle, m.radiusSm);
+        const std::string qtyStr = std::to_string(qty);
+        draw::TextIn(dl, type::Role::Body, qtyRect, c.textPrimary, qtyStr.c_str(), draw::Align::Center);
+
+        if (drawStepper("##dropPlus_" + std::to_string(def.productId),
+                        ImRect(plusBox.Min.x, btnY, plusBox.Max.x, btnY + 34.f * scale),
+                        "+", !dropBusy_ && qty < kMaxDropBatch)) {
+            qty = std::min(kMaxDropBatch, qty + 1);
+        }
+
+        const int remainingCapacity = std::max(0, kMaxTotalFakeDrops - totalDrops);
+        ButtonOptions spBtn;
+        spBtn.variant = ButtonVariant::Primary;
+        spBtn.disabled = dropBusy_ || !loadouts || remainingCapacity == 0;
+        if (Button((std::string("##spawnDrop_") + std::to_string(def.productId)).c_str(),
+                   ImRect(spawnBox.Min.x, btnY, spawnBox.Max.x, btnY + 34.f * scale),
+                   "Spawn", spBtn)) {
+            const auto item = findDropItem(def.productId, def.name);
+            const std::string name = def.name;
+            const int toSpawn = std::min(qty, remainingCapacity);
+            dropBusy_ = true;
+            dropTask_ = std::async(std::launch::async, [loadouts, item, name, toSpawn] {
+                std::vector<std::pair<backend::Item, int>> batch;
+                batch.reserve(static_cast<size_t>(toSpawn));
+                for (int n = 0; n < toSpawn; ++n) batch.emplace_back(item, 0);
+                std::size_t added = 0, skipped = 0;
+                if (!loadouts->SpawnItemVariants(batch, added, skipped)) {
+                    const std::string err = loadouts->LastError();
+                    return std::make_pair(false, err.empty() ? ("Could not spawn " + name + ".") : err);
+                }
+                return std::make_pair(true, "Spawned " + std::to_string(added) + " " + name + (added == 1 ? "." : "s."));
+            });
+        }
+
+        ButtonOptions rmBtn;
+        rmBtn.variant = ButtonVariant::Secondary;
+        rmBtn.disabled = dropBusy_ || !loadouts || counts[i] == 0;
+        if (Button((std::string("##deleteDrop_") + std::to_string(def.productId)).c_str(),
+                   ImRect(delBox.Min.x, btnY, delBox.Max.x, btnY + 34.f * scale),
+                   "Delete", rmBtn)) {
+            const int pid = def.productId;
+            const std::string name = def.name;
+            const int toDelete = std::min(qty, counts[i]);
+            dropBusy_ = true;
+            dropTask_ = std::async(std::launch::async, [loadouts, pid, name, toDelete] {
+                loadouts->RefreshSpawnedItems();
+                const auto snapshot = loadouts->SpawnedItems();
+                int removed = 0;
+                for (const auto& item : snapshot) {
+                    if (item.productId == pid) {
+                        if (loadouts->RemoveSpawned(item)) {
+                            removed++;
+                            if (removed >= toDelete) break;
+                        }
+                    }
+                }
+                if (removed == 0) {
+                    const std::string err = loadouts->LastError();
+                    return std::make_pair(false, err.empty() ? ("No spawned " + name + " found.") : err);
+                }
+                return std::make_pair(true, "Removed " + std::to_string(removed) + " " + name + (removed == 1 ? "." : "s."));
+            });
+        }
     }
 
     ReserveTo(area.Min.y + PageBottomPadding());

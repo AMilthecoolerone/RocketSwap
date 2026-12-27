@@ -79,6 +79,10 @@ internal sealed partial class ProductDeliveryRelay
                 ReapplySessionWalletDeductions(body);
                 return Array.Empty<byte>();
             }
+            if(service.Equals("RocketSwap/DropCache 1",StringComparison.OrdinalIgnoreCase)) {
+                CacheContainerDropTableResponse(body);
+                return Array.Empty<byte>();
+            }
             if(!service.Equals("RocketSwap/InventoryPoll 1",StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Unknown local inventory operation.");
             inventoryPolls++;

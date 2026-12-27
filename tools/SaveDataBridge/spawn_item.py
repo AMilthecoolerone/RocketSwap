@@ -1046,6 +1046,12 @@ def register_local_variants(variants: list[tuple[int, int, str | None]]) -> tupl
             document = local_product_document(product_id, paint_id, uuid.uuid4().int, int(time.time()), title_id)
             document['DeliveryPending'] = True
             if product_id == 3036: document['RevealPending'] = True
+            stackable_drop = 5298 <= product_id <= 5303 and paint_id == 0 and not title_id
+            if stackable_drop:
+                document['SeriesID'] = 0
+                products.append(document)
+                added += 1
+                continue
             key = product_variant_key(document)
             if key in seen:
                 continue
@@ -1056,7 +1062,7 @@ def register_local_variants(variants: list[tuple[int, int, str | None]]) -> tupl
                 added += 1
         return products
     local_product_registry.update(registry, merge)
-    return added, len(seen) - added
+    return added, max(0, len(seen) - added)
 
 
 def result_json(document,**options):

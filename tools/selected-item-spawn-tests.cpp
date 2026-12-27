@@ -23,7 +23,7 @@ struct Service final : ILoadoutService {
         if(!success){error="delivery failed";return false;}
         added=items.size()-1;skipped=1;return true;
     }
-    const std::vector<SpawnedLocalItem>& SpawnedItems()const override{return spawned;}
+    std::vector<SpawnedLocalItem> SpawnedItems()const override{return spawned;}
     bool RefreshSpawnedItems()override{return true;}
     bool RemoveSpawned(const SpawnedLocalItem&)override{return false;}
     bool RemoveAllSpawned(size_t&)override{return false;}

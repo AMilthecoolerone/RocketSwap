@@ -18,7 +18,7 @@ public:
     bool SpawnLocal(const Item&,const Paint*)override{++calls;return false;}
     bool SpawnAllLocal(const std::vector<Item>&,const std::vector<Paint>&,size_t&,size_t&)override{++calls;return false;}
     bool SpawnItemVariants(const std::vector<std::pair<Item,int>>&,size_t&,size_t&)override{++calls;return false;}
-    const std::vector<SpawnedLocalItem>& SpawnedItems()const override{return spawned;}
+    std::vector<SpawnedLocalItem> SpawnedItems()const override{return spawned;}
     bool RefreshSpawnedItems()override{return true;}
     bool RemoveSpawned(const SpawnedLocalItem&)override{return false;}
     bool RemoveAllSpawned(size_t&)override{return false;}

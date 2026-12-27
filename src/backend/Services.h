@@ -42,7 +42,7 @@ public:
                                std::size_t& added, std::size_t& skipped) = 0;
     virtual bool SpawnItemVariants(const std::vector<std::pair<Item, int>>& variants,
                                    std::size_t& added, std::size_t& skipped) = 0;
-    virtual const std::vector<SpawnedLocalItem>& SpawnedItems() const = 0;
+    virtual std::vector<SpawnedLocalItem> SpawnedItems() const = 0;
     virtual bool RefreshSpawnedItems() = 0;
     virtual bool RemoveSpawned(const SpawnedLocalItem& item) = 0;
     virtual bool RemoveAllSpawned(std::size_t& removed) = 0;

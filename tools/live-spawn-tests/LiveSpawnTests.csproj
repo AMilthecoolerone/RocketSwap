@@ -3,6 +3,7 @@
   <ItemGroup>
     <Compile Include="../TitleProxyHost/ProductDeliveryRelay.cs" Link="ProductDeliveryRelay.cs" />
     <Compile Include="../TitleProxyHost/LocalShopHandler.cs" Link="LocalShopHandler.cs" />
+    <Compile Include="../TitleProxyHost/LocalDropHandler.cs" Link="LocalDropHandler.cs" />
     <Compile Include="../TitleProxyHost/LocalProductRegistry.cs" Link="LocalProductRegistry.cs" />
     <Compile Include="../TitleProxyHost/LiveProductDelivery.cs" Link="LiveProductDelivery.cs" />
     <Compile Include="../TitleProxyHost/HttpInventoryDelivery.cs" Link="HttpInventoryDelivery.cs" />

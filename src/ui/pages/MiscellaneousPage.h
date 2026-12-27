@@ -37,6 +37,7 @@ protected:
     void DrawMapMerge(const ImRect& content, PageContext& context);
     void DrawInputOverlay(const ImRect& content, PageContext& context);
     void DrawFakeCredits(const ImRect& content, PageContext& context);
+    void DrawFakeDrops(const ImRect& content, PageContext& context);
     CarColorsPage carColors_;
     PingDiagnosticsPage pingDiagnostics_;
     CustomSoundsPage customSounds_;
@@ -71,6 +72,9 @@ protected:
     bool fakeCreditsLoaded_ = false;
     int pendingFakeCreditsAction_ = 0;  // 1=credits toggle, 2=tour toggle, 3=credits save, 4=tour save
     int pendingFakeCreditsAmount_ = 0;
+    bool dropBusy_ = false;
+    std::array<int, 6> dropQuantities_{1, 1, 1, 1, 1, 1};
+    std::future<std::pair<bool, std::string>> dropTask_;
 };
 
 class InputOverlayPage final : public MiscellaneousPage {
