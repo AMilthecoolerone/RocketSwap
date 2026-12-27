@@ -200,6 +200,17 @@ void PruneBackups(const fs::path& parent,const fs::path& keep){
            entry.is_directory(ec)&&!Reparse(entry.path())&&HasInstallMarker(entry.path()))old.push_back(entry.path());}
     for(const auto& path:old)fs::remove_all(path,ec);
 }
+std::wstring FileVersion(const fs::path& exe){
+    DWORD handle=0;const DWORD size=GetFileVersionInfoSizeW(exe.c_str(),&handle);
+    if(!size)return {};
+    std::vector<BYTE> buf(size);
+    if(!GetFileVersionInfoW(exe.c_str(),0,size,buf.data()))return {};
+    VS_FIXEDFILEINFO* info=nullptr;UINT len=0;
+    if(!VerQueryValueW(buf.data(),L"\\",&reinterpret_cast<void*&>(info),&len)||!info||len<sizeof(VS_FIXEDFILEINFO))return {};
+    const unsigned maj=HIWORD(info->dwFileVersionMS),min=LOWORD(info->dwFileVersionMS),pat=HIWORD(info->dwFileVersionLS);
+    if(!maj&&!min&&!pat)return {};
+    return std::to_wstring(maj)+L"."+std::to_wstring(min)+L"."+std::to_wstring(pat);
+}
 }
 fs::path DefaultDestination(){return Known(FOLDERID_RoamingAppData)/L"RocketSwapApp";}
 fs::path DestinationForFolder(const fs::path& folder){
@@ -221,6 +232,22 @@ static bool WriteDestination(const wchar_t* key,const fs::path& target){
 }
 fs::path InitialDestination(){return ReadDestination(SetupKey);}
 bool RememberDestination(const fs::path& target){return WriteDestination(SetupKey,target);}
+ExistingInstall DetectExisting(const fs::path& destination){
+    ExistingInstall out;
+    std::error_code ec;
+    const auto root=fs::absolute(destination,ec).lexically_normal();
+    if(ec||!fs::is_directory(root,ec)||Reparse(root))return out;
+    for(const wchar_t* name:{L"RocketSwap.exe",L"Rocket Swap.exe"}){
+        const auto candidate=root/name;
+        if(!fs::is_regular_file(candidate,ec)||Reparse(candidate))continue;
+        std::ifstream f(candidate,std::ios::binary);char sig[2]{};f.read(sig,2);
+        if(sig[0]!='M'||sig[1]!='Z')continue;
+        out.found=true;out.executable=candidate;out.version=FileVersion(candidate);
+        out.running=!RunningFrom(root).empty();
+        break;
+    }
+    return out;
+}
 std::wstring ErrorText(const std::exception& e){try{return Wide(e.what());}catch(...){return L"Installation failed. Check folder permissions and retry.";}}
 Result Install(const fs::path& destination,bool shortcut,std::atomic_bool& cancel,const Report& report,const fs::path& localZip){
     HANDLE lock=CreateMutexW(nullptr,TRUE,L"Local\\RocketSwapInstaller20-install");
@@ -272,6 +299,7 @@ int SelfTest(const fs::path& base){
         auto good=root/L"good.zip";make(good,"RocketSwap-Latest/RocketSwap.exe");
         auto target=DestinationForFolder(root);
         if(target!=root/L"RocketSwapApp"||DestinationForFolder(target)!=target)throw std::runtime_error("folder selection test");
+        if(DetectExisting(target).found)throw std::runtime_error("missing install detection test");
         const auto testKey=L"Software\\RocketSwapSetupTest-"+Unique();
         const auto custom=fs::absolute(DestinationForFolder(root/L"Other games"));
         const bool saved=WriteDestination(testKey.c_str(),custom)&&ReadDestination(testKey.c_str())==custom;
@@ -283,6 +311,7 @@ int SelfTest(const fs::path& base){
         bool blocked=false;try{Install(occupied,false,cancel,report,good);}catch(...){blocked=true;}
         if(!blocked||!fs::exists(occupied/L"keep.txt"))throw std::runtime_error("occupied folder test");
         auto result=Install(target,false,cancel,report,good);if(!fs::exists(result.executable))throw std::runtime_error("fresh install test");
+        auto detected=DetectExisting(target);if(!detected.found||detected.executable.filename()!=L"RocketSwap.exe")throw std::runtime_error("existing install detection test");
         // Repair with each marker alone. The following update must prune the damaged backup.
         fs::remove(target/L"RocketSwap.exe");
         std::ofstream(target/L"RocketSwap.UpdateBootstrap.exe")<<"updater";
