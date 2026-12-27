@@ -1106,36 +1106,38 @@ void MiscellaneousPage::DrawLobby(const ImRect& content, PageContext& context) {
     ImRect area = MiscToolColumn(content.GetWidth());
     auto* dl = ImGui::GetWindowDrawList();
     auto config = svc->MainMenuBackground();
-    const bool christmasLocked = app::HolidayEvent::IsChristmasLobbyActive();
+    const auto lobbySeason = app::HolidayEvent::LobbySeason();
+    const BrandingText* branding = lobbySeason ? &TextFor(*lobbySeason) : nullptr;
 
     // Compact status card matching Match Map pixel-for-pixel
-    const char* lockNote =
-        "Lobby selection is locked while Christmas Branding (Intro + Lobby) is active. "
-        "Switch to Intro only or Off to choose another arena.";
-    const float lockNoteH = christmasLocked
-        ? (m.sm + draw::TextWrappedHeight(type::Role::Caption, area.GetWidth() - m.xl * 2.f, lockNote))
+    const std::string lockNote = branding
+        ? std::string("Lobby selection is locked while ") + branding->name + " (Intro + Lobby) is active. "
+          "Switch to Intro only or Off to choose another arena."
+        : std::string();
+    const float lockNoteH = branding
+        ? (m.sm + draw::TextWrappedHeight(type::Role::Caption, area.GetWidth() - m.xl * 2.f, lockNote.c_str()))
         : 0.f;
     const float statusH = m.lg * 2.f + std::round(34.f * scale) + lockNoteH;
     const ImRect current = TakeTop(area, statusH);
     Surface(current);
     ImRect sBody = Inset(current, m.xl, m.lg);
     ImRect topRow = TakeTop(sBody, std::round(34.f * scale));
-    if (christmasLocked) {
+    if (branding) {
         ButtonOptions unlock;
         unlock.size = ButtonSize::Small;
         unlock.variant = ButtonVariant::Secondary;
         const ImRect action = RightCenter(topRow, ImVec2(ButtonWidth("Switch to Intro only", unlock), ButtonHeight(ButtonSize::Small)));
-        if (Button("##unlockChristmasLobby", action, "Switch to Intro only", unlock)) {
-            ApplyChristmasBrandingChoice(app::ChristmasBrandingMode::IntroOnly, context);
-            PushToast(ToastTone::Success, "Snowy lobby unlocked",
-                      "Christmas Intro Branding stays on; you can now choose any lobby arena below.");
+        if (Button("##unlockSeasonalLobby", action, "Switch to Intro only", unlock)) {
+            ApplyBrandingChoice(*lobbySeason, app::BrandingMode::IntroOnly, context);
+            PushToast(ToastTone::Success, "Lobby unlocked",
+                      std::string(branding->name) + " stays on; you can now choose any lobby arena below.");
         }
         topRow.Max.x = action.Min.x - m.lg;
-        draw::TextIn(dl, type::Role::BodyStrong, topRow, c.textPrimary,
-                     "Selected arena: Utopia Coliseum (Snowy) (Christmas Branding)");
+        const std::string selected = std::string("Selected arena: ") + BrandingArena(*lobbySeason) + " (" + branding->name + ")";
+        draw::TextIn(dl, type::Role::BodyStrong, topRow, c.textPrimary, selected.c_str());
         SkipTop(sBody, m.sm);
         draw::TextWrapped(dl, type::Role::Caption, sBody.Min, sBody.GetWidth(),
-                          c.textSecondary, lockNote);
+                          c.textSecondary, lockNote.c_str());
     } else {
         ButtonOptions reset;
         reset.size = ButtonSize::Small;
@@ -1190,16 +1192,16 @@ void MiscellaneousPage::DrawLobby(const ImRect& content, PageContext& context) {
         const char* preview = LobbyPreviewMap(arena.id);
         const platform::Texture tex = preview ? context.Image(MapPreviewPath(preview)) : platform::Texture{};
         const std::string cardId = std::string("##lobby_") + arena.id;
-        const bool isSelected = christmasLocked
-            ? (std::string_view(arena.id) == "MMBG_UtopiaSnow")
+        const bool isSelected = branding
+            ? (std::string_view(arena.id) == branding->arenaId)
             : (config.enabled && config.id == arena.id);
-        if (MapPreviewCard(cardId.c_str(), box, tex, arena.label, isSelected, !christmasLocked) && !christmasLocked) {
+        if (MapPreviewCard(cardId.c_str(), box, tex, arena.label, isSelected, !branding) && !branding) {
             config.enabled = true; config.extra = false; config.id = arena.id;
             const bool saved = svc->SetMainMenuBackground(config);
             PushToast(saved ? ToastTone::Success : ToastTone::Error, "Lobby",
                       saved ? "Arena saved. Connected lobbies update within a few seconds." : svc->LastError().c_str());
         }
-        if (christmasLocked && !isSelected) {
+        if (branding && !isSelected) {
             dl->AddRectFilled(box.Min, box.Max, IM_COL32(8, 11, 18, 130), m.radiusMd);
         }
     }
