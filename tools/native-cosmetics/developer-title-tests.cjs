@@ -9,7 +9,7 @@ function method(name){
 }
 const context={String,Number,uint:Number,isNaN,getTimer:()=>1000,roster:{},matchedSeen:false,log:()=>{},GlowFilter:function(...args){this.args=args;}};
 vm.createContext(context);
-vm.runInContext(['normalize','label','plain','parseText','parse','paint'].map(method).join('\n'),context);
+vm.runInContext(['normalize','label','plain','parseText','parse','paint','shown'].map(method).join('\n'),context);
 const id='Epic|'+'a'.repeat(32),other='Epic|'+'b'.repeat(32);
 assert.equal(context.normalize('Epic|'+'A'.repeat(32)+'|0'),id);
 for(const bad of ['name',id+'/1',id+'\n','prefix'+id])assert.equal(context.normalize(bad),'');
@@ -36,7 +36,7 @@ context.getDefinitionByName=name=> name.includes('UIShellHooks')?{SHELL_CallUnre
  name.includes('LocalPlayer')?{PlayerID:id+'|0'}:{CopyToClipboard:command=>copies.push(command),PasteFromClipboard:()=>{pastes++;return body;}};
 vm.runInContext(method('tick'),context);
 context.tick(null);assert.equal(copies.length,0);assert.equal(pastes,0); // Missing ABI must never touch clipboard APIs.
-now=7000;cap=context.ABI;context.tick(null);assert.equal(copies.pop(),context.SEND+id);assert.equal(context.pending,true);
+now=7000;cap=context.ABI;context.tick(null);assert.equal(copies.pop(),context.SEND+id+';');assert.equal(context.pending,true);
 now=7500;body='';context.tick(null);assert.equal(copies.pop(),context.POLL);assert.equal(context.pending,true);
 now=8000;body='RSDEV1\n30\t'+id+'\n';context.tick(null);assert.equal(context.pending,false);assert.equal(context.roster[id].expires,38000);
 console.log('PASS: missing native ABI makes zero reserved calls; native send/poll/roster completion uses actual AS3 tick');
@@ -74,6 +74,31 @@ const steam='Steam|76561198000000001';
  context.fields={};context.bridgeReady=true;context.pending=true;body='RSDEV3\n'+row(id,text)+'\n';context.tick(null);
  assert.equal(context.pending,false);assert.equal(context.roster[id].title,text);
  console.log('PASS: RSDEV3 shows the text it came with; bad lines and extra players are skipped one by one');
+
+ // Far more players than the game reads: each request names the scoreboard's
+ // players, and every one of them gets a title from the reply.
+ const list=Array.from({length:5000},(_,i)=>'Epic|'+i.toString(16).padStart(32,'0'));
+ const reply=request=>{ // What developer_bridge.py does: the named players first, 256 at most.
+  const asked=request.split(';')[1].split(',');
+  return ['RSDEV3',...[...list.filter(who=>asked.includes(who)),...list.filter(who=>!asked.includes(who))].slice(0,256).map(who=>row(who,'T'+list.indexOf(who)))].join('\n')+'\n';
+ };
+ for(const from of [0,250,2496,4992]){
+  const match=list.slice(from,from+8);
+  context.fields=Object.fromEntries([...match,match[0],''].map((who,i)=>['row'+i,{id:who,filters:[]}]));
+  context.roster={};context.pending=false;context.watching=true;copies.length=0;context.tick(null);
+  const request=copies.pop();
+  assert.equal(request,context.SEND+id+':watch;'+match.join(','));
+  body=reply(request);context.tick(null);
+  assert.equal(context.pending,false);
+  match.forEach((who,i)=>{
+   const label={text:'Original title',visible:true,alpha:1};context.paint(label,{id:who,filters:[],applied:false});
+   assert.equal(label.text,'T'+(from+i));
+  });
+ }
+ context.fields=Object.fromEntries(list.slice(0,500).map((who,i)=>['row'+i,{id:who}]));
+ assert.ok(context.shown().length<2500);
+ context.fields={};context.watching=false;
+ console.log('PASS: with 5000 titled players, everyone on the scoreboard is asked for and shown');
 }
 assert.equal(context.normalize(steam+'|0'),steam);
 const mixed=context.parse('RSDEV2\n30\t'+id+'\tdeveloper\tFF00BE\tFF0070\n30\t'+steam+'\tqa\tFFD56C\tB3954C\n',now);

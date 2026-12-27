@@ -74,6 +74,9 @@ Json ReadJson(const std::filesystem::path& path) {
     return Json::parse(in);
 }
 
+// A full title list is about 1 MB, or 2 MB with the longest titles.
+constexpr size_t kMaxReplyBytes = 4 * 1024 * 1024;
+
 std::wstring Utf8ToWide(const std::string& s) {
     if (s.empty()) return {};
     const int needed = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
@@ -208,6 +211,9 @@ HttpResponse HttpRequest(const wchar_t* method, const std::wstring& path,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) return res;
     WinHttpSetTimeouts(session, 8000, 8000, 10000, 10000);
+    // Makes a long title list about 6 times smaller to download.
+    DWORD unpack = WINHTTP_DECOMPRESSION_FLAG_ALL;
+    WinHttpSetOption(session, WINHTTP_OPTION_DECOMPRESSION, &unpack, sizeof(unpack));
     HINTERNET conn = WinHttpConnect(session, host, parts.nPort, 0);
     if (!conn) { WinHttpCloseHandle(session); return res; }
     const DWORD flags = parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0;
@@ -234,7 +240,7 @@ HttpResponse HttpRequest(const wchar_t* method, const std::wstring& path,
             res.status = static_cast<int>(code);
         }
         DWORD avail = 0;
-        while (WinHttpQueryDataAvailable(req, &avail) && avail > 0 && res.body.size() < 262144) {
+        while (WinHttpQueryDataAvailable(req, &avail) && avail > 0 && res.body.size() < kMaxReplyBytes) {
             const DWORD chunk = std::min<DWORD>(avail, 16384);
             const size_t prev = res.body.size();
             res.body.resize(prev + chunk);

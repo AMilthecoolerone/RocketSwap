@@ -85,14 +85,16 @@ inline bool ValidTitleText(const std::string& text) {
            std::all_of(text.begin(), text.end(), [](char c) { return c >= 0x20 && c <= 0x7E; });
 }
 
-inline constexpr size_t kMaxRosterPlayers = 256;
+inline constexpr size_t kMaxRosterPlayers = 256;  // Protocol 2.
+// Protocol 4. At least the server's own limit, or players are left out here.
+inline constexpr size_t kMaxTitleTextPlayers = 5000;
 
 // Protocol 4 sends each title's text, so a new title needs no app update. A bad
 // entry leaves out that player, and players past the limit are not shown.
 inline nlohmann::json ReadTitleTextRoster(const nlohmann::json& entries, long long nowMs) {
     auto roster = nlohmann::json::array();
     for (const auto& entry : entries) {
-        if (roster.size() >= kMaxRosterPlayers) break;
+        if (roster.size() >= kMaxTitleTextPlayers) break;
         try {
             const auto key = entry.at("titleKey").get<std::string>();
             const auto title = entry.at("title").get<std::string>();
