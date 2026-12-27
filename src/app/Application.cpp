@@ -52,11 +52,18 @@
 namespace rs::app {
 namespace {
 
-std::string ExecutableDirectory() {
+std::filesystem::path ExecutableDirectory() {
     wchar_t path[MAX_PATH] = {0};
     GetModuleFileNameW(nullptr, path, MAX_PATH);
-    std::filesystem::path file(path);
-    return file.parent_path().string();
+    return std::filesystem::path(path).parent_path();
+}
+
+// The pages read the assets folder as UTF-8. path::string() uses the Windows
+// code page instead, and throws for a folder name that page cannot hold, which
+// closed RocketSwap before its window opened (for example a Cyrillic user name).
+std::string Utf8Path(const std::filesystem::path& path) {
+    const auto text = path.u8string();
+    return std::string(text.begin(), text.end());
 }
 
 bool LooksLikeAssets(const std::filesystem::path& directory) {
@@ -132,8 +139,9 @@ bool NeedsFirstLaunchGameFolder() {
     std::getline(input, selected);
     if (selected.empty()) return true;
     const auto folder = std::filesystem::u8path(selected);
-    return !std::filesystem::is_directory(folder / L"TAGame") ||
-           !std::filesystem::is_directory(folder / L"Binaries");
+    std::error_code ec;
+    return !std::filesystem::is_directory(folder / L"TAGame", ec) ||
+           !std::filesystem::is_directory(folder / L"Binaries", ec);
 }
 
 bool ProcessRunning(const wchar_t* executable) {
@@ -413,10 +421,10 @@ std::string Application::LocateAssets() {
     for (const std::filesystem::path& candidate : candidates) {
         std::error_code ec;
         if (LooksLikeAssets(candidate)) {
-            return std::filesystem::weakly_canonical(candidate, ec).string();
+            return Utf8Path(std::filesystem::weakly_canonical(candidate, ec));
         }
     }
-    return (exeDir / "assets").string();
+    return Utf8Path(exeDir / "assets");
 }
 
 bool Application::Initialize() {
@@ -424,7 +432,7 @@ bool Application::Initialize() {
     if (RemoveRetiredSignIn() > 0)
         ui::LogInfo("Migration", "Removed the saved sign-in from earlier versions; RocketSwap no longer needs an account.");
     const LegacyCleanupResult legacyCleanup =
-        CleanupLegacyCSharpInstall(std::filesystem::path(ExecutableDirectory()));
+        CleanupLegacyCSharpInstall(ExecutableDirectory());
     if (legacyCleanup.detected) {
         ui::LogInfo("Migration", "Removed " + std::to_string(legacyCleanup.filesRemoved) +
                                      " legacy C# files and " +
@@ -441,12 +449,12 @@ bool Application::Initialize() {
     else if (!pendingRepair.second.empty()) ui::LogInfo("Repair", "Pending helper repair completed.");
     std::string recoveryError;
     if (!backend::EnsureSessionRecovery(recoveryError)) ui::LogError("Session cleanup", recoveryError);
-    GameFpsOverlay::Instance().Initialize(std::filesystem::path(assetsDir_));
-    WorkshopOverlay::Instance().Initialize(std::filesystem::path(assetsDir_));
+    GameFpsOverlay::Instance().Initialize(std::filesystem::u8path(assetsDir_));
+    WorkshopOverlay::Instance().Initialize(std::filesystem::u8path(assetsDir_));
     LoadPreferences(state_.preferences);
     state_.inventoryLaunchPromptSeen = state_.preferences.ownedInventorySynced;
     SetLanguage(state_.preferences.languageIndex);
-    CleanupStaleProxyState(std::filesystem::path(assetsDir_));
+    CleanupStaleProxyState(std::filesystem::u8path(assetsDir_));
 
     platform::WindowConfig config;
     config.title = L"RocketSwap";
@@ -526,7 +534,7 @@ bool Application::Initialize() {
         const auto restored = backend::RestoreRuntimeSession();
         if (!restored.first) ui::LogError("Session cleanup", restored.second);
     }
-    RevertRocketSwapGameMods(backend_->hub(), std::filesystem::path(assetsDir_));
+    RevertRocketSwapGameMods(backend_->hub(), std::filesystem::u8path(assetsDir_));
     CommitPendingWorkshopsIfReady(backend_->hub());
     ui::LogInfo("Application", "RocketSwap started and backend services are ready.");
     const std::string previousExit = backend_->hub().game->Status().running ? "" : RocketLeagueExitDiagnostic(true);
@@ -542,7 +550,7 @@ bool Application::Initialize() {
     updateCheck_ = std::async(std::launch::async, UpdateService::Check);
     // Fetch or refresh the signed game keys in the background. Detached so that
     // closing RocketSwap never waits for the network; launch checks them again.
-    std::thread([assets = std::filesystem::path(assetsDir_)] { update::EnsureGameKeys(assets); }).detach();
+    std::thread([assets = std::filesystem::u8path(assetsDir_)] { update::EnsureGameKeys(assets); }).detach();
     SpecialTitles::Instance().Start();
     WorkshopOverlay::Instance().SetCatalog(backend_->hub().workshop);
 
@@ -589,7 +597,7 @@ void Application::MonitorGameClose() {
         state_.launch.closing = true;
         closeToast_ = ui::PushProgressToast("Closing Rocket League", "Waiting for the game to save and exit before restoring the session.");
         const auto hub = backend_->hub();
-        const auto assets = std::filesystem::path(assetsDir_);
+        const auto assets = std::filesystem::u8path(assetsDir_);
         gameCloseTask_ = std::async(std::launch::async, [hub, assets]() -> GameCloseOutcome {
             GameCloseOutcome out;
             auto result = backend::RequestRocketLeagueClose();
@@ -716,7 +724,7 @@ void Application::MonitorGameEvents() {
         // Run post-exit file/helper restoration off the UI thread so closing
         // Rocket League never freezes the RocketSwap window.
         const auto hub = backend_->hub();
-        const auto assets = std::filesystem::path(assetsDir_);
+        const auto assets = std::filesystem::u8path(assetsDir_);
         const auto notBefore = gameLogNotBefore_;
         gameExitCleanupTask_ = std::async(std::launch::async, [hub, assets, notBefore]() -> GameExitCleanupOutcome {
             GameExitCleanupOutcome out;
@@ -992,7 +1000,7 @@ void Application::Shutdown() {
         backend_->hub().game->Refresh();
         const bool gameRunning = backend_->hub().game->Status().running;
         RestoreItemSwapsForSession(backend_->hub(), /*scheduleIfRunning=*/gameRunning);
-        RevertRocketSwapGameMods(backend_->hub(), std::filesystem::path(assetsDir_));
+        RevertRocketSwapGameMods(backend_->hub(), std::filesystem::u8path(assetsDir_));
         if (!gameRunning && !backend_->hub().launch->RestoreIntroBranding())
             ui::LogError("Intro branding", backend_->hub().launch->LastError());
         if (!gameRunning) backend_->hub().launch->RestoreMenuAdvertisement();

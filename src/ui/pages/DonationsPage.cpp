@@ -24,7 +24,7 @@ void DonationsPage::Draw(const ImRect& content, PageContext& context) {
     if (!animationsLoaded_) {
         animationsLoaded_ = true;
         try {
-            std::ifstream file(context.assetsDir + "/images/supporter-roles/animations.json");
+            std::ifstream file(std::filesystem::u8path(context.assetsDir + "/images/supporter-roles/animations.json"));
             const auto data = nlohmann::json::parse(file);
             for (size_t i = 0; i < animations_.size() && i < data.size(); ++i) {
                 auto& animation = animations_[i];
