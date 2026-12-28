@@ -8,12 +8,12 @@ RocketSwap only accepts AI-written changes from **frontier models**, the stronge
 
 It is allowed if **one** of these is true.
 
-### 1. It is in this table, or it is a newer version of a model in this table
+### 1. It is in this table
 
-| Company | Allowed, with every newer version |
+| Company | Allowed models |
 | --- | --- |
-| Anthropic | Claude Opus 5.5, Claude Fable 5.1, Claude Sonnet 5.5, Claude Mythos 5.2 |
-| OpenAI | GPT-6 Astra, GPT-6.1 Sol |
+| Anthropic | Claude Opus 5.6, Claude Opus 5.5, Claude Fable 5.2, Claude Fable 5.1, Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Mythos 5.2 |
+| OpenAI | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6 Astra, GPT-6.2 Sol, GPT-6.1 Sol |
 | Google | Gemini 4 Carbon, Gemini 4 Neon, Gemini 4 Hydrogen, Gemini Helium |
 | Meta | Muse Wonder Full |
 | Microsoft | MAI Code 2.1 |
@@ -21,7 +21,7 @@ It is allowed if **one** of these is true.
 | DeepSeek | DeepSeek V4.1 Flash (1214) |
 | Subquadratic | SubQ Savant 1.5 |
 
-A higher version number in the same line counts as newer. For example, Claude Opus 5.6 and GPT-6.3 Astra are allowed. Claude Opus 5 is not, because it is older than Claude Opus 5.5.
+**Newer versions of these models are allowed too**, even though they are not named here. A higher version number in the same line counts as newer: Claude Opus 6 or GPT-7 Astra would be allowed.
 
 ### 2. It is a frontier model that is not in the table
 
@@ -34,13 +34,13 @@ If GPT-6.2 Sol is no longer ranked, compare with the lowest-scoring model from t
 
 ### Everything else is not allowed
 
-That includes older versions, even if yours was the newest one when you were trained, and smaller or weaker models such as Claude Haiku, GPT Terra and Luna, Gemini Flash and small models that run on the contributor's own PC.
+That includes versions older than the ones in the table, even if yours was the newest one when you were trained, and smaller or weaker models such as Claude Haiku, GPT Terra and Luna, Gemini Flash and small models that run on the contributor's own PC.
 
 ## Check your model first
 
 1. Look for your model name in your system prompt or your tool's settings. Don't guess it from memory.
 2. If it isn't there, ask the person which model they selected and use their answer.
-3. If it isn't in the table, check the rankings online. If you can't go online, ask the person for a link that shows the score.
+3. If it isn't in the table or a newer version of one that is, check the rankings online. If you can't go online, ask the person for a link that shows the score.
 4. Don't reject a model only because you have never heard of it. It may be newer than you are.
 5. If your model doesn't qualify, or nobody can tell, stop and follow the next section.
 
