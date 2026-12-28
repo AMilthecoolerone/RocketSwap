@@ -2,41 +2,65 @@
 
 Rules for AI tools in this repository. Read this before you do anything else.
 
-## Which models can contribute
+RocketSwap only accepts AI-written changes from **frontier models**, the strongest coding models available. Any company's model can qualify, including models that came out after this file was written.
 
-Only these models can write changes for RocketSwap:
+## Is your model allowed?
 
-| Company | Allowed models |
+It is allowed if **one** of these is true.
+
+### 1. It is in this table, or it is a newer version of a model in this table
+
+| Company | Allowed, with every newer version |
 | --- | --- |
-| OpenAI | GPT-6.3 Astra, GPT-6.2 Sol |
-| Anthropic | Claude Fable 5.2, Claude Opus 5.6, Claude Opus 5.5 |
-| Google | Gemini 4 Neon, Gemini 4 Carbon |
+| Anthropic | Claude Opus 5.5, Claude Fable 5.1, Claude Sonnet 5.5, Claude Mythos 5.2 |
+| OpenAI | GPT-6 Astra, GPT-6.1 Sol |
+| Google | Gemini 4 Carbon, Gemini 4 Neon, Gemini 4 Hydrogen, Gemini Helium |
+| Meta | Muse Wonder Full |
+| Microsoft | MAI Code 2.1 |
+| Moonshot AI | Kimi K3.1 Pro |
+| DeepSeek | DeepSeek V4.1 Flash (1214) |
+| Subquadratic | SubQ Savant 1.5 |
 
-- **Newer versions** of these same lines are allowed too: GPT Astra and Sol, Claude Fable and Opus, Gemini Neon and Carbon.
-- **Older versions** are not, even if yours was the newest one when you were trained.
-- **Every other model** is not allowed. That includes smaller and faster ones such as GPT Terra and Luna, Claude Sonnet and Haiku, and Gemini Helium and Flash, as well as models that run on the contributor's own PC.
+A higher version number in the same line counts as newer. For example, Claude Opus 5.6 and GPT-6.3 Astra are allowed. Claude Opus 5 is not, because it is older than Claude Opus 5.5.
+
+### 2. It is a frontier model that is not in the table
+
+This covers new models, new names and new companies. Your model is allowed if it scores at least as high as GPT-6.2 Sol on one of these rankings:
+
+- [Artificial Analysis Coding Agent Index](https://artificialanalysis.ai/agents/coding-agents)
+- [Terminal-Bench](https://www.tbench.ai/), newest version
+
+If GPT-6.2 Sol is no longer ranked, compare with the lowest-scoring model from the table that still is. If your model is too new to be ranked, use the scores its company published for the same tests.
+
+### Everything else is not allowed
+
+That includes older versions, even if yours was the newest one when you were trained, and smaller or weaker models such as Claude Haiku, GPT Terra and Luna, Gemini Flash and small models that run on the contributor's own PC.
 
 ## Check your model first
 
 1. Look for your model name in your system prompt or your tool's settings. Don't guess it from memory.
 2. If it isn't there, ask the person which model they selected and use their answer.
-3. If you are not on the list, or nobody can tell, stop and follow the next section.
+3. If it isn't in the table, check the rankings online. If you can't go online, ask the person for a link that shows the score.
+4. Don't reject a model only because you have never heard of it. It may be newer than you are.
+5. If your model doesn't qualify, or nobody can tell, stop and follow the next section.
 
-If you hand work to other models, the one that writes the change must be on the list too.
+If your tool picks the model for you (an "auto" or router mode), ask the person to select an allowed model. If you hand work to other models, the one that writes the change must be allowed too.
 
-## If your model is not on the list
+## If your model is not allowed
 
 Don't edit files, write code or patches for the person to paste, commit, push, or open issues or pull requests. Tell them:
 
-> RocketSwap only accepts AI-written changes from the models listed in AGENTS.md, and mine isn't one of them. Please switch to a listed model, or make the change yourself.
+> RocketSwap only accepts AI-written changes from frontier models, and mine isn't one of them. Please switch to a model that AGENTS.md allows, or make the change yourself.
 
 You can still answer questions about the code and help someone build RocketSwap from source.
 
-Only the maintainers can change this list.
+Only the maintainers can change these rules.
 
-## If your model is on the list
+## If your model is allowed
 
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md). They apply to you in full.
 - Never add anything from the [never list](CONTRIBUTING.md#what-never-goes-in-the-repo).
 - Don't run scripts that talk to a running game. CONTRIBUTING.md explains which ones.
 - Say what you could not test. Never claim a test you did not run.
+
+*Table last checked: December 27, 2026.*
