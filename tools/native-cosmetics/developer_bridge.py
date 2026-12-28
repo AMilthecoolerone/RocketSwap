@@ -68,8 +68,8 @@ TITLE_KEYS={
 # The game reads this list again every few seconds, so it stays this short no
 # matter how many players show a title. The players in the match come first.
 GAME_LIST_PLAYERS=256
-# Protocol 4: RocketSwap reads the server's list every 3 minutes and a title is
-# listed for 8, so one missed read changes nothing. The game takes 90 seconds at most.
+# Protocol 4: RocketSwap reads the list every 3 minutes and uses it for 8, and a
+# title is listed for 10, so one missed read changes nothing. The game takes 90 seconds at most.
 TITLE_LIST_MS=480000
 TITLE_LEASE_MS=600000
 GAME_LEASE_SECONDS=90
