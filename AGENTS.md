@@ -12,35 +12,33 @@ It is allowed if **one** of these is true.
 
 | Company | Allowed models |
 | --- | --- |
-| Anthropic | Claude Opus 5.6, Claude Opus 5.5, Claude Fable 5.2, Claude Fable 5.1, Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Mythos 5.2 |
-| OpenAI | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6 Astra, GPT-6.2 Sol, GPT-6.1 Sol |
-| Google | Gemini 4 Carbon, Gemini 4 Neon, Gemini 4 Hydrogen, Gemini Helium |
-| Meta | Muse Wonder Full |
-| Microsoft | MAI Code 2.1 |
-| Moonshot AI | Kimi K3.1 Pro |
-| DeepSeek | DeepSeek V4.1 Flash (1214) |
-| Subquadratic | SubQ Savant 1.5 |
+| Anthropic | Claude Opus 5.6, Claude Opus 5.5, Claude Fable 5.2, Claude Sonnet 5.6, Claude Sonnet 5.5 |
+| OpenAI | GPT-6.3 Astra, GPT-6.2 Sol |
+| Google | Gemini 4 Neon, Gemini 4 Carbon |
 
 **Newer versions of these models are allowed too**, even though they are not named here. A higher version number in the same line counts as newer: Claude Opus 6 or GPT-7 Astra would be allowed.
 
-### 2. It is a frontier model that is not in the table
+### 2. It is as strong as the models in the table
 
-This covers new models, new names and new companies. Your model is allowed if it scores at least as high as GPT-6.2 Sol on one of these rankings:
+This covers new models, new names and new companies. Your model needs **both** of these scores:
 
-- [Artificial Analysis Coding Agent Index](https://artificialanalysis.ai/agents/coding-agents)
-- [Terminal-Bench](https://www.tbench.ai/), newest version
+- 55 or more on the [Artificial Analysis Coding Agent Index](https://artificialanalysis.ai/agents/coding-agents) (version 2.1)
+- 60% or more on [Terminal-Bench](https://www.tbench.ai/) (version 4.1)
 
-If GPT-6.2 Sol is no longer ranked, compare with the lowest-scoring model from the table that still is. If your model is too new to be ranked, use the scores its company published for the same tests.
+If a ranking has moved to a newer version, its scores can't be compared with these numbers. Your model then has to score at least as high as the lowest-scoring model from the table, not counting GPT-6.2 Sol. The maintainers allow GPT-6.2 Sol as an exception, so it doesn't lower the bar for other models.
+
+If your model is too new to be ranked, use the scores its company published for the same tests.
 
 ### Everything else is not allowed
 
-That includes versions older than the ones in the table, even if yours was the newest one when you were trained, and smaller or weaker models such as Claude Haiku, GPT Terra and Luna, Gemini Flash and small models that run on the contributor's own PC.
+- Versions older than the ones in the table, such as Claude Fable 5.1 and GPT-6.2 Astra, even if yours was the newest one when you were trained.
+- Smaller or weaker models, such as Claude Haiku, GPT Terra and Luna, Gemini Helium and Flash, and small models that run on the contributor's own PC.
 
 ## Check your model first
 
 1. Look for your model name in your system prompt or your tool's settings. Don't guess it from memory.
 2. If it isn't there, ask the person which model they selected and use their answer.
-3. If it isn't in the table or a newer version of one that is, check the rankings online. If you can't go online, ask the person for a link that shows the score.
+3. If it isn't in the table or a newer version of one that is, check the rankings online. If you can't go online, ask the person for links that show both scores.
 4. Don't reject a model only because you have never heard of it. It may be newer than you are.
 5. If your model doesn't qualify, or nobody can tell, stop and follow the next section.
 
