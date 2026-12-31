@@ -21,6 +21,23 @@ inline bool IntroCacheFileIsConfirmedMissing(const std::filesystem::path& file) 
     return GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND;
 }
 
+enum class IntroCacheRecovery { Keep, Restore, Blocked };
+
+// Rocket League owns WebCache. It can delete a branded entry between sessions,
+// or download a newer picture over it. In both cases the branding is already
+// gone, so there is nothing to put back and the game's own file stays. An
+// unreadable file and a damaged backup still block, because they prove nothing.
+template<class Hash>
+IntroCacheRecovery ChooseIntroCacheRecovery(const std::filesystem::path& live, const std::filesystem::path& backup,
+    const std::string& originalHash, const std::string& installedHash, Hash hash) {
+    const std::string liveHash = hash(live);
+    if (liveHash.empty())
+        return IntroCacheFileIsConfirmedMissing(live) ? IntroCacheRecovery::Keep : IntroCacheRecovery::Blocked;
+    if (liveHash != installedHash) return IntroCacheRecovery::Keep;
+    if (liveHash == originalHash) return IntroCacheRecovery::Keep;
+    return hash(backup) == originalHash ? IntroCacheRecovery::Restore : IntroCacheRecovery::Blocked;
+}
+
 inline std::string DecodeIntroCacheName(std::string_view encoded) {
     std::string decoded;
     unsigned int bits = 0;

@@ -356,8 +356,10 @@ def restore_webcache(root):
         # A missing branded file needs no restoration or resurrection.
         if not live.exists(): continue
         if live.is_file() and digest(live) == original: continue
-        if not live.is_file() or digest(live) != record['installedSha256'].lower():
-            raise OSError('The branded WebCache changed outside RocketSwap; recovery was preserved.')
+        if not live.is_file(): raise OSError('A branded WebCache entry is no longer a file; recovery was preserved.')
+        # The game also downloads newer pictures over branded ones. That file is
+        # the game's own and the branding is already gone, so leave it alone.
+        if digest(live) != record['installedSha256'].lower(): continue
         if not backup.is_file() or digest(backup) != original:
             raise OSError('The WebCache recovery backup is missing or failed verification; recovery was preserved.')
         stage = live.with_name(live.name + '.session-restore')
