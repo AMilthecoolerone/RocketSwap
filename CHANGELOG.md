@@ -1,3 +1,7 @@
+# Unreleased
+
+- Fixed RocketSwap refusing every launch with "A Rocket League WebCache file changed unexpectedly" after Rocket League downloaded a new start-screen picture. The game's new picture is now kept.
+
 # RocketSwap v2.9.0
 
 Crates, New Year Branding, Fake Credits & Drops, Graphics Presets, Uninstaller & Launch Fixes - December 26, 2026.

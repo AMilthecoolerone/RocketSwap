@@ -3445,13 +3445,10 @@ bool RestoreIntroLogoFiles(std::string& error) {
             const auto backup = root / L"TransactionOriginal" / std::filesystem::u8path(name);
             const std::string originalHash = file.at("originalSha256").get<std::string>();
             const std::string installedHash = file.at("installedSha256").get<std::string>();
-            const std::string liveHash = Sha256File(live);
-            if (liveHash == originalHash) continue;
-            // The game can evict a disposable cache entry between sessions.
-            // Do not recreate it, and do not confuse an unreadable file with absence.
-            if (liveHash.empty() && IntroCacheFileIsConfirmedMissing(live)) continue;
-            if (liveHash != installedHash || Sha256File(backup) != originalHash)
-                throw std::runtime_error("A Rocket League WebCache file changed unexpectedly; recovery was preserved.");
+            const auto recovery = ChooseIntroCacheRecovery(live, backup, originalHash, installedHash, Sha256File);
+            if (recovery == IntroCacheRecovery::Keep) continue;
+            if (recovery == IntroCacheRecovery::Blocked)
+                throw std::runtime_error("A Rocket League start-screen file or its backup could not be read; recovery was preserved.");
             const auto stage = std::filesystem::path(live.wstring() + L".rocketswap-intro-restore");
             std::filesystem::copy_file(backup, stage, std::filesystem::copy_options::overwrite_existing);
             if (Sha256File(stage) != originalHash || !MoveFileExW(stage.c_str(), live.c_str(),
@@ -3699,7 +3696,9 @@ public:
                 std::filesystem::is_regular_file(IntroLogoRoot() / L"installed.json");
             res.installed = InstallIntroLogoFiles(platform, launchRoot, res.error);
             if (!res.installed) {
-                if (recoveryWasPending ||
+                // Only an unfinished recovery blocks the launch. Once it is done,
+                // new branding that cannot be prepared is skipped like any other.
+                if ((recoveryWasPending && std::filesystem::is_regular_file(IntroLogoRoot() / L"installed.json")) ||
                     std::filesystem::is_regular_file(IntroLogoRoot() / L"transaction.pending")) {
                     res.fatal = true;
                 } else {
