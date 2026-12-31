@@ -245,12 +245,28 @@ class LeftoverTests(unittest.TestCase):
         self.assertTrue(self.apply()['success'])
 
 
+class PortraitSlotTests(unittest.TestCase):
+    """Issue 224: an Octane decal took the export Profile Pictures needs."""
+
+    def test_decals_leave_the_portrait_slot_free(self):
+        upk = SimpleNamespace(ParsedPackage=SimpleNamespace(is_placeholder_export=lambda package, e: e.empty))
+        package = SimpleNamespace(exports=[
+            SimpleNamespace(table_index=index, empty=index in (2082, 3758, 3815, 3816))
+            for index in range(3820)])
+        self.assertEqual(slot.free_startup_exports(upk, package), [2082, 3758, 3816])
+
+    def test_both_helpers_name_the_same_slot(self):
+        source = (Path(__file__).parents[1] / 'native-cosmetics/avatar_texture.py').read_text('utf-8')
+        self.assertIn(f'\nSLOT={slot.PORTRAIT_EXPORT_INDEX + 1}\n', source)
+
+
 COOKED, KEYS = os.environ.get('RS_TEST_COOKED'), os.environ.get('RS_TEST_KEYS')
 
 
 @unittest.skipUnless(COOKED and KEYS, 'RS_TEST_COOKED and RS_TEST_KEYS are not set')
 class RealPackageTests(unittest.TestCase):
     PACKAGES = {FENNEC: 4284, 'Startup.upk': 23}
+    chassis = False
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -269,6 +285,7 @@ class RealPackageTests(unittest.TestCase):
         config = dict(skinId=0, bodyId=self.PACKAGES[body], bodyPackage=body, cookedDir=str(self.cooked),
                       backupDir=str(self.root / 'backup'), workDir=str(self.root / 'work'), keysPath=KEYS,
                       texconvPath=str(texconv), decalFields={'diffuse': str(self.image)})
+        if self.chassis: config['decalFields']['chassisdiffuse'] = str(self.image)
         with contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(action(runtime, config), 0, output.getvalue())
 
@@ -302,6 +319,18 @@ class RealPackageTests(unittest.TestCase):
 
     def test_octane(self):
         self.check('Startup.upk', FENNEC)
+
+    def test_octane_decal_with_chassis_keeps_the_portrait_slot(self):
+        # Only the third texture, the chassis, used to reach the portrait slot.
+        self.chassis = True
+        self.run_action(slot.apply, 'Startup.upk')
+        plain = self.root / 'startup.plain'
+        upk = runtime.upk
+        upk.unpack_package(str(self.cooked / 'Startup.upk'), str(plain), upk.DecryptionProvider(KEYS))
+        package = upk.parse_decrypted_package(plain)
+        names = [package.resolve_name(e.object_name) for e in package.exports]
+        self.assertEqual(sum(name.startswith('RSND_') for name in names), 3)
+        self.assertTrue(package.is_placeholder_export(package.exports[slot.PORTRAIT_EXPORT_INDEX]))
 
 
 if __name__ == '__main__':
