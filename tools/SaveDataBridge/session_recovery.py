@@ -191,6 +191,12 @@ def prepare_session(selected_save=None):
     with registry.locked(root / 'session-cleanup.lock'):
         records = registry.update(root / 'spawned-local-products.json')
         if not records: return {'success': True, 'prepared': 0}
+        if any(isinstance(r, dict) and s.is_fake_drop_product(int(r.get('ProductID', 0) or 0)) and
+               not s.has_local_drop_prefix(r.get('InstanceID')) for r in records):
+            records = registry.update(
+                root / 'spawned-local-products.json',
+                lambda current: s.migrate_legacy_drop_records(current)[0],
+            )
         fake_credits_active = False
         try:
             appearance_cfg = root / 'Appearance' / 'settings.json'

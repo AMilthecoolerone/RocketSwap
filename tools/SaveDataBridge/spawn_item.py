@@ -77,6 +77,56 @@ def find_online_products(sd: bytearray):
         _, cursor = _parse_value(sd, value, tag, length)
 
 
+LOCAL_DROP_INSTANCE_PREFIX = "525344524f500001"
+LOCAL_DROP_UPPER_BITS = 0x525344524F500001
+
+
+def is_fake_drop_product(product_id: int) -> bool:
+    return 5298 <= int(product_id) <= 5303
+
+
+def new_instance_id_int(product_id: int) -> int:
+    ident = uuid.uuid4().int
+    if is_fake_drop_product(product_id):
+        return (LOCAL_DROP_UPPER_BITS << 64) | (ident & 0xFFFFFFFFFFFFFFFF)
+    return ident
+
+
+def has_local_drop_prefix(instance_hex: str | None) -> bool:
+    normalized = str(instance_hex or "").strip().replace("-", "").lower()
+    return len(normalized) == 32 and normalized.startswith(LOCAL_DROP_INSTANCE_PREFIX)
+
+
+def migrate_legacy_drop_records(records: list[dict]) -> tuple[list[dict], bool]:
+    used = {
+        str(entry.get("InstanceID", "")).strip().replace("-", "").lower()
+        for entry in records
+        if isinstance(entry, dict) and entry.get("InstanceID")
+    }
+    changed = False
+    out = []
+    for entry in records:
+        if not isinstance(entry, dict):
+            out.append(entry)
+            continue
+        pid = int(entry.get("ProductID", 0) or 0)
+        iid = str(entry.get("InstanceID", "")).strip().replace("-", "").lower()
+        if (is_fake_drop_product(pid) and len(iid) == 32 and
+                all(ch in "0123456789abcdef" for ch in iid) and
+                not iid.startswith(LOCAL_DROP_INSTANCE_PREFIX)):
+            migrated = LOCAL_DROP_INSTANCE_PREFIX + iid[16:]
+            while migrated in used:
+                migrated = f"{new_instance_id_int(pid):032x}"
+            used.add(migrated)
+            updated = dict(entry)
+            updated["InstanceID"] = migrated
+            out.append(updated)
+            changed = True
+        else:
+            out.append(entry)
+    return out, changed
+
+
 def instance_id(ident: int) -> dict:
     return {
         "UpperBits": (ident >> 64) & 0xFFFFFFFFFFFFFFFF,
@@ -444,7 +494,7 @@ def build(path: Path, product_id: int, paint_id: int, output: Path,
         return existing[0], existing[1], False
     if base_product_id is not None and slot_index is not None:
         patch_equipped_loadouts(sd, table, original, base_product_id, slot_index, static_base)
-    ident = uuid.uuid4().int
+    ident = new_instance_id_int(product_id)
     added_timestamp = int(time.time())
     previous_unlock_marker = original["objects"][next(
         i for i, obj in enumerate(original["objects"])
@@ -545,7 +595,7 @@ def build_many(path: Path, variants: list[tuple[int, int]], output: Path) -> tup
 
     added_timestamp = int(time.time())
     created = [
-        (product_id, paint_id, uuid.uuid4().int, added_timestamp)
+        (product_id, paint_id, new_instance_id_int(product_id), added_timestamp)
         for product_id, paint_id in pending_variants
     ]
     next_object_index = len(table)
@@ -1043,10 +1093,10 @@ def register_local_variants(variants: list[tuple[int, int, str | None]]) -> tupl
             if product_id == 3036 and (paint_id != 0 or not title_id or len(title_id) > 256 or
                     any(ord(char) < 32 for char in title_id)):
                 raise ValueError('Choose a valid catalogue title.')
-            document = local_product_document(product_id, paint_id, uuid.uuid4().int, int(time.time()), title_id)
+            document = local_product_document(product_id, paint_id, new_instance_id_int(product_id), int(time.time()), title_id)
             document['DeliveryPending'] = True
             if product_id == 3036: document['RevealPending'] = True
-            stackable_drop = 5298 <= product_id <= 5303 and paint_id == 0 and not title_id
+            stackable_drop = is_fake_drop_product(product_id) and paint_id == 0 and not title_id
             if stackable_drop:
                 document['SeriesID'] = 0
                 products.append(document)
