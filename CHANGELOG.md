@@ -1,3 +1,7 @@
+# Unreleased
+
+- Fixed **Restore** and the next launch putting an older `TAGame.upk` back over the new one when a December Rocket League update installed while item swaps were still active, for example after a crash.
+
 # RocketSwap v2.9.0
 
 Crates, New Year Branding, Fake Credits & Drops, Graphics Presets, Uninstaller & Launch Fixes - December 26, 2026.
