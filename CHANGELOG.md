@@ -1,3 +1,7 @@
+# Unreleased
+
+- Error reports for a skipped start screen (`RS-L02`) now include the reason, so we can find the cause.
+
 # RocketSwap v2.9.0
 
 Crates, New Year Branding, Fake Credits & Drops, Graphics Presets, Uninstaller & Launch Fixes - December 26, 2026.

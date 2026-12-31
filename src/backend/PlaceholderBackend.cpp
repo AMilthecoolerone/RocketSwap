@@ -3360,8 +3360,8 @@ std::filesystem::path IntroLogoRoot() {
         : std::filesystem::path();
 }
 
-void LogIntroLogo(const std::string&) {
-    rs::ui::LogWarning("Launch", "The custom start screen was skipped. The game can still launch. [RS-L02]");
+void LogIntroLogo(const std::string& reason) {
+    rs::ui::LogWarningDetailed("Launch", "The custom start screen was skipped. The game can still launch. [RS-L02]", reason);
 }
 
 std::filesystem::path RocketLeagueWebCache() {
@@ -3703,7 +3703,7 @@ public:
                     std::filesystem::is_regular_file(IntroLogoRoot() / L"transaction.pending")) {
                     res.fatal = true;
                 } else {
-                    LogIntroLogo("Skipped optional local start-screen branding: " + res.error);
+                    LogIntroLogo(res.error);
                 }
             }
             return res;
