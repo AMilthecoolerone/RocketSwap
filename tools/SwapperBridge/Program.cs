@@ -116,54 +116,6 @@ static void SetGoldRushColor(string cookedDirectory, string dataRoot, string col
     }
 }
 
-static bool IntroCacheFileIsConfirmedMissing(string file)
-{
-    var cache = Directory.GetParent(file);
-    if (cache is null || !cache.Name.Equals("WebCache", StringComparison.OrdinalIgnoreCase) ||
-        !string.Equals(cache.Parent?.Name, "Cache", StringComparison.OrdinalIgnoreCase))
-        return false;
-    try {
-        var attributes = File.GetAttributes(cache.FullName);
-        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
-            return false;
-    } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
-    try { File.GetAttributes(file); return false; }
-    catch (FileNotFoundException) { return true; }
-    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
-}
-
-static void RestoreIntroBrandingAfterGame(string root)
-{
-    string marker = Path.Combine(root, "installed.json");
-    if (!File.Exists(marker)) return;
-    using JsonDocument document = JsonDocument.Parse(File.ReadAllText(marker));
-    string webCache = document.RootElement.GetProperty("webCache").GetString() ?? "";
-    foreach (JsonElement entry in document.RootElement.GetProperty("files").EnumerateArray())
-    {
-        string name = entry.GetProperty("name").GetString() ?? "";
-        if (string.IsNullOrWhiteSpace(name) || name != Path.GetFileName(name))
-            throw new InvalidDataException("The intro-branding recovery journal contains an unsafe name.");
-        string live = Path.Combine(webCache, name);
-        string backup = Path.Combine(root, "TransactionOriginal", name);
-        string originalHash = entry.GetProperty("originalSha256").GetString() ?? "";
-        string installedHash = entry.GetProperty("installedSha256").GetString() ?? "";
-        string liveHash = File.Exists(live) ? HashFile(live) : "";
-        if (liveHash.Equals(originalHash, StringComparison.OrdinalIgnoreCase)) continue;
-        if (liveHash.Length == 0 && IntroCacheFileIsConfirmedMissing(live)) continue;
-        if (!liveHash.Equals(installedHash, StringComparison.OrdinalIgnoreCase) || !File.Exists(backup) ||
-            !HashFile(backup).Equals(originalHash, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("A Rocket League start-screen cache file changed unexpectedly; recovery was preserved.");
-        string stage = live + ".rocketswap-intro-restore";
-        File.Copy(backup, stage, overwrite: true);
-        if (!HashFile(stage).Equals(originalHash, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The staged start-screen recovery file failed verification.");
-        File.Move(stage, live, overwrite: true);
-    }
-    File.Delete(marker);
-    string transaction = Path.Combine(root, "TransactionOriginal");
-    if (Directory.Exists(transaction)) Directory.Delete(transaction, recursive: true);
-}
-
 static CatalogItem CloneCatalogItem(CatalogItem value) => new()
 {
     Id=value.Id,Product=value.Product,Slot=value.Slot,Quality=value.Quality,
@@ -245,8 +197,9 @@ static void RestorePristineAuxiliaries(RedirectState stale, string cookedDirecto
 }
 
 // Unmodified TAGame.upk revisions verified for Rocket League 10897 and its
-// November 2026 updates. Only the game itself produces these, so redirects
-// recorded against an older TAGame.upk no longer exist in the game.
+// later updates. Only the game itself produces these, so redirects recorded
+// against an older TAGame.upk no longer exist in the game. The Python helpers
+// keep the same list; test_stock_tagame_lists.py fails when they differ.
 static bool IsVerifiedStockTagame(string cookedDirectory)
 {
     string live = Path.Combine(cookedDirectory, "TAGame.upk");
@@ -256,6 +209,8 @@ static bool IsVerifiedStockTagame(string cookedDirectory)
         "ceda0affb4986cfa6600d35276f6663cbedfc4d18212474b45e3a335d0e44972",
         "6294bbe9ed83f7590e68dfde6a2b4ce7a3dd4268966ef89a0c4f69ac639bccb9",
         "599bbd96ae751d7700484c287a94906b090ecd4c1e4c77493e5c9628cce34215",
+        "b233261704826de92b5b58332152e3ec986da1febbac712629681a9a7adea0a1",
+        "a2ddd009f8d6266ae39199375f8646466714d8bb9127187d90e306b52ec04eea",
     }.Contains(hash, StringComparer.OrdinalIgnoreCase);
 }
 
@@ -573,7 +528,7 @@ try
             SetGoldRushColor(state.CookedDirectory, dataRoot, "", restore: true);
         if(verified.Active.Count!=0||bodySwaps.Active.Count!=0)
             return Fail("Restore verification failed: one or more swaps are still recorded as active.");
-        RestoreIntroBrandingAfterGame(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        IntroBrandingRecovery.Restore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "RocketSwapRS", "IntroLogo"));
         Console.WriteLine(message+" Restored and verified all rebuilt body packages and launch branding.");
         return 0;

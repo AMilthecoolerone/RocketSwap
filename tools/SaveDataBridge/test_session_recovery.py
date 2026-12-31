@@ -332,11 +332,23 @@ class SessionRecoveryTests(unittest.TestCase):
                 self.assertEqual(recovery.restore_webcache(root), 1)
                 self.assertEqual((cache / 'image').read_bytes(), b'original')
                 self.assertFalse(marker.exists())
+                # Issues 219 and 221: the game downloaded a newer picture over the
+                # branded one. Keep it and finish, or every later launch is blocked.
                 marker.write_text(json.dumps({'webCache': str(cache), 'files': [record]}))
                 (cache / 'image').write_bytes(b'new game cache')
-                with self.assertRaises(OSError): recovery.restore_webcache(root)
+                self.assertEqual(recovery.restore_webcache(root), 0)
                 self.assertEqual((cache / 'image').read_bytes(), b'new game cache')
+                self.assertFalse(marker.exists())
+                # Anything that is not a readable file proves nothing, so it still blocks.
+                marker.write_text(json.dumps({'webCache': str(cache), 'files': [record]}))
+                (cache / 'image').unlink(); (cache / 'image').mkdir()
+                with self.assertRaises(OSError): recovery.restore_webcache(root)
                 self.assertTrue(marker.exists())
+                (cache / 'image').rmdir(); (cache / 'image').write_bytes(b'discord ad')
+                with patch.object(recovery, 'digest', side_effect=PermissionError(13, 'Permission denied')):
+                    with self.assertRaises(OSError): recovery.restore_webcache(root)
+                self.assertTrue(marker.exists())
+                self.assertEqual((cache / 'image').read_bytes(), b'discord ad')
 
     def test_parent_exit_watchdog_cleans_a_disposable_session(self):
         with tempfile.TemporaryDirectory() as directory:

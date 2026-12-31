@@ -9,8 +9,11 @@
 #include <thread>
 #include <stdexcept>
 
+static std::atomic<int> g_warningCount{0};
 namespace rs::ui {
-void LogDetailed(LogLevel, const std::string&, const std::string&, const std::string&) {}
+void LogDetailed(LogLevel level, const std::string&, const std::string&, const std::string&) {
+    if (level == LogLevel::Warning || level == LogLevel::Error) ++g_warningCount;
+}
 }
 using namespace rs::backend;
 void Check(bool value, const char* why) { if (!value) throw std::runtime_error(why); }
@@ -99,5 +102,25 @@ int main(int argc, char** argv) {
         auto value = Await(ranks, "2v2", true);
         Check(value.loaded && value.mmr == 1300 && value.peak == 1600, "Malformed provider response erased persisted values.");
     }
-    std::cout << "PASS: overlay aliases, partial/offline displays, exporter migration, restart persistence, fallback ratings, live peaks and malformed responses.\n";
+    {
+        g_warningCount = 0;
+        RankProvider ranks(folder, [](const auto&, const auto&, std::string&, std::string& diag) {
+            diag = "curl exit=22 http=404 len=0";
+            return false;
+        });
+        auto value = Await(ranks, "2v2", true);
+        Check(value.unavailable && value.loaded && value.cached && value.mmr == 1300 && value.peak == 1600,
+              "HTTP 404 did not keep cached rating marked unavailable/cached.");
+        Check(g_warningCount.load() == 0, "HTTP 404 player-not-found logged an RS-H04 warning.");
+    }
+    {
+        g_warningCount = 0;
+        RankProvider ranks(folder, [](const auto&, const auto&, std::string&, std::string& diag) {
+            diag = "curl exit=22 http=500 len=0";
+            return false;
+        });
+        (void)Await(ranks, "2v2", true);
+        Check(g_warningCount.load() > 0, "HTTP 500 server failure failed to log an RS-H04 warning.");
+    }
+    std::cout << "PASS: overlay aliases, partial/offline displays, exporter migration, restart persistence, fallback ratings, live peaks, HTTP 404 silence, and malformed responses.\n";
 }
