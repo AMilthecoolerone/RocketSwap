@@ -4,6 +4,7 @@
 - Error reports for a skipped start screen (`RS-L02`) now include the reason, so we can find the cause.
 - Fixed RocketSwap refusing every launch with "A Rocket League WebCache file changed unexpectedly" after Rocket League downloaded a new start-screen picture. The game's new picture is now kept.
 - Fixed an Octane **No Decal** custom texture with its own chassis picture blocking the launch while **Profile Pictures** is on. If you already use one, restore it and apply it again once.
+- Fixed spawned items missing after restarting Rocket League on slower PCs or connections. RocketSwap now sends them once the game has loaded its official inventory, and sends them again if the game reloads it.
 
 # RocketSwap v2.9.0
 

@@ -96,14 +96,20 @@ internal sealed partial class ProductDeliveryRelay
         }
     }
 
-    private async Task RestoreRegisteredItemsAsync(LiveSession session)
+    private async Task RestoreRegisteredItemsAsync(LiveSession session, TimeSpan? delay = null, bool inventoryReplaced = false)
     {
+        int request = session.RestoreRequest;
         try {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token, session.Disconnected.Token);
-            await Task.Delay(1500, linked.Token).ConfigureAwait(false);
+            await Task.Delay(delay ?? TimeSpan.FromMilliseconds(1500), linked.Token).ConfigureAwait(false);
             await spawnGate.WaitAsync(linked.Token).ConfigureAwait(false);
             try {
-                lock (liveGate) if (!ReferenceEquals(liveSession, session)) return;
+                lock (liveGate) {
+                    if (!ReferenceEquals(liveSession, session) || session.RestoreRequest != request) return;
+                    // The official list no longer contains what was sent before.
+                    // Stable instance IDs keep a repeated item from duplicating.
+                    if (inventoryReplaced) session.Delivered.Clear();
+                }
                 var rawRegistry = LocalProductRegistry.Read(registryPath);
                 if (rawRegistry.OfType<JObject>().Any(p =>
                         IsFakeDropProduct(p.Value<int?>("ProductID") ?? 0) &&
@@ -135,7 +141,8 @@ internal sealed partial class ProductDeliveryRelay
                 } finally {
                     foreach (JObject product in products) livePendingInstances.TryRemove(product.Value<string>("InstanceID"), out _);
                 }
-                if (products.Length > 0) log?.Invoke($"Items: restored {products.Length} registered local items for this RocketSwap launch.", false);
+                if (products.Length > 0) log?.Invoke($"Items: restored {products.Length} registered local items {(session.ItemsRestored ? "again after Rocket League reloaded its inventory" : "for this RocketSwap launch")}.", false);
+                session.ItemsRestored = true;
             } finally { spawnGate.Release(); }
         } catch (OperationCanceledException) { }
         catch (Exception error) { log?.Invoke("Items: saved inventory restore failed: " + error.Message, true); }
@@ -149,6 +156,8 @@ internal sealed partial class ProductDeliveryRelay
         internal readonly ConcurrentDictionary<string, TaskCompletionSource<JObject>> Replies = new();
         internal readonly ConcurrentDictionary<string, byte> Issued = new();
         internal readonly HashSet<string> Delivered = new(StringComparer.OrdinalIgnoreCase);
+        internal int RestoreRequest;
+        internal bool OfficialInventoryApplied, ItemsRestored;
         internal LiveSession(WebSocket client) => Client = client;
     }
 

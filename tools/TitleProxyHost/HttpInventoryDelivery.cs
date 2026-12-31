@@ -14,7 +14,16 @@ internal sealed partial class ProductDeliveryRelay
     private HttpInventorySocket httpInventory;
     private int httpInventoryGame;
     private string httpInventoryCapability = "";
-    private int inventoryPolls, inventoryAcknowledgements;
+    private int inventoryPolls, inventoryAcknowledgements, officialInventoryLoads;
+    // After login Rocket League replaces its whole item list with the official
+    // one, and may do so again later. Anything added before that is gone, so
+    // spawned items are sent after each official load, never on a fixed timer.
+    internal TimeSpan InventoryRestoreDelay = TimeSpan.FromMilliseconds(1500);
+    // The first official reply is only applied once the cloud save is loaded
+    // too. The applied reply normally follows and replaces this longer wait.
+    internal TimeSpan InventoryReplyDelay = TimeSpan.FromSeconds(5);
+    // Used when the game never reports an official load, for example offline.
+    internal TimeSpan InventoryLoadTimeout = TimeSpan.FromSeconds(20);
     internal Task InventoryRestoreTask { get; private set; } = Task.CompletedTask;
     internal string InventoryStatusPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"RocketSwapRS","NativeInventory","delivery-status.json");
     private void ReportInventoryStatus()
@@ -22,7 +31,7 @@ internal sealed partial class ProductDeliveryRelay
         try {
             if(string.IsNullOrEmpty(InventoryStatusPath))return;
             string stage=InventoryStatusPath+".tmp";Directory.CreateDirectory(Path.GetDirectoryName(InventoryStatusPath)!);
-            File.WriteAllText(stage,new JObject{["gameProcessId"]=httpInventoryGame,["polls"]=inventoryPolls,["acknowledgements"]=inventoryAcknowledgements}.ToString());
+            File.WriteAllText(stage,new JObject{["gameProcessId"]=httpInventoryGame,["polls"]=inventoryPolls,["acknowledgements"]=inventoryAcknowledgements,["officialInventoryLoads"]=officialInventoryLoads}.ToString());
             File.Move(stage,InventoryStatusPath,true);
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
@@ -46,6 +55,7 @@ internal sealed partial class ProductDeliveryRelay
         if(expected.Length<16 || game<=0 || !CryptographicOperations.FixedTimeEquals(
             Encoding.ASCII.GetBytes(expected),Encoding.ASCII.GetBytes(provided)))
             throw new UnauthorizedAccessException("The local inventory session is not active.");
+        var official=headers["PsyInventorySync"]=="1"?ReadOfficialInventoryReply(body):OfficialInventoryReply.None;
         lock(liveGate) {
             if(httpInventory==null || httpInventoryGame!=game || httpInventoryCapability!=expected || httpInventory.State!=WebSocketState.Open) {
                 if(httpInventory!=null) {
@@ -53,14 +63,21 @@ internal sealed partial class ProductDeliveryRelay
                     httpInventory.Dispose();
                 }
                 httpInventory=new HttpInventorySocket();httpInventoryGame=game;httpInventoryCapability=expected;
-                inventoryPolls=inventoryAcknowledgements=0;
+                inventoryPolls=inventoryAcknowledgements=officialInventoryLoads=0;
                 ResetSessionWalletLatch();
                 liveSession=new LiveSession(httpInventory);
                 // The official startup inventory can replace the prepared save.
                 // Restore through the same acknowledged reward path as live
-                // spawning once the game's authenticated inbox is connected.
-                InventoryRestoreTask = RestoreRegisteredItemsAsync(liveSession);
+                // spawning once the game reports that inventory as loaded.
+                ScheduleInventoryRestore(InventoryLoadTimeout,false);
             }
+            if(official!=OfficialInventoryReply.None) {
+                if(official==OfficialInventoryReply.Applied)liveSession.OfficialInventoryApplied=true;
+                officialInventoryLoads++;ReportInventoryStatus();
+                ScheduleInventoryRestore(liveSession.OfficialInventoryApplied?InventoryRestoreDelay:InventoryReplyDelay,true);
+            }
+            if(service.Equals("RocketSwap/InventorySync 1",StringComparison.OrdinalIgnoreCase))
+                return Array.Empty<byte>();
             if(service.Equals("RocketSwap/InventoryAck 1",StringComparison.OrdinalIgnoreCase)) {
                 string id=headers["PsyResponseID"] ?? "";
                 if(!id.StartsWith("RSLocal_",StringComparison.Ordinal) || !liveSession.Issued.ContainsKey(id))
@@ -89,6 +106,31 @@ internal sealed partial class ProductDeliveryRelay
             if(inventoryPolls==1 || inventoryPolls%10==0)ReportInventoryStatus();
             return httpInventory.TryRead(out var frame)?frame:Array.Empty<byte>();
         }
+    }
+
+    // Only the newest request runs, so an inventory reply and the startup reply
+    // that follows it still send the items once. Call this while holding liveGate.
+    private void ScheduleInventoryRestore(TimeSpan delay,bool inventoryReplaced)
+    {
+        liveSession.RestoreRequest++;
+        InventoryRestoreTask=RestoreRegisteredItemsAsync(liveSession,delay,inventoryReplaced);
+    }
+
+    internal enum OfficialInventoryReply { None, Received, Applied }
+
+    // Applied: the game asks for the player's XP in one place only, right after
+    // its startup sync has put the official inventory in the item list.
+    // Received: an inventory reply. Later reloads apply it immediately.
+    // Purchases and blueprints also carry products, but only add to the list.
+    internal static OfficialInventoryReply ReadOfficialInventoryReply(byte[] body)
+    {
+        try {
+            JObject root=JObject.Parse(Encoding.UTF8.GetString(body));
+            var results=(root["Responses"] is JArray responses?responses.OfType<JObject>().Select(r=>r["Result"]):new[]{root["Result"]}).OfType<JObject>().ToArray();
+            if(results.Any(r=>r["XPInfoResponse"]!=null))return OfficialInventoryReply.Applied;
+            return results.Any(r=>r["ProductData"] is JArray && r["CurrencyData"]==null && r["WalletCurrencies"]==null)
+                ?OfficialInventoryReply.Received:OfficialInventoryReply.None;
+        }catch(Newtonsoft.Json.JsonException){return OfficialInventoryReply.None;}
     }
 
     internal async Task<byte[]> ExchangeInventoryAsync(string service,NameValueCollection headers,byte[] body,CancellationToken token)

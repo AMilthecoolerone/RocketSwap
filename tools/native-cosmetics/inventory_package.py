@@ -206,6 +206,21 @@ def changes(p, capability, shop_enabled=False):
             body_text=value(context(msg_param,call(paths['PsyNetMessage_X.GetBodyText']),paths['PsyNetMessage_X.GetBodyText.ReturnValue']))
             recv_s=Script()
             recv_s.unless(native(0xce,field('HttpMessenger'),bytes_code(b'\x2a')),'recv_done')
+            # The game replaces its item list with the official inventory after
+            # login and on later reloads. Report those replies so TitleProxyHost
+            # sends spawned items afterwards. XPInfoResponse is only requested
+            # once the startup inventory has been applied. Messages that name a
+            # service are requests, including our own item delivery.
+            recv_header=lambda name:context(header(msg_param),call(-570,text(name)),-1164)
+            contains=lambda needle:native(0x9b,native(0xd1,body_text,text(needle),bytes_code(b'\x28'),bytes_code(b'\x28'),integer(-1)),integer(-1))
+            recv_s.unless(native(0xcc,recv_header('PsyService'),text('')),'check_cache')
+            recv_s.unless(contains('"XPInfoResponse"'),'check_inventory')
+            recv_s.jump('inventory_reply')
+            recv_s.mark('check_inventory')
+            recv_s.unless(contains('"ProductData"'),'check_cache')
+            recv_s.mark('inventory_reply')
+            recv_s.add(set_header(msg_param,'PsyInventorySync','1'))
+            recv_s.mark('check_cache')
             if shop_enabled:
                 recv_s.unless(native(0x9b,native(0xd1,body_text,text('ShopItemCostID'),bytes_code(b'\x28'),bytes_code(b'\x28'),integer(-1)),integer(-1)),'check_wallet')
                 recv_s.jump('send_cache')
@@ -220,8 +235,14 @@ def changes(p, capability, shop_enabled=False):
                 recv_s.add(value(http_send(msg_param)))
                 recv_s.jump('recv_done')
                 recv_s.mark('check_drops')
-            recv_s.unless(native(0x9b,native(0xd1,body_text,text('ContainerDrops'),bytes_code(b'\x28'),bytes_code(b'\x28'),integer(-1)),integer(-1)),'recv_done')
+            recv_s.unless(native(0x9b,native(0xd1,body_text,text('ContainerDrops'),bytes_code(b'\x28'),bytes_code(b'\x28'),integer(-1)),integer(-1)),'check_sync')
             recv_s.add(set_header(msg_param,'PsyService','RocketSwap/DropCache 1'))
+            recv_s.add(set_header(msg_param,'PsyInventoryToken',capability))
+            recv_s.add(value(http_send(msg_param)))
+            recv_s.jump('recv_done')
+            recv_s.mark('check_sync')
+            recv_s.unless(native(0xcc,recv_header('PsyInventorySync'),text('1')),'recv_done')
+            recv_s.add(set_header(msg_param,'PsyService','RocketSwap/InventorySync 1'))
             recv_s.add(set_header(msg_param,'PsyInventoryToken',capability))
             recv_s.add(value(http_send(msg_param)))
             recv_s.mark('recv_done');recv_s.add(bytes_code(b'\x04\x0b\x4c'))
