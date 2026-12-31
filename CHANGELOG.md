@@ -1,6 +1,7 @@
 # Unreleased
 
 - Fixed **Restore** and the next launch putting an older `TAGame.upk` back over the new one when a December Rocket League update installed while item swaps were still active, for example after a crash.
+- Error reports for a skipped start screen (`RS-L02`) now include the reason, so we can find the cause.
 
 # RocketSwap v2.9.0
 
