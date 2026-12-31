@@ -1,5 +1,5 @@
 {
-  "source": "CodeRed ProductDump.json supplied 2026-11-06",
+  "source": "CodeRed ProductDump.json supplied 2026-11-06; Club Championship decals supplied 2026-12-31",
   "products": {
     "1": false,
     "3": false,
@@ -9482,6 +9482,23 @@
     "13209": true,
     "13219": false,
     "13220": false,
-    "13223": false
+    "13223": false,
+    "13114": false,
+    "13115": false,
+    "13117": false,
+    "13118": false,
+    "13119": false,
+    "13120": false,
+    "13121": false,
+    "13122": false,
+    "13125": false,
+    "13159": false,
+    "13169": false,
+    "13212": true,
+    "13222": false,
+    "13275": false,
+    "13276": false,
+    "13297": false,
+    "13316": false
   }
 }

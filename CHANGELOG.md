@@ -1,3 +1,7 @@
+# Unreleased
+
+- Added 17 RLCS team decals to Item Swapping. Search for **Club Championship** to find them.
+
 # RocketSwap v2.9.0
 
 Crates, New Year Branding, Fake Credits & Drops, Graphics Presets, Uninstaller & Launch Fixes - December 26, 2026.

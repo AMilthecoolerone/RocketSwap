@@ -84961,12 +84961,93 @@
             "UnlockMethod": "UnlockMethod_Online"
         },
         {
+            "AssetPackage": "skin_unis25furia_SF.upk",
+            "AssetPath": "skin_unis25furia.skin_unis25furia",
+            "ID": 13114,
+            "Product": "Furia (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_unis25karminecorp_SF.upk",
+            "AssetPath": "skin_unis25karminecorp.skin_unis25karminecorp",
+            "ID": 13115,
+            "Product": "Karmine Corp (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_unis25fut_SF.upk",
+            "AssetPath": "skin_unis25fut.skin_unis25fut",
+            "ID": 13117,
+            "Product": "FUT Esports (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_unis25kcpioneers_SF.upk",
+            "AssetPath": "skin_unis25kcpioneers.skin_unis25kcpioneers",
+            "ID": 13118,
+            "Product": "KC Pioneers (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_unis25ssg_SF.upk",
+            "AssetPath": "skin_unis25ssg.skin_unis25ssg",
+            "ID": 13119,
+            "Product": "Spacestation Gaming (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_unis25wildcard_SF.upk",
+            "AssetPath": "skin_unis25wildcard.skin_unis25wildcard",
+            "ID": 13120,
+            "Product": "Wildcard (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_unis25vitality_SF.upk",
+            "AssetPath": "skin_unis25vitality.skin_unis25vitality",
+            "ID": 13121,
+            "Product": "Team Vitality (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_unis25nrg_SF.upk",
+            "AssetPath": "skin_unis25nrg.skin_unis25nrg",
+            "ID": 13122,
+            "Product": "NRG (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
             "AssetPackage": "playerbanner_s24autotournament_SF.upk",
             "AssetPath": "playerbanner_s24autotournament.playerbanner_s24autotournament",
             "ID": 13123,
             "Product": "Spooky Haunts",
             "Quality": "Uncommon",
             "Slot": "Player Banner",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_unis25shopifyrebellion_SF.upk",
+            "AssetPath": "skin_unis25shopifyrebellion.skin_unis25shopifyrebellion",
+            "ID": 13125,
+            "Product": "Shopify Rebellion (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
             "UnlockMethod": "UnlockMethod_Online"
         },
         {
@@ -85213,6 +85294,15 @@
             "UnlockMethod": "UnlockMethod_Online"
         },
         {
+            "AssetPackage": "skin_unis25nip_SF.upk",
+            "AssetPath": "skin_unis25nip.skin_unis25nip",
+            "ID": 13159,
+            "Product": "Ninjas in Pyjamas (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
             "AssetPackage": "skin_revivalline_flames_SF.upk",
             "AssetPath": "skin_revivalline_flames.skin_revivalline_flames",
             "ID": 13161,
@@ -85245,6 +85335,15 @@
             "ID": 13164,
             "Product": "Mercedes-AMG G 63 'G-Wagon': Golden Llama Crew - Sleek",
             "Quality": "Limited",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_unis25geng_SF.upk",
+            "AssetPath": "skin_unis25geng.skin_unis25geng",
+            "ID": 13169,
+            "Product": "Gen. G (Club Championship)",
+            "Quality": "Exotic",
             "Slot": "Decal",
             "UnlockMethod": "UnlockMethod_Online"
         },
@@ -85294,6 +85393,15 @@
             "UnlockMethod": "UnlockMethod_Online"
         },
         {
+            "AssetPackage": "skin_unis25wolves_SF.upk",
+            "AssetPath": "skin_unis25wolves.skin_unis25wolves",
+            "ID": 13212,
+            "Product": "Wolves Esports (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
             "AssetPackage": "skin_wurst_treasurehunt01_SF.upk",
             "AssetPath": "skin_wurst_treasurehunt01.skin_wurst_treasurehunt01",
             "ID": 13219,
@@ -85312,11 +85420,56 @@
             "UnlockMethod": "UnlockMethod_Online"
         },
         {
+            "AssetPackage": "skin_unis25faze_SF.upk",
+            "AssetPath": "skin_unis25faze.skin_unis25faze",
+            "ID": 13222,
+            "Product": "FaZe Clan (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
             "AssetPackage": "skin_sandtote_treasurehunt01_SF.upk",
             "AssetPath": "skin_sandtote_treasurehunt01.skin_sandtote_treasurehunt01",
             "ID": 13223,
             "Product": "Mercedes-AMG G 63 'G-Wagon': Golden Llama Crew",
             "Quality": "Limited",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "Skin_UniS25TwistedMinds_SF.upk",
+            "AssetPath": "Skin_UniS25TwistedMinds.Skin_UniS25TwistedMinds",
+            "ID": 13275,
+            "Product": "Twisted Minds (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "Skin_UniS25Gentlemates_SF.upk",
+            "AssetPath": "Skin_UniS25Gentlemates.Skin_UniS25Gentlemates",
+            "ID": 13276,
+            "Product": "Gentle Mates (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "Skin_UniS25Falcons_SF.upk",
+            "AssetPath": "Skin_UniS25Falcons.Skin_UniS25Falcons",
+            "ID": 13297,
+            "Product": "Falcons (Club Championship)",
+            "Quality": "Exotic",
+            "Slot": "Decal",
+            "UnlockMethod": "UnlockMethod_Online"
+        },
+        {
+            "AssetPackage": "skin_UniS25ManCity_SF.upk",
+            "AssetPath": "skin_UniS25ManCity.skin_UniS25ManCity",
+            "ID": 13316,
+            "Product": "Manchester City (Club Championship)",
+            "Quality": "Exotic",
             "Slot": "Decal",
             "UnlockMethod": "UnlockMethod_Online"
         }

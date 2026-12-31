@@ -35896,7 +35896,7 @@
     "UNIVERSAL": {
       "base_thumbnail_upk": "",
       "base_skin_upks": [],
-      "skin_count": 314,
+      "skin_count": 331,
       "skins": [
         {
           "name": "20XX",
@@ -36757,6 +36757,32 @@
           "unlock_method": "online"
         },
         {
+          "name": "Falcons (Club Championship)",
+          "skin_upk": "Skin_UniS25Falcons_SF.upk",
+          "thumbnail_upk": "Skin_UniS25Falcons_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13297",
+          "asset_package_name": "Skin_UniS25Falcons",
+          "asset_path": "Skin_UniS25Falcons.Skin_UniS25Falcons",
+          "unlock_method": "online"
+        },
+        {
+          "name": "FaZe Clan (Club Championship)",
+          "skin_upk": "skin_unis25faze_SF.upk",
+          "thumbnail_upk": "Skin_UniS25Faze_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13222",
+          "asset_package_name": "skin_unis25faze",
+          "asset_path": "skin_unis25faze.skin_unis25faze",
+          "unlock_method": "online"
+        },
+        {
           "name": "FIFA 2026",
           "skin_upk": "Skin_AutoSphereGulp01_SF.upk",
           "thumbnail_upk": "skin_autospheregulp01_T_SF.upk",
@@ -36926,6 +36952,19 @@
           "unlock_method": "online"
         },
         {
+          "name": "Furia (Club Championship)",
+          "skin_upk": "skin_unis25furia_SF.upk",
+          "thumbnail_upk": "skin_UniS25Furia_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13114",
+          "asset_package_name": "skin_unis25furia",
+          "asset_path": "skin_unis25furia.skin_unis25furia",
+          "unlock_method": "online"
+        },
+        {
           "name": "FUT Esports (2026)",
           "skin_upk": "skin_autounifut_01_SF.upk",
           "thumbnail_upk": "skin_autounifut_01_T_SF.upk",
@@ -36936,6 +36975,19 @@
           "id": "12191",
           "asset_package_name": "skin_autounifut_01",
           "asset_path": "skin_autounifut_01.skin_autounifut_01",
+          "unlock_method": "online"
+        },
+        {
+          "name": "FUT Esports (Club Championship)",
+          "skin_upk": "skin_unis25fut_SF.upk",
+          "thumbnail_upk": "skin_UniS25FUT_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13117",
+          "asset_package_name": "skin_unis25fut",
+          "asset_path": "skin_unis25fut.skin_unis25fut",
           "unlock_method": "online"
         },
         {
@@ -36975,6 +37027,19 @@
           "id": "12174",
           "asset_package_name": "skin_autogeekay_01",
           "asset_path": "skin_autogeekay_01.skin_autogeekay_01",
+          "unlock_method": "online"
+        },
+        {
+          "name": "Gen. G (Club Championship)",
+          "skin_upk": "skin_unis25geng_SF.upk",
+          "thumbnail_upk": "Skin_UniS25GenG_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13169",
+          "asset_package_name": "skin_unis25geng",
+          "asset_path": "skin_unis25geng.skin_unis25geng",
           "unlock_method": "online"
         },
         {
@@ -37027,6 +37092,19 @@
           "id": "12168",
           "asset_package_name": "skin_autogentlemates_01",
           "asset_path": "skin_autogentlemates_01.skin_autogentlemates_01",
+          "unlock_method": "online"
+        },
+        {
+          "name": "Gentle Mates (Club Championship)",
+          "skin_upk": "Skin_UniS25Gentlemates_SF.upk",
+          "thumbnail_upk": "Skin_UniS25Gentlemates_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13276",
+          "asset_package_name": "Skin_UniS25Gentlemates",
+          "asset_path": "Skin_UniS25Gentlemates.Skin_UniS25Gentlemates",
           "unlock_method": "online"
         },
         {
@@ -37550,6 +37628,19 @@
           "unlock_method": "online"
         },
         {
+          "name": "Karmine Corp (Club Championship)",
+          "skin_upk": "skin_unis25karminecorp_SF.upk",
+          "thumbnail_upk": "Skin_UniS25KarmineCorp_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13115",
+          "asset_package_name": "skin_unis25karminecorp",
+          "asset_path": "skin_unis25karminecorp.skin_unis25karminecorp",
+          "unlock_method": "online"
+        },
+        {
           "name": "KC Pioneers (2026)",
           "skin_upk": "skin_autokcpioneers_01_SF.upk",
           "thumbnail_upk": "skin_autokcpioneers_01_T_SF.upk",
@@ -37560,6 +37651,19 @@
           "id": "12171",
           "asset_package_name": "skin_autokcpioneers_01",
           "asset_path": "skin_autokcpioneers_01.skin_autokcpioneers_01",
+          "unlock_method": "online"
+        },
+        {
+          "name": "KC Pioneers (Club Championship)",
+          "skin_upk": "skin_unis25kcpioneers_SF.upk",
+          "thumbnail_upk": "Skin_UniS25KCPioneers_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13118",
+          "asset_package_name": "skin_unis25kcpioneers",
+          "asset_path": "skin_unis25kcpioneers.skin_unis25kcpioneers",
           "unlock_method": "online"
         },
         {
@@ -37914,6 +38018,19 @@
           "unlock_method": "online"
         },
         {
+          "name": "Manchester City (Club Championship)",
+          "skin_upk": "skin_UniS25ManCity_SF.upk",
+          "thumbnail_upk": "skin_UniS25ManCity_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13316",
+          "asset_package_name": "skin_UniS25ManCity",
+          "asset_path": "skin_UniS25ManCity.skin_UniS25ManCity",
+          "unlock_method": "online"
+        },
+        {
           "name": "Marred Shard",
           "skin_upk": "Skin_torres_SF.upk",
           "thumbnail_upk": "Skin_torres_T_SF.upk",
@@ -38070,6 +38187,19 @@
           "unlock_method": "online"
         },
         {
+          "name": "Ninjas in Pyjamas (Club Championship)",
+          "skin_upk": "skin_unis25nip_SF.upk",
+          "thumbnail_upk": "skin_UniS25NIP_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13159",
+          "asset_package_name": "skin_unis25nip",
+          "asset_path": "skin_unis25nip.skin_unis25nip",
+          "unlock_method": "online"
+        },
+        {
           "name": "Noire",
           "skin_upk": "skin_eyeofthestorm_ann23_SF.upk",
           "thumbnail_upk": "skin_eyeofthestorm_ann23_T_SF.upk",
@@ -38106,6 +38236,19 @@
           "id": "12169",
           "asset_package_name": "skin_autonrg_01",
           "asset_path": "skin_autonrg_01.skin_autonrg_01",
+          "unlock_method": "online"
+        },
+        {
+          "name": "NRG (Club Championship)",
+          "skin_upk": "skin_unis25nrg_SF.upk",
+          "thumbnail_upk": "Skin_UniS25NRG_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13122",
+          "asset_package_name": "skin_unis25nrg",
+          "asset_path": "skin_unis25nrg.skin_unis25nrg",
           "unlock_method": "online"
         },
         {
@@ -38850,6 +38993,19 @@
           "unlock_method": "online"
         },
         {
+          "name": "Shopify Rebellion (Club Championship)",
+          "skin_upk": "skin_unis25shopifyrebellion_SF.upk",
+          "thumbnail_upk": "skin_UniS25ShopifyRebellion_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13125",
+          "asset_package_name": "skin_unis25shopifyrebellion",
+          "asset_path": "skin_unis25shopifyrebellion.skin_unis25shopifyrebellion",
+          "unlock_method": "online"
+        },
+        {
           "name": "Show-Cal",
           "skin_upk": "skin_strokes_SF.upk",
           "thumbnail_upk": "skin_strokes_T_SF.upk",
@@ -39003,6 +39159,19 @@
           "id": "12180",
           "asset_package_name": "skin_autospacestationgaming_01",
           "asset_path": "skin_autospacestationgaming_01.skin_autospacestationgaming_01",
+          "unlock_method": "online"
+        },
+        {
+          "name": "Spacestation Gaming (Club Championship)",
+          "skin_upk": "skin_unis25ssg_SF.upk",
+          "thumbnail_upk": "Skin_UniS25SSG_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13119",
+          "asset_package_name": "skin_unis25ssg",
+          "asset_path": "skin_unis25ssg.skin_unis25ssg",
           "unlock_method": "online"
         },
         {
@@ -39409,6 +39578,19 @@
           "unlock_method": "online"
         },
         {
+          "name": "Team Vitality (Club Championship)",
+          "skin_upk": "skin_unis25vitality_SF.upk",
+          "thumbnail_upk": "Skin_UniS25Vitality_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13121",
+          "asset_package_name": "skin_unis25vitality",
+          "asset_path": "skin_unis25vitality.skin_unis25vitality",
+          "unlock_method": "online"
+        },
+        {
           "name": "Techstyle",
           "skin_upk": "skin_bishop_SF.upk",
           "thumbnail_upk": "skin_bishop_T_SF.upk",
@@ -39562,6 +39744,19 @@
           "id": "12219",
           "asset_package_name": "skin_autotwistedminds_01",
           "asset_path": "skin_autotwistedminds_01.skin_autotwistedminds_01",
+          "unlock_method": "online"
+        },
+        {
+          "name": "Twisted Minds (Club Championship)",
+          "skin_upk": "Skin_UniS25TwistedMinds_SF.upk",
+          "thumbnail_upk": "Skin_UniS25TwistedMinds_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13275",
+          "asset_package_name": "Skin_UniS25TwistedMinds",
+          "asset_path": "Skin_UniS25TwistedMinds.Skin_UniS25TwistedMinds",
           "unlock_method": "online"
         },
         {
@@ -39851,6 +40046,19 @@
           "unlock_method": "online"
         },
         {
+          "name": "Wildcard (Club Championship)",
+          "skin_upk": "skin_unis25wildcard_SF.upk",
+          "thumbnail_upk": "skin_UniS25Wildcard_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13120",
+          "asset_package_name": "skin_unis25wildcard",
+          "asset_path": "skin_unis25wildcard.skin_unis25wildcard",
+          "unlock_method": "online"
+        },
+        {
           "name": "WildEye",
           "skin_upk": "skin_hypertoxic_SF.upk",
           "thumbnail_upk": "skin_hypertoxic_T_SF.upk",
@@ -39861,6 +40069,19 @@
           "id": "10700",
           "asset_package_name": "skin_hypertoxic",
           "asset_path": "skin_hypertoxic.skin_hypertoxic",
+          "unlock_method": "online"
+        },
+        {
+          "name": "Wolves Esports (Club Championship)",
+          "skin_upk": "skin_unis25wolves_SF.upk",
+          "thumbnail_upk": "Skin_UniS25Wolves_T_SF.upk",
+          "universal": true,
+          "scope": "UNIVERSAL",
+          "quality": "Exotic",
+          "swap_compat": "fennec,octane,dominus",
+          "id": "13212",
+          "asset_package_name": "skin_unis25wolves",
+          "asset_path": "skin_unis25wolves.skin_unis25wolves",
           "unlock_method": "online"
         },
         {
