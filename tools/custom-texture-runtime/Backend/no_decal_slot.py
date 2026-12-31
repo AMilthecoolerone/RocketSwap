@@ -360,6 +360,17 @@ def _resolve_no_decal_artwork(config, stage):
     return diffuse_out, mask, chassis_out
 
 
+# The empty Startup.upk export that Profile Pictures fills at every launch. Must
+# match SLOT - 1 in tools/native-cosmetics/avatar_texture.py.
+PORTRAIT_EXPORT_INDEX = 3815
+
+
+def free_startup_exports(upk, package):
+    """Empty Startup.upk exports a decal may use."""
+    return [e.table_index for e in package.exports
+            if e.table_index != PORTRAIT_EXPORT_INDEX and upk.ParsedPackage.is_placeholder_export(package, e)]
+
+
 def prepare_octane_stock(runtime, config, package, data, stage, texconv):
     """Patch Octane's No Decal material (Body_Octane.MIC_Body_Octane) in Startup.upk.
 
@@ -425,7 +436,7 @@ def prepare_octane_stock(runtime, config, package, data, stage, texconv):
 
     cache_name = PRIVATE_CACHE
     names = reserve_names(u, package, data, [cache_name] + [t[2] for t in targets])
-    free = [e.table_index for e in package.exports if u.ParsedPackage.is_placeholder_export(package, e)]
+    free = free_startup_exports(u, package)
     if len(free) < len(targets):
         raise ValueError('Not enough empty export slots in Startup.upk for Octane No Decal.')
     exports = [dataclasses.replace(e) for e in package.exports]
