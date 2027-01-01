@@ -85,6 +85,9 @@ namespace Rocket_Swap
         private const int HttpsPort = 443;
         private const int MaximumRequestHeaderBytes = 64 * 1024;
         private const int MaximumRequestBodyBytes = 2 * 1024 * 1024;
+        // The game reports its official inventory to RocketSwap through this proxy.
+        // It never leaves this PC, and thousands of items exceed the usual limit.
+        private const int MaximumLocalReportBytes = 16 * 1024 * 1024;
 
         private static readonly object LifecycleLock = new object();
         private static readonly object HostsLock = new object();
@@ -841,7 +844,9 @@ namespace Rocket_Swap
                     int.TryParse(value, out contentLength);
             }
 
-            if (contentLength < 0 || contentLength > MaximumRequestBodyBytes)
+            int maximumBody = requestLine[1].Contains("/rpc/RocketSwap/", StringComparison.OrdinalIgnoreCase)
+                ? MaximumLocalReportBytes : MaximumRequestBodyBytes;
+            if (contentLength < 0 || contentLength > maximumBody)
                 throw new InvalidDataException("The proxy request body was too large.");
 
             byte[] body = new byte[contentLength];
