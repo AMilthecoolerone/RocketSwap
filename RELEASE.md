@@ -65,7 +65,7 @@ supply its password through the release environment. This signs the portable
 or Obfuscar mapping files.
 
 Portable builds use the same updater UI as RocketSwap 1.x. The app asks GitHub
-for the latest published `AC-Storm-YT/RocketSwap_data` release, downloads its
+for the latest published `RocketSwapDev/RocketSwap` release, downloads its
 `rocketswap.zip` and `rocketswap.zip.sig`, verifies the signature, then starts
 the bundled `updater.exe` through `RocketSwap.UpdateBootstrap.exe`. The bootstrap
 waits for the native app to finish shutting down before the updater replaces the
@@ -132,13 +132,25 @@ tools\sign-update.ps1 -GenerateKey -KeyPath D:\RocketSwapKeys\rocketswap-update.
 
 ### Each release: sign and upload
 
-**Where to publish:** while `RocketSwapDev/RocketSwap` is private, publish every
-release on the public **`AC-Storm-YT/RocketSwap_data`** repository (tag `vX.Y.Z`,
-with `rocketswap.zip` and `rocketswap.zip.sig`), and keep `changelog.txt` on its
-`main` branch. The app, the installer and `tools/get-helpers.ps1` read from
-there (`ROCKETSWAP_RELEASES_REPO` / `ROCKETSWAP_CHANGELOG_URL` in `CMakeLists.txt`).
-When the source repository goes public, switch those settings in a release and
-keep publishing to `RocketSwap_data` for a while so older installs still update.
+**Where to publish:** publish every release on **both** repositories, with the
+same tag (`vX.Y.Z`) and the same `rocketswap.zip` and `rocketswap.zip.sig`:
+
+1. **`RocketSwapDev/RocketSwap`**. The app, the installer and
+   `tools/get-helpers.ps1` download from here (`ROCKETSWAP_RELEASES_REPO` in
+   `CMakeLists.txt`, `LatestPackageUrl` and `LatestSignatureUrl` in
+   `installer/src/Installer.cpp`). Add `RocketSwap.Setup.exe` to this release too.
+2. **`AC-Storm-YT/RocketSwap_data`**. v2.9.0 and older only check this
+   repository. If a release is missing here, those users never see the update.
+
+Also update `changelog.txt` on the `main` branch of `RocketSwap_data` for every
+release. Every version reads its in-app changelog from there
+(`ROCKETSWAP_CHANGELOG_URL`), so this stays necessary even after releases stop
+being published on that repository.
+
+**When to stop publishing on `RocketSwap_data`:** once its downloads drop off.
+The last release published there must stay up for good, and the app inside it
+must already update from `RocketSwapDev/RocketSwap`. Older installs then update
+to that release first, and get every later one from the new address.
 
 Pass the key to the release build. After the normal build it zips the portable
 folder (contents at the ZIP root) and signs it:
@@ -149,8 +161,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1 -Ver
 
 This writes `release\2.6.7\upload-2.6.7\rocketswap.zip` and
 `rocketswap.zip.sig`. Upload **both** files, with exactly those names, to the
-GitHub release tagged `v2.6.7`. The signed version must equal the tag (without
-the `v`).
+release tagged `v2.6.7` on both repositories. Use the same two files: building
+or zipping again gives a different ZIP that needs its own signature. The signed
+version must equal the tag (without the `v`).
 
 To sign a ZIP you made yourself:
 

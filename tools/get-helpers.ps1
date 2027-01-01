@@ -24,7 +24,7 @@
 param(
     [Parameter(ParameterSetName = 'Zip', Mandatory = $true)][string]$Zip,
     [Parameter(ParameterSetName = 'From', Mandatory = $true)][string]$From,
-    [Parameter(ParameterSetName = 'Download')][string]$Repository = 'AC-Storm-YT/RocketSwap_data',
+    [Parameter(ParameterSetName = 'Download')][string]$Repository = 'RocketSwapDev/RocketSwap',
     [switch]$Force
 )
 
