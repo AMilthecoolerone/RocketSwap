@@ -12,10 +12,11 @@ import spawn_item as s
 import car_preset as car
 import session_recovery as recovery
 import local_product_registry as registry
+from nixwrap.save_file._validation import main_garage
 
 
 def profile(parsed):
-    index, value = car.primary_loadout_profile(parsed)
+    index, value = main_garage(parsed)
     refs = value.get('LoadoutSets')
     if not isinstance(refs, list) or not refs or any(type(ref) is not int for ref in refs) or len(set(refs)) != len(refs):
         raise ValueError('The saved garage preset list is invalid.')

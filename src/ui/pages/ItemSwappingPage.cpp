@@ -1286,6 +1286,14 @@ void ItemSwappingPage::Draw(const ImRect& content, PageContext& context) {
 
 void ItemSwappingPage::Draw(const ImRect& content, PageContext& context) {
     app::ItemSwappingState& s = context.state->itemSwapping;
+    if (context.requestedSection >= 0) {
+        s.categoryTab = context.requestedSection;
+        s.selectedItemId.clear();
+        s.replacementItemId.clear();
+        s.choosingSpawn = s.choosingReplacement = false;
+        s.search.clear();
+        s.page = 0;
+    }
     if (s.categoryTab == static_cast<int>(backend::ItemCategory::PlayerTitle) + 1)
         s.categoryTab = 0;
 
@@ -1716,7 +1724,16 @@ void ItemSwappingPage::Draw(const ImRect& content, PageContext& context) {
         const bool useTabs = TabsWidth(tabs) <= width; std::vector<std::string> categories;
         if (!useTabs) for (const auto& tab : tabs) categories.push_back(tab.label);
         DrawToolbar(TakeTop(area, width < 840.0f * scale ? m.controlMd * 2.0f + m.md : SearchFieldHeight()), context, useTabs ? nullptr : &categories); SkipTop(area, m.lg);
-        if (useTabs) { if (Tabs("##stepCategories", TakeTop(area, TabsHeight()), tabs, s.categoryTab)) s.page = 0; SkipTop(area, m.lg); }
+        if (useTabs) {
+            // Player titles have their own page and are omitted from the visible tabs.
+            constexpr int titles = static_cast<int>(backend::ItemCategory::PlayerTitle) + 1;
+            int visibleTab = s.categoryTab > titles ? s.categoryTab - 1 : s.categoryTab;
+            if (Tabs("##stepCategories", TakeTop(area, TabsHeight()), tabs, visibleTab)) {
+                s.categoryTab = visibleTab >= titles ? visibleTab + 1 : visibleTab;
+                s.page = 0;
+            }
+            SkipTop(area, m.lg);
+        }
         area.Max.y = content.Max.y - m.pagePadY;
         if (s.categoryTab == static_cast<int>(backend::ItemCategory::Currency) + 1) {
             auto credits = backend::LoadAppearance();

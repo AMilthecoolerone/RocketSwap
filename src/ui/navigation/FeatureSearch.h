@@ -26,9 +26,31 @@ inline std::string SearchKey(std::string_view text) {
 
 inline std::vector<Feature> FindFeatures(const std::string& query) {
     using enum app::PageId;
+    using Category = backend::ItemCategory;
+    constexpr auto items = [](Category category, const char* label, const char* keywords) {
+        return Feature{ItemSwapping, label, keywords, static_cast<int>(category) + 1};
+    };
     static constexpr Feature sections[] = {
-        {ItemSwapping, "Spawn items", "inventory painted spawning"},
-        {ItemSwapping, "Item swapping", "visual swaps swapper"},
+        {ItemSwapping, "Spawn items", "inventory painted spawning spawn all items spawn all paints", 0},
+        {ItemSwapping, "Item swapping", "visual swaps swapper", 0},
+        items(Category::Body, "Car bodies", "cars vehicles body"),
+        items(Category::Wheels, "Wheels", "rims tires"),
+        items(Category::Boost, "Boosts", "rocket boost alpha boost"),
+        items(Category::Decal, "Item decals", "skins wraps"),
+        items(Category::Topper, "Toppers", "hats"),
+        items(Category::Antenna, "Antennas", "flags"),
+        items(Category::Trail, "Trails", "supersonic"),
+        items(Category::Explosion, "Goal explosions", "explosions"),
+        items(Category::Banner, "Player banners", "banners"),
+        items(Category::PlayerAnthem, "Player anthems", "music"),
+        items(Category::EngineAudio, "Engine audio", "engine sounds"),
+        items(Category::AvatarBorder, "Avatar borders", "profile frames"),
+        items(Category::Other, "Other items", "misc items"),
+        items(Category::PaintFinish, "Paint finishes", "paint finish"),
+        items(Category::Crate, "Item crates", "boxes drops"),
+        items(Category::Blueprint, "Blueprints", "blueprints"),
+        items(Category::BoostAudio, "Boost audio", "boost sounds"),
+        items(Category::Currency, "Cosmetic credits", "cosmetic credits spawn credits delete credits currency local credits"),
         {EquipItems, "Loadouts", "equip garage", 0},
         {EquipItems, "Spawned items", "remove inventory", 1},
         {EquipItems, "Spawned titles", "remove", 2},

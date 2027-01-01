@@ -13,7 +13,7 @@ import uuid
 import local_product_registry as registry
 import spawn_item as s
 import session_recovery as recovery
-from nixwrap.save_file._validation import SaveProblem
+from nixwrap.save_file._validation import SaveProblem,main_garage
 
 SLOTS = {0: 'Body', 1: 'Decal', 2: 'Wheels', 3: 'Rocket Boost', 4: 'Antenna',
          5: 'Topper', 7: 'Paint Finish', 12: 'Paint Finish', 13: 'Engine Audio',
@@ -90,30 +90,8 @@ def effective_palettes(raw, settings):
     return result
 
 
-def primary_loadout_profile(parsed):
-    objects = parsed['objects']
-    profiles = parsed.get('properties', {}).get('Profiles')
-    if isinstance(profiles, list) and profiles:
-        valid = [i for i in profiles if type(i) is int and 0 <= i < len(objects)
-                 and objects[i].get('__type') == 'TAGame.Profile_TA']
-        if valid:
-            chosen = next((i for i in valid if objects[i].get('LocalId', 0) == 0), valid[0])
-            save_objects = objects[chosen].get('SaveObjects', [])
-            matches = [(i, objects[i]) for i in save_objects
-                       if type(i) is int and 0 <= i < len(objects)
-                       and objects[i].get('__type') == 'TAGame.ProfileLoadoutSave_TA']
-            if len(matches) == 1:
-                return matches[0]
-            raise ValueError('This save has an unsupported garage profile.')
-    matches = [(i, o) for i, o in enumerate(objects)
-               if o.get('__type') == 'TAGame.ProfileLoadoutSave_TA']
-    if len(matches) != 1:
-        raise ValueError('This save has an unsupported garage profile.')
-    return matches[0]
-
-
 def equipped_set(parsed, index=None):
-    _, profile = primary_loadout_profile(parsed)
+    _, profile = main_garage(parsed)
     index = profile['EquippedLoadoutSet'] if index is None else index
     if index not in profile['LoadoutSets']:
         raise ValueError('The selected game preset is unavailable.')

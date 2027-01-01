@@ -29,7 +29,7 @@ from nixwrap.save_file._binary_parser import _parse_value, parse_property_stream
 from nixwrap.save_file._binary_serializer import QWord, serialize_property_stream, write_ue3
 from nixwrap.save_file._crypto import OBJHEADER, aes_decrypt, aes_encrypt, crc32
 from nixwrap.save_file._file_io import parse_savedata
-from nixwrap.save_file._validation import SaveProblem,read_save
+from nixwrap.save_file._validation import SaveProblem,main_garage,read_save
 from session_recovery import GameProcessBlocked
 
 PAINTS = {
@@ -434,9 +434,7 @@ def patch_equipped_loadouts(sd: bytearray, table, parsed: dict,
     upper = int(instance.get("UpperBits", 0)) if instance else 0
     lower = int(instance.get("LowerBits", base_product_id)) if instance else base_product_id
 
-    profile = parsed["objects"][parsed["properties"]["Profiles"][0]]
-    loadout_save = next(parsed["objects"][i] for i in profile["SaveObjects"]
-                        if parsed["objects"][i].get("__type") == "TAGame.ProfileLoadoutSave_TA")
+    _, loadout_save = main_garage(parsed)
     loadout_set = parsed["objects"][loadout_save["EquippedLoadoutSet"]]
     table_by_index = {index: (kind, position) for kind, position, index in table}
     for object_index in loadout_set["Loadouts"]:
@@ -555,9 +553,7 @@ def build(path: Path, product_id: int, paint_id: int, output: Path,
     if products_save.get("LastUnlockDisplayId128") != previous_unlock_marker:
         raise ValueError("The previous new-item display marker was changed unexpectedly.")
     if base_product_id is not None and slot_index is not None:
-        profile = verified["objects"][verified["properties"]["Profiles"][0]]
-        loadout_save = next(verified["objects"][i] for i in profile["SaveObjects"]
-                            if verified["objects"][i].get("__type") == "TAGame.ProfileLoadoutSave_TA")
+        _, loadout_save = main_garage(verified)
         loadout_set = verified["objects"][loadout_save["EquippedLoadoutSet"]]
         if any(verified["objects"][i]["Products"][slot_index] != base_product_id
                for i in loadout_set["Loadouts"]):
