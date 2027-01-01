@@ -206,6 +206,13 @@ bool HttpGetJson(const std::wstring& host, const std::wstring& path, std::string
     return false;
 }
 
+bool IsHttpNotFound(const std::string& diag) {
+    const std::size_t pos = diag.find("http=404");
+    if (pos == std::string::npos) return false;
+    const std::size_t end = pos + 8;
+    return end == diag.size() || diag[end] == ' ';
+}
+
 }  // namespace
 
 struct RankProvider::Impl {
@@ -213,6 +220,7 @@ struct RankProvider::Impl {
         std::uint64_t invalidation = 0, revision = 0;
         bool done = false;
         bool lastFetchFailed = false;
+        bool notFound = false;
         Clock::time_point at{};
         std::unordered_map<std::string, RankInfo> modes;
     };
@@ -353,7 +361,8 @@ struct RankProvider::Impl {
                 fetched = fetch(job.id, job.name, body, diag);
                 if (fetched) ParseSkills(body, modes);
             } catch (...) { modes.clear(); diag = "invalid ratings response"; }
-            if (modes.empty()) {
+            const bool notFound = !fetched && IsHttpNotFound(diag);
+            if (modes.empty() && !notFound) {
                 std::string reason;
                 if (fetched) {
                     reason = "The ratings service returned a response without supported playlist ratings.";
@@ -375,7 +384,8 @@ struct RankProvider::Impl {
                 Entry& entry = cache[key];
                 entry.done = true;
                 entry.at = entry.invalidation == invalidation ? Clock::now() : Clock::time_point{};
-                entry.lastFetchFailed = modes.empty();
+                entry.lastFetchFailed = modes.empty() && !notFound;
+                entry.notFound = notFound;
                 // Keep the last usable result through temporary network failures.
                 if (!modes.empty()) {
                     ++entry.revision;
@@ -451,8 +461,8 @@ RankInfo RankProvider::Lookup(const std::string& name, const std::string& primar
     if (it != impl_->cache.end() && it->second.done) {
         const auto found = it->second.modes.find(mode);
         if (found != it->second.modes.end()) result = found->second;
-        result.unavailable = it->second.lastFetchFailed || found == it->second.modes.end();
-        result.cached = result.loaded && (it->second.lastFetchFailed ||
+        result.unavailable = it->second.lastFetchFailed || it->second.notFound || found == it->second.modes.end();
+        result.cached = result.loaded && (it->second.lastFetchFailed || it->second.notFound ||
             it->second.at == Clock::time_point{} || result.revision != it->second.revision);
     }
     const auto saved = impl_->peaks.find(key);

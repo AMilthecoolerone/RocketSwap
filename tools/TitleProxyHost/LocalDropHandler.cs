@@ -14,8 +14,48 @@ namespace Rocket_Swap;
 
 internal sealed partial class ProductDeliveryRelay
 {
+    internal const string LocalDropInstancePrefix = "525344524f500001";
     private readonly object dropUnlockGate = new();
     private readonly ConcurrentDictionary<int, List<JObject>> cachedContainerDrops = new();
+
+    internal static bool IsFakeDropProduct(int productId) => productId >= 5298 && productId <= 5303;
+
+    internal static bool HasLocalDropInstancePrefix(string instanceId)
+    {
+        string normalized = (instanceId ?? "").Trim().Replace("-", "").ToLowerInvariant();
+        return normalized.Length == 32 && normalized.StartsWith(LocalDropInstancePrefix, StringComparison.Ordinal);
+    }
+
+    internal static string CreateLocalDropInstanceId() =>
+        LocalDropInstancePrefix + Guid.NewGuid().ToString("N").Substring(16);
+
+    internal static bool MigrateLegacyDropIds(JArray registry)
+    {
+        if (registry == null || registry.Count == 0) return false;
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (JObject item in registry.OfType<JObject>())
+        {
+            string iid = (item.Value<string>("InstanceID") ?? "").Trim().Replace("-", "").ToLowerInvariant();
+            if (iid.Length > 0) used.Add(iid);
+        }
+
+        bool changed = false;
+        foreach (JObject item in registry.OfType<JObject>())
+        {
+            int pid = item.Value<int?>("ProductID") ?? 0;
+            if (!IsFakeDropProduct(pid)) continue;
+            string current = (item.Value<string>("InstanceID") ?? "").Trim().Replace("-", "").ToLowerInvariant();
+            if (current.Length != 32 || !current.All(Uri.IsHexDigit)) continue;
+            if (current.StartsWith(LocalDropInstancePrefix, StringComparison.Ordinal)) continue;
+
+            string migrated = LocalDropInstancePrefix + current.Substring(16);
+            while (!used.Add(migrated))
+                migrated = CreateLocalDropInstanceId();
+            item["InstanceID"] = migrated;
+            changed = true;
+        }
+        return changed;
+    }
 
     private static JArray NormalizeDropAttributesForStorage(JArray? source)
     {

@@ -35,10 +35,10 @@ if(ROCKETSWAP_PRIVATE_BUILD_ID)
     set(ROCKETSWAP_PRIVATE_BUILD 1)
 endif()
 
-# Public GitHub locations (RocketSwap has no server of its own). Releases and the
-# changelog are published on the public RocketSwap_data repository while the
-# source repository is private; existing installs update from there.
-set(ROCKETSWAP_RELEASES_REPO "AC-Storm-YT/RocketSwap_data" CACHE STRING "owner/name of the repository whose releases carry rocketswap.zip")
+# Public GitHub locations (RocketSwap has no server of its own). The app updates
+# from this repository's releases. The in-app changelog stays on the
+# RocketSwap_data repository. RELEASE.md explains where each release is published.
+set(ROCKETSWAP_RELEASES_REPO "RocketSwapDev/RocketSwap" CACHE STRING "owner/name of the repository whose releases carry rocketswap.zip")
 set(ROCKETSWAP_CHANGELOG_URL "https://raw.githubusercontent.com/AC-Storm-YT/RocketSwap_data/main/changelog.txt" CACHE STRING "Raw URL of the plain-text changelog")
 set(ROCKETSWAP_ISSUES_URL "https://github.com/RocketSwapDev/RocketSwap/issues/new" CACHE STRING "Page for opening a new issue")
 
@@ -452,7 +452,8 @@ set_target_properties(RocketSwapGameInstallContracts PROPERTIES RUNTIME_OUTPUT_D
 target_include_directories(RocketSwapPublicErrorContracts PRIVATE src)
 set_target_properties(RocketSwapPublicErrorContracts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_include_directories(RocketSwapMenuTickerContracts PRIVATE src)
-target_include_directories(RocketSwapLaunchContracts PRIVATE src)
+target_include_directories(RocketSwapLaunchContracts PRIVATE src third_party/json/single_include)
+target_compile_definitions(RocketSwapLaunchContracts PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 if(MSVC)
     target_compile_options(RocketSwapLaunchContracts PRIVATE /UNDEBUG)
 else()

@@ -6,7 +6,7 @@
 
 // "owner/name" of the repository whose GitHub Releases carry rocketswap.zip.
 #ifndef ROCKETSWAP_RELEASES_REPO
-#define ROCKETSWAP_RELEASES_REPO "AC-Storm-YT/RocketSwap_data"
+#define ROCKETSWAP_RELEASES_REPO "RocketSwapDev/RocketSwap"
 #endif
 
 // Plain-text changelog (the "vX.Y.Z - Title - Date" format) served raw.
