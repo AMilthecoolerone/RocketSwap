@@ -35,10 +35,10 @@ if(ROCKETSWAP_PRIVATE_BUILD_ID)
     set(ROCKETSWAP_PRIVATE_BUILD 1)
 endif()
 
-# Public GitHub locations (RocketSwap has no server of its own). Releases and the
-# changelog are published on the public RocketSwap_data repository while the
-# source repository is private; existing installs update from there.
-set(ROCKETSWAP_RELEASES_REPO "AC-Storm-YT/RocketSwap_data" CACHE STRING "owner/name of the repository whose releases carry rocketswap.zip")
+# Public GitHub locations (RocketSwap has no server of its own). The app updates
+# from this repository's releases. The in-app changelog stays on the
+# RocketSwap_data repository. RELEASE.md explains where each release is published.
+set(ROCKETSWAP_RELEASES_REPO "RocketSwapDev/RocketSwap" CACHE STRING "owner/name of the repository whose releases carry rocketswap.zip")
 set(ROCKETSWAP_CHANGELOG_URL "https://raw.githubusercontent.com/AC-Storm-YT/RocketSwap_data/main/changelog.txt" CACHE STRING "Raw URL of the plain-text changelog")
 set(ROCKETSWAP_ISSUES_URL "https://github.com/RocketSwapDev/RocketSwap/issues/new" CACHE STRING "Page for opening a new issue")
 

@@ -18,8 +18,8 @@
 
 namespace rs {
 namespace {
-constexpr wchar_t LatestPackageUrl[] = L"https://github.com/AC-Storm-YT/RocketSwap_data/releases/latest/download/rocketswap.zip";
-constexpr wchar_t LatestSignatureUrl[] = L"https://github.com/AC-Storm-YT/RocketSwap_data/releases/latest/download/rocketswap.zip.sig";
+constexpr wchar_t LatestPackageUrl[] = L"https://github.com/RocketSwapDev/RocketSwap/releases/latest/download/rocketswap.zip";
+constexpr wchar_t LatestSignatureUrl[] = L"https://github.com/RocketSwapDev/RocketSwap/releases/latest/download/rocketswap.zip.sig";
 std::wstring Wide(const std::string& s){if(s.empty())return {};int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),int(s.size()),nullptr,0);if(!n)throw std::runtime_error("Invalid UTF-8 in package.");std::wstring out(n,0);MultiByteToWideChar(CP_UTF8,0,s.data(),int(s.size()),out.data(),n);return out;}
 void Check(std::atomic_bool& cancel){if(cancel.load())throw std::runtime_error("Installation canceled. Your previous installation is unchanged.");}
 void WinError(const char* operation){throw std::runtime_error(std::string(operation)+" (Windows error "+std::to_string(GetLastError())+").");}
