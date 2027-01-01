@@ -18,6 +18,29 @@ def unsupported_save(path):
     # private player data and no rule depending on a particular account/file.
     path.write_bytes(envelope(struct.pack('<IIiiii',0xF005BA11,114,90,-1,18,1869760098)+b'legacy header'.ljust(64,b'\0')))
 
+def garage(sets=None,equipped=None):
+    from test_game_preset_slots import prop
+    fields=b''
+    if sets is not None:fields+=prop('LoadoutSets','ArrayProperty',struct.pack(f'<i{len(sets)}i',len(sets),*sets))
+    if equipped is not None:fields+=prop('EquippedLoadoutSet','ObjectProperty',struct.pack('<i',equipped))
+    return fields
+
+def add_split_screen_player(path,fields,listed_first=False):
+    """Give the save a player list with the main player and a split-screen one."""
+    import car_preset
+    from test_game_preset_slots import prop
+    header,data,table=s.read_envelope(path);count=len(table)
+    start,none=struct.pack('<I',s.OBJHEADER),s.write_ue3('None')
+    refs=lambda *values:struct.pack(f'<i{len(values)}i',len(values),*values)
+    players=(count+2,count+1) if listed_first else (count+1,count+2)
+    extra=prop('Profiles','ArrayProperty',refs(*players))
+    data[4:4]=extra;table=[(kind,pos+len(extra),index) for kind,pos,index in table]
+    for kind,body in (('TAGame.ProfileLoadoutSave_TA',fields),
+                      ('TAGame.Profile_TA',prop('SaveObjects','ArrayProperty',refs(0))),
+                      ('TAGame.Profile_TA',prop('LocalId','IntProperty',struct.pack('<i',1))+prop('SaveObjects','ArrayProperty',refs(count)))):
+        table.append((kind,len(data)+4,len(table)));data.extend(start+body+none)
+    car_preset.write_envelope(path,header,data,table)
+
 class SaveValidationTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
@@ -71,6 +94,52 @@ class SaveValidationTests(unittest.TestCase):
             if name=='EquippedLoadoutSet':break
             _,cursor=s._parse_value(self.dec,at+8,tag,length)
         dec=bytearray(self.dec);struct.pack_into('<i',dec,at+8,999999);self.assert_problem(envelope(dec))
+
+    def test_split_screen_player_without_a_garage_does_not_block_the_save(self):
+        import car_preset
+        for name,fields in (('empty list',garage([],-1)),('nothing equipped',garage([1])),('no garage',garage()),('own garage',garage([2],2))):
+            for listed_first in (False,True):
+                with self.subTest(name,listed_first=listed_first):
+                    self.path.write_bytes(self.good);add_split_screen_player(self.path,fields,listed_first)
+                    index,preset=car_preset.equipped_set(s.parse_savedata(self.path))
+                    self.assertEqual((index,preset['LoadoutSetName']),(1,'First car'))
+
+    def test_split_screen_save_can_be_prepared_and_cleaned(self):
+        import json
+        import session_recovery
+        add_split_screen_player(self.path,garage([],-1),True);before=s.parse_savedata(self.path)
+        root=Path(self.temp.name)/'RocketSwapRS';root.mkdir()
+        (root/'spawned-local-products.json').write_text(json.dumps([s.local_product_document(4284,3,123456,1234)]))
+        with patch.dict(os.environ,LOCALAPPDATA=self.temp.name),patch.object(session_recovery,'game_running',return_value=False):
+            self.assertEqual(session_recovery.prepare_session(self.path)['prepared'],1)
+            self.assertEqual(len(s.parse_savedata(self.path)['properties']['OnlineProducts']),1)
+            self.assertEqual(session_recovery.restore_inventory(root,self.path),1)
+        after=s.parse_savedata(self.path)
+        self.assertEqual(after['properties']['OnlineProducts'],[])
+        self.assertEqual(after['objects'][:len(before['objects'])],before['objects'])
+
+    def test_broken_garages_are_still_refused_with_a_split_screen_player(self):
+        # Object 3 is a team loadout, not a preset.
+        for fields in (garage([3],3),garage([999999],999999),garage([1],3),garage([1],999999)):
+            with self.subTest(fields=fields):
+                self.path.write_bytes(self.good);add_split_screen_player(self.path,fields)
+                self.assert_problem(self.path.read_bytes())
+        # The main player still needs an equipped preset from their own list.
+        self.path.write_bytes(self.good);add_split_screen_player(self.path,garage([],-1))
+        dec=bytearray(s.aes_decrypt(self.path.read_bytes()[8:]));equipped=s.write_ue3('EquippedLoadoutSet')+s.write_ue3('ObjectProperty')
+        struct.pack_into('<i',dec,dec.index(equipped)+len(equipped)+8,-1)
+        self.assertEqual(self.assert_problem(envelope(dec)).stage,'garage_references')
+
+    def test_items_are_equipped_for_the_main_player_only(self):
+        for listed_first in (False,True):
+            with self.subTest(listed_first=listed_first):
+                self.path.write_bytes(self.good);add_split_screen_player(self.path,garage([2],2),listed_first)
+                before=s.parse_savedata(self.path)['objects'];output=self.path.with_name('changed.save')
+                s.build(self.path,4284,3,output,base_product_id=1234,slot_index=2)
+                after=s.parse_savedata(output)['objects']
+                # Loadouts 3 and 4 are the main player's equipped car, 5 and 6 the other player's.
+                self.assertEqual([after[i]['Products'][2] for i in (3,4)],[1234,1234])
+                self.assertEqual([after[i] for i in (5,6)],[before[i] for i in (5,6)])
 
     def test_bounded_string_array_and_recursive_parser_entrypoints(self):
         strings=s.write_ue3('First')+s.write_ue3('Last value')
