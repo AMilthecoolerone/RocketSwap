@@ -24,6 +24,11 @@
 #define ROCKETSWAP_TITLES_API_URL "https://rocket-swap-auth.alphymods.workers.dev"
 #endif
 
+// The same signed roster as a plain file, which the server above writes every minute.
+#ifndef ROCKETSWAP_TITLES_FILE_URL
+#define ROCKETSWAP_TITLES_FILE_URL "https://updates.rocketswap.dev/titles/roster-v4.json"
+#endif
+
 // Public Discord Developer Application ID and invite URL used for local Discord Rich Presence.
 #ifndef ROCKETSWAP_DISCORD_CLIENT_ID
 #define ROCKETSWAP_DISCORD_CLIENT_ID "1519516927377145986"

@@ -1,5 +1,6 @@
 # Unreleased
 
+- RocketSwap now reads who is wearing a title from a file instead of asking its server each time, which means much less server traffic. Your own title still changes right away. Another player's title can take about 1.5 minutes longer to appear, change or disappear.
 - Fixed **Restore** and the next launch putting an older `TAGame.upk` back over the new one when a December Rocket League update installed while item swaps were still active, for example after a crash.
 - Error reports for a skipped start screen (`RS-L02`) now include the reason, so we can find the cause.
 - Fixed RocketSwap refusing every launch with "A Rocket League WebCache file changed unexpectedly" after Rocket League downloaded a new start-screen picture. The game's new picture is now kept.

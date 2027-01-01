@@ -77,8 +77,9 @@ Json ReadJson(const std::filesystem::path& path) {
 // A full title list is about 1 MB, or 2 MB with the longest titles.
 constexpr size_t kMaxReplyBytes = 4 * 1024 * 1024;
 
-// Every open game asks the server, and every request is billed, so ask rarely.
-// The server lists a shown title for 8 minutes, which outlasts two of these.
+// Every request to the server is billed, so a game reads the list from a plain
+// file and asks the server rarely. The server lists a shown title for 10 minutes,
+// which outlasts two of these plus the age of the file.
 constexpr long long kListEveryMs = 3 * 60 * 1000;
 constexpr long long kRenewTitleEveryMs = 3 * 60 * 1000;
 constexpr long long kLookForWebsiteChoiceEveryMs = 5 * 60 * 1000;
@@ -199,12 +200,25 @@ std::string QueryParam(std::string_view query, std::string_view name) {
 struct HttpResponse {
     int status = 0;
     std::string body;
+    long long dateMs = 0;  // The reply's Date header, or 0.
 };
 
-HttpResponse HttpRequest(const wchar_t* method, const std::wstring& path,
-                         const std::string& body = {}, const std::string& bearer = {}) {
+long long ReplyDateMs(HINTERNET request) {
+    SYSTEMTIME date{};
+    DWORD size = sizeof(date);
+    FILETIME file{};
+    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_DATE | WINHTTP_QUERY_FLAG_SYSTEMTIME, WINHTTP_HEADER_NAME_BY_INDEX,
+                             &date, &size, WINHTTP_NO_HEADER_INDEX) || !SystemTimeToFileTime(&date, &file)) {
+        return 0;
+    }
+    const auto ticks = (static_cast<long long>(file.dwHighDateTime) << 32) | file.dwLowDateTime;
+    return ticks / 10000 - 11644473600000LL;  // From 1601 to 1970.
+}
+
+HttpResponse SendTo(const char* address, const wchar_t* method, const std::wstring& path,
+                    const std::string& body, const std::string& bearer) {
     HttpResponse res;
-    const std::wstring baseUrl = Utf8ToWide(ROCKETSWAP_TITLES_API_URL);
+    const std::wstring baseUrl = Utf8ToWide(address);
     URL_COMPONENTSW parts{};
     parts.dwStructSize = sizeof(parts);
     wchar_t host[256]{};
@@ -246,6 +260,7 @@ HttpResponse HttpRequest(const wchar_t* method, const std::wstring& path,
                                 WINHTTP_HEADER_NAME_BY_INDEX, &code, &codeSize, WINHTTP_NO_HEADER_INDEX)) {
             res.status = static_cast<int>(code);
         }
+        res.dateMs = ReplyDateMs(req);
         DWORD avail = 0;
         while (WinHttpQueryDataAvailable(req, &avail) && avail > 0 && res.body.size() < kMaxReplyBytes) {
             const DWORD chunk = std::min<DWORD>(avail, 16384);
@@ -260,6 +275,19 @@ HttpResponse HttpRequest(const wchar_t* method, const std::wstring& path,
     WinHttpCloseHandle(conn);
     WinHttpCloseHandle(session);
     return res;
+}
+
+HttpResponse HttpRequest(const wchar_t* method, const std::wstring& path,
+                         const std::string& body = {}, const std::string& bearer = {}) {
+    return SendTo(ROCKETSWAP_TITLES_API_URL, method, path, body, bearer);
+}
+
+// Takes no sign-in token, so none can ever reach the address of the file.
+HttpResponse DownloadTitleFile() {
+    static constexpr std::string_view url = ROCKETSWAP_TITLES_FILE_URL;
+    static constexpr size_t path = url.find('/', url.find("://") + 3);
+    static_assert(path != std::string_view::npos);
+    return SendTo(ROCKETSWAP_TITLES_FILE_URL, L"GET", Utf8ToWide(std::string(url.substr(path))), {}, {});
 }
 
 std::string BridgeProblem() {
@@ -314,24 +342,41 @@ std::string ConnectedGame() {
     }
 }
 
-// The saved entries, or nothing when the list is refused.
-std::optional<Json> ValidateAndSaveSignedRoster(const std::string& responseBody) {
-    const auto envelope = Json::parse(responseBody);
-    if (!envelope.value("success", false)) return std::nullopt;
-    const auto payload = envelope.value("payload", std::string{});
-    const auto signature = envelope.value("signature", std::string{});
-    if (payload.empty() || signature.empty()) return std::nullopt;
+enum class ListSource { File, Server };
+enum class ListResult { Failed, Older, Saved };
 
-    const auto verification = update::VerifySignedBytes(
-        update::kSpecialTitlesRosterFormat, payload, signature, update::EmbeddedRosterPublicKeys());
-    if (!verification.valid) return std::nullopt;
+// Downloads the signed list and saves it for the game, unless the game already
+// has a newer one. listSignedAtMs is when the server signed the list the game has.
+ListResult ReadTitleList(ListSource source, long long& listSignedAtMs, Json& roster) {
+    try {
+        const auto res = source == ListSource::File ? DownloadTitleFile() : HttpRequest(L"GET", L"/titles/roster/v4");
+        if (res.status != 200) return ListResult::Failed;
+        const auto envelope = Json::parse(res.body);
+        if (!envelope.value("success", false)) return ListResult::Failed;
+        const auto payload = envelope.value("payload", std::string{});
+        const auto signature = envelope.value("signature", std::string{});
+        if (payload.empty() || signature.empty()) return ListResult::Failed;
 
-    const auto fetched = NowMs();
-    const auto document = Json::parse(payload);
-    const auto roster = ReadSpecialTitleRoster(document, fetched);
-    if (!roster) return std::nullopt;
-    WriteJson(Root() / L"roster.json", Json{{"protocol", document.at("protocol")}, {"fetchedAtMs", fetched}, {"roster", *roster}});
-    return roster;
+        const auto verification = update::VerifySignedBytes(
+            update::kSpecialTitlesRosterFormat, payload, signature, update::EmbeddedRosterPublicKeys());
+        if (!verification.valid) return ListResult::Failed;
+
+        const auto document = Json::parse(payload);
+        const auto signedAt = document.value("fetchedAtMs", 0LL);
+        const auto age = source == ListSource::File ? TitleFileAgeMs(res.dateMs, signedAt) : std::optional{0LL};
+        if (!age) return ListResult::Failed;
+        const auto fetched = NowMs();
+        auto entries = ReadSpecialTitleRoster(document, fetched, *age);
+        if (!entries) return ListResult::Failed;
+        if (signedAt < listSignedAtMs) return ListResult::Older;
+        // The game's helper compares fetchedAtMs with this PC's clock, so it is never the server's time.
+        WriteJson(Root() / L"roster.json", Json{{"protocol", document.at("protocol")}, {"fetchedAtMs", fetched}, {"roster", *entries}});
+        listSignedAtMs = signedAt;
+        roster = std::move(*entries);
+        return ListResult::Saved;
+    } catch (...) {
+        return ListResult::Failed;
+    }
 }
 
 }  // namespace
@@ -584,7 +629,8 @@ void SpecialTitles::Run() {
     bool published = false;
     std::string publishedToken;
     std::string shownTitle;       // The player's own title as last sent to the server.
-    int ownTitleChecks = 0;       // How often to look again until the list agrees.
+    int ownTitleChecks = 0;       // How often to ask the server until its list agrees.
+    long long listSignedAtMs = 0; // When the server signed the list the game has.
 
     for (;;) {
         bool stop = false, changed = false, refresh = false;
@@ -620,7 +666,10 @@ void SpecialTitles::Run() {
             nextSyncTick = 0;
             shownTitle.clear();
             ownTitleChecks = 0;
-            if (gameId.empty()) clearRoster();
+            if (gameId.empty()) {
+                clearRoster();
+                listSignedAtMs = 0;
+            }
         }
 
         // 1. Optional publisher heartbeat / title refresh (only when Discord is connected).
@@ -680,7 +729,7 @@ void SpecialTitles::Run() {
                             const std::string shown = wantPublish && body.value("active", false) ? selected : std::string{};
                             if (shown != shownTitle) {
                                 shownTitle = shown;
-                                ownTitleChecks = 2;
+                                ownTitleChecks = 3;
                                 nextRosterTick = 0;
                             }
                             std::lock_guard lock(mutex_);
@@ -720,21 +769,21 @@ void SpecialTitles::Run() {
 
         // 2. Always-on signed public roster fetch (while Rocket League is running).
         if (!gameId.empty() && tick >= nextRosterTick) {
-            nextRosterTick = tick + kRetryMs;
-            const auto res = HttpRequest(L"GET", L"/titles/roster/v4");
-            if (res.status == 200) {
-                try {
-                    if (const auto roster = ValidateAndSaveSignedRoster(res.body)) {
-                        nextRosterTick = tick + kListEveryMs;
-                        // The server may answer with a list that is a few seconds old.
-                        if (ownTitleChecks > 0 && ListedTitleKey(*roster, gameId) != shownTitle) {
-                            --ownTitleChecks;
-                            nextRosterTick = tick + 15000;
-                        } else {
-                            ownTitleChecks = 0;
-                        }
-                    }
-                } catch (...) {}
+            // The file is free to read but can be 2 minutes old, so right after the player's own
+            // title changed, ask the server. Each is the backup of the other.
+            const bool checkOwnTitle = ownTitleChecks > 0;
+            const auto first = checkOwnTitle ? ListSource::Server : ListSource::File;
+            Json roster;
+            auto result = ReadTitleList(first, listSignedAtMs, roster);
+            if (result == ListResult::Failed) {
+                result = ReadTitleList(checkOwnTitle ? ListSource::File : ListSource::Server, listSignedAtMs, roster);
+            }
+            nextRosterTick = tick + (result == ListResult::Failed ? kRetryMs : kListEveryMs);
+            if (checkOwnTitle && result != ListResult::Failed) {
+                --ownTitleChecks;
+                // The server may answer with a list that is a few seconds old.
+                if (result == ListResult::Saved && ListedTitleKey(roster, gameId) == shownTitle) ownTitleChecks = 0;
+                else if (ownTitleChecks > 0) nextRosterTick = tick + 15000;
             }
         }
     }

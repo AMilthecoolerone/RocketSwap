@@ -64,12 +64,33 @@ int main() {
         check(sent && sent->size() == 1 && sent->front() == kept, "A title this version has never seen must show the text it came with.");
 
         auto lasts = shown(steam, "qa", "RS QA TESTER");
-        lasts["expiresInSeconds"] = 480;
+        lasts["expiresInSeconds"] = 600;
         const auto listed = rs::app::ReadSpecialTitleRoster(texts({lasts}), 1000);
-        check(listed && listed->front().at("expiresAtMs") == 481000, "A title must last the whole time the server lists it.");
+        check(listed && listed->front().at("expiresAtMs") == 601000, "A title must last the whole time the server lists it.");
         check(rs::app::ListedTitleKey(*listed, steam + "|0") == "qa", "The player's own title must be found in the list.");
         check(rs::app::ListedTitleKey(*listed, other).empty() && rs::app::ListedTitleKey(*listed, "").empty() &&
               rs::app::ListedTitleKey(Json::array(), steam).empty(), "A player who is not listed has no title.");
+
+        // The published file was signed a while before it was downloaded.
+        const auto lasting100 = [](Json entry) { entry["expiresInSeconds"] = 100; return entry; };
+        const auto minuteOld = rs::app::ReadSpecialTitleRoster(
+            texts({lasting100(shown(steam, "qa", "RS QA TESTER")), shown(other, "supporter", "RS SUPPORTER"), lasts}), 1000000, 60000);
+        check(minuteOld && minuteOld->size() == 2 && (*minuteOld)[0].at("primaryId") == steam && (*minuteOld)[0].at("expiresAtMs") == 1040000,
+            "100 seconds in a 60-second-old file are 40 seconds.");
+        check((*minuteOld)[1].at("expiresAtMs") == 1540000, "A title that ran out since the file was written is left out, and only that one.");
+        const auto oldList = rs::app::ReadSpecialTitleRoster(list({player(steam, "qa"), player(other, "supporter")}), 1000000, 59000);
+        check(oldList && oldList->size() == 2 && oldList->front().at("expiresAtMs") == 1001000, "The older format counts the age too.");
+        check(rs::app::ReadSpecialTitleRoster(list({player(steam, "qa")}), 1000000, 60000)->empty(), "A list whose titles all ran out is empty, not refused.");
+
+        using rs::app::TitleFileAgeMs;
+        constexpr long long signedAt = 1798450475429;
+        check(TitleFileAgeMs(signedAt + 90000, signedAt) == 90000, "The file's age is the server's time now minus the time it was signed.");
+        check(TitleFileAgeMs(signedAt - 429, signedAt) == 0, "A reply's date has no milliseconds.");
+        check(TitleFileAgeMs(signedAt + rs::app::kMaxTitleFileAgeMs, signedAt) == rs::app::kMaxTitleFileAgeMs &&
+              !TitleFileAgeMs(signedAt + rs::app::kMaxTitleFileAgeMs + 1, signedAt), "A file older than 5 minutes must not be used.");
+        check(!TitleFileAgeMs(0, signedAt) && !TitleFileAgeMs(signedAt, 0) && !TitleFileAgeMs(signedAt - 60001, signedAt),
+            "A file whose age is unknown must not be used.");
+        std::cout << "PASS: a title in the published file never lasts longer than the server said\n";
 
         std::vector<Json> entries{shown(steam, "qa", "RS QA TESTER")};
         const std::vector<std::pair<std::string, Json>> bad{
