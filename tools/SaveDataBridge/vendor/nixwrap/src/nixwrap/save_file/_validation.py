@@ -83,6 +83,26 @@ class SaveSnapshot:
 
 _cache=OrderedDict()
 
+def main_profile(properties,objects):
+    """Object index of the main player's profile, or None without a player list.
+
+    Split-screen adds a profile with another LocalId for each extra player.
+    """
+    profiles=properties.get('Profiles')
+    if not isinstance(profiles,list):return None
+    valid=[i for i in profiles if type(i) is int and 0<=i<len(objects) and objects[i].get('__type')=='TAGame.Profile_TA']
+    return next((i for i in valid if objects[i].get('LocalId',0)==0),valid[0] if valid else None)
+
+
+def main_garage(parsed):
+    """Object index and value of the main player's garage."""
+    objects=parsed['objects'];chosen=main_profile(parsed.get('properties',{}),objects)
+    refs=range(len(objects)) if chosen is None else objects[chosen].get('SaveObjects',[])
+    matches=[i for i in refs if type(i) is int and 0<=i<len(objects) and objects[i].get('__type')=='TAGame.ProfileLoadoutSave_TA']
+    if len(matches)!=1:raise ValueError('This save has an unsupported garage profile.')
+    return matches[0],objects[matches[0]]
+
+
 def decode(raw):
     span(raw,0,8,'envelope_header')
     length,expected=struct.unpack_from('<II',raw)
@@ -144,7 +164,9 @@ def decode(raw):
         attributes=obj.get('Attributes',[])
         if not isinstance(attributes,list) or any(type(i) is not int or not 0<=i<count for i in attributes):
             invalid('attribute_references','Invalid product attribute reference')
-    for obj in objects:
+    player=main_profile(properties,objects)
+    main_refs=None if player is None else objects[player].get('SaveObjects')
+    for index,obj in enumerate(objects):
         if obj['__type']=='TAGame.Loadout_TA':
             products,instances=obj.get('Products'),obj.get('OnlineProducts128')
             if not isinstance(products,list) or not isinstance(instances,list) or len(products)!=len(instances) or any(type(p) is not int or p<0 for p in products):
@@ -156,8 +178,13 @@ def decode(raw):
                 if not isinstance(values,list):invalid('notification_structure','Invalid product notification array')
                 for value in values:instance(value)
         if obj['__type']=='TAGame.ProfileLoadoutSave_TA':
-            sets=obj.get('LoadoutSets')
-            if not isinstance(sets,list) or any(type(i) is not int or not 0<=i<count or objects[i]['__type']!='TAGame.LoadoutSet_TA' for i in sets) or obj.get('EquippedLoadoutSet') not in sets:
+            sets,equipped=obj.get('LoadoutSets'),obj.get('EquippedLoadoutSet')
+            # A split-screen player may have no presets or none equipped. RocketSwap
+            # only uses the main player's garage, so only that one must be complete.
+            extra_player=isinstance(main_refs,list) and index not in main_refs
+            if extra_player and sets is None:sets=[]
+            if not isinstance(sets,list) or any(type(i) is not int or not 0<=i<count or objects[i]['__type']!='TAGame.LoadoutSet_TA' for i in sets) or (
+                    equipped not in sets and not (extra_player and equipped in (None,-1))):
                 invalid('garage_references','Invalid garage preset reference')
         if obj['__type']=='TAGame.LoadoutSet_TA':
             teams=obj.get('Loadouts')

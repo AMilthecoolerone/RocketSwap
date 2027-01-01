@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "vendor" / "nixwrap" / "src"))
 
 from nixwrap.save_file._file_io import parse_savedata  # noqa: E402
+from nixwrap.save_file._validation import main_garage  # noqa: E402
 
 
 def instance_text(value: object) -> str:
@@ -24,12 +25,7 @@ def instance_text(value: object) -> str:
 
 def inspect(path: Path) -> dict:
     parsed = parse_savedata(path)
-    profile = parsed["objects"][parsed["properties"]["Profiles"][0]]
-    loadout_save = next(
-        parsed["objects"][index]
-        for index in profile["SaveObjects"]
-        if parsed["objects"][index].get("__type") == "TAGame.ProfileLoadoutSave_TA"
-    )
+    _, loadout_save = main_garage(parsed)
     loadout_set = parsed["objects"][loadout_save["EquippedLoadoutSet"]]
     inventory = {
         instance_text(product.get("InstanceID")): product.get("ProductID")

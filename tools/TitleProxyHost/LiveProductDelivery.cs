@@ -96,15 +96,28 @@ internal sealed partial class ProductDeliveryRelay
         }
     }
 
-    private async Task RestoreRegisteredItemsAsync(LiveSession session)
+    private async Task RestoreRegisteredItemsAsync(LiveSession session, TimeSpan? delay = null, bool inventoryReplaced = false)
     {
+        int request = session.RestoreRequest;
         try {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token, session.Disconnected.Token);
-            await Task.Delay(1500, linked.Token).ConfigureAwait(false);
+            await Task.Delay(delay ?? TimeSpan.FromMilliseconds(1500), linked.Token).ConfigureAwait(false);
             await spawnGate.WaitAsync(linked.Token).ConfigureAwait(false);
             try {
-                lock (liveGate) if (!ReferenceEquals(liveSession, session)) return;
-                var products = LocalProductRegistry.Read(registryPath).OfType<JObject>()
+                lock (liveGate) {
+                    if (!ReferenceEquals(liveSession, session) || session.RestoreRequest != request) return;
+                    // The official list no longer contains what was sent before.
+                    // Stable instance IDs keep a repeated item from duplicating.
+                    if (inventoryReplaced) session.Delivered.Clear();
+                }
+                var rawRegistry = LocalProductRegistry.Read(registryPath);
+                if (rawRegistry.OfType<JObject>().Any(p =>
+                        IsFakeDropProduct(p.Value<int?>("ProductID") ?? 0) &&
+                        !HasLocalDropInstancePrefix(p.Value<string>("InstanceID") ?? "")))
+                {
+                    rawRegistry = LocalProductRegistry.Update(registryPath, items => MigrateLegacyDropIds(items));
+                }
+                var products = rawRegistry.OfType<JObject>()
                     .Where(p => ShouldIncludeLocalProduct(p) && p.Value<int>("ProductID") > 0 &&
                         Guid.TryParseExact(p.Value<string>("InstanceID"), "N", out _))
                     .GroupBy(p => p.Value<string>("InstanceID"), StringComparer.OrdinalIgnoreCase)
@@ -115,7 +128,7 @@ internal sealed partial class ProductDeliveryRelay
                     }).ToArray();
                 foreach (JObject product in products) {
                     int pid = product.Value<int?>("ProductID") ?? 0;
-                    if (pid >= 5298 && pid <= 5303) product["SeriesID"] = 0;
+                    if (IsFakeDropProduct(pid)) product["SeriesID"] = 0;
                 }
                 // As with an explicit spawn, an inventory refresh must not
                 // pre-insert rewards before the game's NEW ITEM event.
@@ -128,7 +141,8 @@ internal sealed partial class ProductDeliveryRelay
                 } finally {
                     foreach (JObject product in products) livePendingInstances.TryRemove(product.Value<string>("InstanceID"), out _);
                 }
-                if (products.Length > 0) log?.Invoke($"Items: restored {products.Length} registered local items for this RocketSwap launch.", false);
+                if (products.Length > 0) log?.Invoke($"Items: restored {products.Length} registered local items {(session.ItemsRestored ? "again after Rocket League reloaded its inventory" : "for this RocketSwap launch")}.", false);
+                session.ItemsRestored = true;
             } finally { spawnGate.Release(); }
         } catch (OperationCanceledException) { }
         catch (Exception error) { log?.Invoke("Items: saved inventory restore failed: " + error.Message, true); }
@@ -142,6 +156,8 @@ internal sealed partial class ProductDeliveryRelay
         internal readonly ConcurrentDictionary<string, TaskCompletionSource<JObject>> Replies = new();
         internal readonly ConcurrentDictionary<string, byte> Issued = new();
         internal readonly HashSet<string> Delivered = new(StringComparer.OrdinalIgnoreCase);
+        internal int RestoreRequest;
+        internal bool OfficialInventoryApplied, ItemsRestored;
         internal LiveSession(WebSocket client) => Client = client;
     }
 
@@ -255,7 +271,7 @@ internal sealed partial class ProductDeliveryRelay
                 title.Any(char.IsControl)) : title.Length != 0)
                 throw new ArgumentException("Select a valid catalogue title; titles cannot use paint variants.");
             var variant = (product, paint, title);
-            bool stackableDrop = product >= 5298 && product <= 5303 && paint == 0 && title.Length == 0;
+            bool stackableDrop = IsFakeDropProduct(product) && paint == 0 && title.Length == 0;
             if (stackableDrop || seen.Add(variant)) requested.Add(variant);
         }
         await spawnGate.WaitAsync(cancellation.Token).ConfigureAwait(false);
@@ -275,11 +291,11 @@ internal sealed partial class ProductDeliveryRelay
             int added = 0, skipped = 0;
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             foreach (var variant in requested) {
-                bool stackableDrop = variant.Product >= 5298 && variant.Product <= 5303 && variant.Paint == 0 && variant.Title.Length == 0;
+                bool stackableDrop = IsFakeDropProduct(variant.Product) && variant.Paint == 0 && variant.Title.Length == 0;
                 JObject product = null;
                 if (stackableDrop || !byVariant.TryGetValue(variant, out product)) {
                     product = new JObject {
-                        ["ProductID"] = variant.Product, ["InstanceID"] = Guid.NewGuid().ToString("N"),
+                        ["ProductID"] = variant.Product, ["InstanceID"] = stackableDrop ? CreateLocalDropInstanceId() : Guid.NewGuid().ToString("N"),
                         ["SeriesID"] = stackableDrop ? 0 : 1, ["AddedTimestamp"] = now, ["UpdatedTimestamp"] = now,
                         ["Attributes"] = variant.Title.Length > 0
                             ? new JArray(new JObject { ["Key"] = "TitleId", ["Value"] = variant.Title })

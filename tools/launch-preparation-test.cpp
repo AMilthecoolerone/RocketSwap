@@ -1,5 +1,6 @@
 #include "backend/LaunchPreparation.h"
 #include "backend/LauncherSelection.h"
+#include "backend/PreparedIntroCache.h"
 #include <cassert>
 #include <cstdio>
 #include <stdexcept>
@@ -84,5 +85,26 @@ int main() {
     // Once it ends, the next re-scan may fall back again.
     selected = ChooseLauncher(selected, steamGone, LaunchSelectionLocked());
     assert(selected == LaunchPlatform::Epic);
+
+    // Issues 219 and 221: Rocket League downloads newer start-screen pictures
+    // over branded ones. Recovery must accept that instead of blocking every launch.
+    namespace fs = std::filesystem; using rs::backend::IntroCacheRecovery;
+    const fs::path introRoot = fs::temp_directory_path() / ("rocketswap-intro-cache-" + std::to_string(GetCurrentProcessId()));
+    const fs::path webCache = introRoot / "Cache" / "WebCache", live = webCache / "logo", backup = introRoot / "logo";
+    fs::create_directories(webCache);
+    const auto write = [](const fs::path& file, const std::string& text) { std::ofstream(file, std::ios::trunc) << text; };
+    // Like the real hash, an unreadable or missing file gives an empty value.
+    const auto read = [](const fs::path& file) { std::string text; std::ifstream(file) >> text; return text; };
+    const auto choose = [&] { return rs::backend::ChooseIntroCacheRecovery(live, backup, "original", "branded", read); };
+    write(backup, "original");
+    write(live, "branded"); assert(choose() == IntroCacheRecovery::Restore);
+    write(live, "original"); assert(choose() == IntroCacheRecovery::Keep);
+    write(live, "new-season"); assert(choose() == IntroCacheRecovery::Keep);
+    write(live, ""); assert(choose() == IntroCacheRecovery::Blocked);
+    fs::remove(live); assert(choose() == IntroCacheRecovery::Keep);
+    write(live, "branded"); write(backup, "damaged"); assert(choose() == IntroCacheRecovery::Blocked);
+    fs::remove(backup); assert(choose() == IntroCacheRecovery::Blocked);
+    fs::remove_all(introRoot);
+    std::puts("PASS: start-screen recovery keeps newer game files and still blocks on unreadable files or damaged backups");
     std::puts("PASS: launch preparation, rollback, the launcher/game-folder lock and lock-aware launcher detection");
 }

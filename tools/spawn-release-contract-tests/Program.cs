@@ -101,8 +101,8 @@ socket.OnSend = raw => {
     if (!(bool)consume.Invoke(relay, new object[] { socket, reply, session })) throw new Exception("Packaged acknowledgement was not consumed.");
 };
 var replay = relayType.GetMethods(members).Single(method => method.ReturnType == typeof(Task) &&
-    method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { sessionType }));
-await (Task)replay.Invoke(relay, new[] { session });
+    method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { sessionType, typeof(TimeSpan?), typeof(bool) }));
+await (Task)replay.Invoke(relay, new[] { session, null, false });
 if (socket.Messages != 1 || errors.Count != 0) throw new Exception("Packaged cached-inventory launch replay failed: " + string.Join("; ", errors));
 if (!File.Exists(Path.Combine(root, "local-product-session.json"))) throw new Exception("Delivered item ownership was not recorded.");
 Console.WriteLine("PASS: packaged saved-inventory injection, stable IDs, painted item serialization, launch replay and cleanup ownership.");

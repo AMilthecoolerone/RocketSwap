@@ -13,6 +13,9 @@ def add_private_texture(package,data,pixels):
     paths={package.resolve_object_path(i):i for i in range(1,len(package.exports)+1)}
     if TEXTURE_PATH in paths:raise ValueError('Private avatar texture already exists')
     reserved=package.exports[SLOT-1]
+    # Decals applied with RocketSwap 2.9.0 or older could take this slot (issue 224).
+    if package.resolve_name(reserved.object_name).startswith('RSND_'):
+        raise ValueError('Your Octane decal uses the place Profile Pictures needs. In Custom Textures, restore the decal and apply it again, then launch.')
     if (reserved.class_index or reserved.outer_index or reserved.super_index or reserved.archetype_index or
         reserved.serial_size or reserved.serial_offset or reserved.object_flags or reserved.net_objects or
         package.resolve_name(reserved.object_name)!='None'):

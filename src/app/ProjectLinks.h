@@ -6,7 +6,7 @@
 
 // "owner/name" of the repository whose GitHub Releases carry rocketswap.zip.
 #ifndef ROCKETSWAP_RELEASES_REPO
-#define ROCKETSWAP_RELEASES_REPO "AC-Storm-YT/RocketSwap_data"
+#define ROCKETSWAP_RELEASES_REPO "RocketSwapDev/RocketSwap"
 #endif
 
 // Plain-text changelog (the "vX.Y.Z - Title - Date" format) served raw.
@@ -22,6 +22,11 @@
 // Public endpoint for optional Discord sign-in and signed special title rosters.
 #ifndef ROCKETSWAP_TITLES_API_URL
 #define ROCKETSWAP_TITLES_API_URL "https://rocket-swap-auth.alphymods.workers.dev"
+#endif
+
+// The same signed roster as a plain file, which the server above writes every minute.
+#ifndef ROCKETSWAP_TITLES_FILE_URL
+#define ROCKETSWAP_TITLES_FILE_URL "https://updates.rocketswap.dev/titles/roster-v4.json"
 #endif
 
 // Public Discord Developer Application ID and invite URL used for local Discord Rich Presence.
